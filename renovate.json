@@ -9,6 +9,12 @@
       "matchManagers": ["cargo"],
       "matchPackageNames": ["gix"],
       "allowedVersions": "<0.91.0"
+    },
+    {
+      "description": "Keep MiniJinja 2 rendering semantics so Toha can reproduce recorded update merge bases.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["minijinja"],
+      "allowedVersions": "<3.0.0"
     }
   ]
 }
