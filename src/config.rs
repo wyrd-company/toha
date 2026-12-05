@@ -336,10 +336,9 @@ mod tests {
         assert_eq!(config.hosts["gh"], "https://user.invalid");
     }
     #[test]
-    fn local_forbidden_fields_report_file_and_path() {
+    fn invalid_local_config_reports_file_location_and_problem() {
         let root = tempfile::tempdir().unwrap();
         let local = root.path().join("local.yml");
-        fs::write(&local, "hosts: { gh: 'https://wrong.invalid' }\n").unwrap();
         let dirs = ConfigPaths {
             system_config: root.path().join("missing-system"),
             user_config: root.path().join("missing-user"),
@@ -349,9 +348,40 @@ mod tests {
             cache: root.path().join("cache"),
             home: root.path().join("home"),
         };
-        let error = load(&dirs, root.path()).unwrap_err();
-        assert!(error.to_string().contains(local.to_str().unwrap()));
-        assert!(matches!(error, ConfigError::Schema { .. }));
+        for (yaml, location, details) in [
+            ("hosts: {}\nextra: true\n", "", ["hosts", "extra"]),
+            (
+                "presets: { Bad-Name: kept }\n",
+                "/presets",
+                ["Bad-Name", "^[a-z_][a-z0-9_]*$"],
+            ),
+            (
+                "templates-paths: [local-templates, false]\n",
+                "/templates-paths/1",
+                ["false", "string"],
+            ),
+        ] {
+            fs::write(&local, yaml).unwrap();
+            let error = load(&dirs, root.path()).unwrap_err();
+            let ConfigError::Schema {
+                path,
+                instance_path,
+                message,
+            } = &error
+            else {
+                panic!("expected a schema error for {yaml:?}, got {error}");
+            };
+            assert_eq!(path, &local);
+            assert_eq!(instance_path, location);
+            assert!(
+                error
+                    .to_string()
+                    .starts_with(&format!("{}{location}: ", local.display()))
+            );
+            for detail in details {
+                assert!(message.contains(detail), "{error}");
+            }
+        }
     }
 
     #[test]
