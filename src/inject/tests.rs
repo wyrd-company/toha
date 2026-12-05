@@ -402,6 +402,22 @@ fn json_insert_and_byte_no_op_on_repeat() {
 }
 
 #[test]
+fn escaped_strings_with_unicode_are_unchanged_when_the_values_match() {
+    for (format, source, value) in [
+        (JsonFormat::Json, r#"{"name":"café\"☕"}"#, "café\"☕"),
+        (JsonFormat::Jsonc, r#"{"name":"café\"☕",}"#, "café\"☕"),
+        (JsonFormat::Json5, r"{name:'café\'☕'}", "café'☕"),
+    ] {
+        let edit = json_edit("name", json!(value), format, false);
+        assert_eq!(
+            resolve_json_edit(Some(source.as_bytes()), &edit).unwrap(),
+            EditResolution::Unchanged,
+            "{format:?}"
+        );
+    }
+}
+
+#[test]
 fn json_replace_converges_owned_value_without_force() {
     let edit = json_edit("scripts.start", json!("deno run"), JsonFormat::Json, false);
     let out = written(resolve_json_edit(Some(PACKAGE_JSON.as_bytes()), &edit).unwrap());
