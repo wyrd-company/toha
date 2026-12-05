@@ -363,6 +363,19 @@ fn threads() -> Option<usize> {
     cfg!(target_os = "linux").then(|| fs::read_dir("/proc/self/task").unwrap().count())
 }
 
+fn assert_threads_restored(before: Option<usize>, stopped: Instant) {
+    if let Some(before) = before {
+        // Linux can still list a joined thread in /proc while it finishes
+        // removing the task entry. Require the baseline by the stop deadline.
+        assert!(
+            wait_for(BOUND.saturating_sub(stopped.elapsed()), || threads()
+                == Some(before)),
+            "a thread outlived the stopped load: {before} before, {:?} after",
+            threads()
+        );
+    }
+}
+
 /// The threads of this process named `toha-schema-release`. Counted on Linux,
 /// which keeps the first 15 bytes of a thread's name.
 fn release_threads() -> Option<usize> {
@@ -439,9 +452,7 @@ fn schema_worker() {
             );
             let closed_after = stopped.elapsed();
             assert!(!root.join(RELEASE).exists());
-            if let (Some(before), Some(after)) = (before, threads()) {
-                assert_eq!(after, before, "a thread outlived the stopped load");
-            }
+            assert_threads_restored(before, stopped);
             println!(
                 "observed: returned {returned:?} and connection closed {closed_after:?} after the stop signal"
             );
@@ -578,9 +589,7 @@ fn schema_worker() {
                     .exists()),
                 "the proxy connection is still open after the stop"
             );
-            if let (Some(before), Some(after)) = (before, threads()) {
-                assert_eq!(after, before, "a thread outlived the stopped load");
-            }
+            assert_threads_restored(before, stopped);
             println!(
                 "observed: returned {returned:?} after the stop signal behind a silent proxy; proxy connection closed; no thread left"
             );
