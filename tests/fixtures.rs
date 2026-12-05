@@ -339,6 +339,26 @@ fn every_fixture_through_library() {
     }
 }
 
+#[test]
+fn deeply_nested_alternates_report_the_template_pattern() {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir(root.path().join("template")).unwrap();
+    let pattern = format!("{}a{}", "{".repeat(101), ",b}".repeat(101));
+    for key in ["ignore", "static"] {
+        fs::write(
+            root.path().join("template.yml"),
+            format!("name: test\ninterview: []\n{key}: ['{pattern}']\n"),
+        )
+        .unwrap();
+        let error = Template::load(root.path()).unwrap_err().to_string();
+        assert!(error.contains(&format!("{key}[0]")), "{error}");
+        assert!(
+            error.contains("alternate groups nested too deeply"),
+            "{error}"
+        );
+    }
+}
+
 /// Git cannot keep an empty directory, so one under the fixture tree exists only
 /// in the working tree that made it. Refuse it here so that a fixture never
 /// passes locally and fails on a fresh checkout.

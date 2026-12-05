@@ -3,5 +3,5 @@ interview:
   - id: folder
     type: text
     prompt: Folder
-ignore: ["**/*.orig"]
-static: ["assets/**", "**/leaf.txt"]
+ignore: ["**/*.orig", "draft[[:digit:]].txt", "notes[!x]rendered.txt"]
+static: ["assets/**", "**/leaf.txt", "raw[[:digit:]].txt", "notes[/]dynamic.txt"]

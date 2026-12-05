@@ -58,6 +58,12 @@ These glob patterns are also relative to the source directory. A static
 file's contents are not rendered; its path still follows the normal path
 rendering rules.
 
+## Match files with bracket classes
+
+Both `ignore` and `static` support bracket classes such as `[ab]` and POSIX classes such as `[[:digit:]]`. For example, `draft[[:digit:]].txt` matches `draft1.txt`. POSIX classes match ASCII characters.
+
+Bracket classes match within a single path component. If an older template used `drafts[/]notes.txt` to match across a directory boundary, use `drafts/notes.txt`. Brace alternations such as `{draft,notes}.txt` can nest up to 100 levels.
+
 ## Create directories
 
 Use `directories` to create directories without placeholder files:
