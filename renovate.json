@@ -2,5 +2,13 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>wyrd-company/.github:renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "Keep gix compatible with Toha's Rust 1.88 minimum. gix 0.91.0 requires Rust 1.95.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["gix"],
+      "allowedVersions": "<0.91.0"
+    }
   ]
 }
