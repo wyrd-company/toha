@@ -86,7 +86,16 @@ fn load_without_requires_has_none() {
 
 #[test]
 fn load_rejects_a_program_that_is_not_a_bare_name() {
-    for program in ["bin/tool", "bin\\\\tool", "/usr/bin/tool", ".", "..", ""] {
+    for program in [
+        "bin/tool",
+        "bin\\\\tool",
+        "/usr/bin/tool",
+        "bin/tool/",
+        "bin/tool/.",
+        ".",
+        "..",
+        "",
+    ] {
         for entry in [
             format!("\"{program}\""),
             format!("{{ program: \"{program}\" }}"),
