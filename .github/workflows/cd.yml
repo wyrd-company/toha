@@ -98,7 +98,7 @@ jobs:
         if: matrix.system == 'linux'
         uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2
         with:
-          tool: cargo-zigbuild@0.23.4
+          tool: cargo-zigbuild@0.25.1
       - name: Install Zig
         if: matrix.system == 'linux'
         shell: bash
