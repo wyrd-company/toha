@@ -106,7 +106,7 @@ jobs:
           CARGO_ZIGBUILD_TOOL: *cargo-zigbuild-tool
         run: |
           expected="cargo-zigbuild ${CARGO_ZIGBUILD_TOOL#*@}"
-          installed="$(cargo zigbuild --version)"
+          installed="$(cargo-zigbuild --version)"
           echo "$installed"
           if [[ "$installed" != "$expected" ]]; then
             echo "::error::Expected $expected"
