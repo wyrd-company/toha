@@ -248,6 +248,40 @@ fn unaccepted_schema_default_stops_without_writes() {
 fn schema_invalid_default_stops_without_writes() {
     invalid_default(&json!({"$schema":URI,"title":2}).to_string(), "string");
 }
+fn assert_document_schema_pattern(pattern: &str, matching: &str) {
+    let f = Fixture::new();
+    let schema = json!({
+        "$id": URI,
+        "type": "object",
+        "required": ["title"],
+        "properties": {"title": {"type": "string", "pattern": pattern}}
+    });
+    fs::write(f.template.join("schemas/catalog.json"), schema.to_string()).unwrap();
+    let template = f.load();
+    let toha::QuestionKind::Document { contract } = &template
+        .question(&Id::parse("catalog").unwrap())
+        .unwrap()
+        .kind
+    else {
+        panic!("expected a document question");
+    };
+
+    contract
+        .validate(&json!({"$schema": URI, "title": matching}))
+        .unwrap();
+    let error = contract
+        .validate(&json!({"$schema": URI, "title": "ab"}))
+        .unwrap_err();
+    assert!(error.contains("does not match"), "{error}");
+}
+#[test]
+fn document_schema_patterns_match_nul_escapes() {
+    assert_document_schema_pattern(r"^a\0b$", "a\0b");
+}
+#[test]
+fn document_schema_patterns_match_backspace_in_a_character_class() {
+    assert_document_schema_pattern(r"^a[\b]b$", "a\u{0008}b");
+}
 #[test]
 fn unaccepted_input_is_a_usage_error_with_no_writes() {
     let f = Fixture::new();
