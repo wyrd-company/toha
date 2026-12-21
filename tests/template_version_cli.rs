@@ -415,6 +415,11 @@ fn a_message_only_migration_is_silent_and_already_current_on_repeat() {
         &[],
     );
     assert_eq!(status(&output), "applied");
+    assert_eq!(
+        support::document_messages(&result_document(&output)),
+        vec!["Migrated from 1.0.0.".to_owned()],
+        "the scripted result carries the one-time instruction"
+    );
     assert_eq!(entry(target.path())["template_version"], "2.0.0");
     commit_all(target.path(), "2.0.0");
     let before = std::fs::read(target.path().join(".toha.json")).unwrap();
@@ -428,7 +433,10 @@ fn a_message_only_migration_is_silent_and_already_current_on_repeat() {
     );
     let document = result_document(&output);
     assert_eq!(document["status"], "already-current", "{document}");
-    assert!(!String::from_utf8_lossy(&output.stdout).contains("Migrated"));
+    assert!(
+        support::document_messages(&document).is_empty(),
+        "{document}"
+    );
     assert_eq!(
         std::fs::read(target.path().join(".toha.json")).unwrap(),
         before,
@@ -1544,6 +1552,10 @@ fn the_issue_scenario_across_routes_failures_and_repeats() {
     // Scripted.
     let output = replace(iso.path(), &formal, &scripted, "--update", &answers, &[]);
     assert_eq!(status(&output), "applied");
+    assert_eq!(
+        support::document_messages(&result_document(&output)),
+        vec!["Migrate from 1.0.0: run task migrate.".to_owned()]
+    );
     assert_eq!(notes(&scripted), updated, "the local edit survives");
     // The record is shared by every target, so commit before the next update.
     commit_all(repo.path(), "scripted update");
@@ -1730,9 +1742,15 @@ fn a_first_versioned_release_reaches_empty_and_parts_only_legacy_entries() {
         support::refresh_template(&formal);
         let migrated = "migrate the 1.x layout\nrelease 2.0.0\n";
 
-        // Direct: the legacy entry exists, so the migration reaches it.
+        // Direct: the legacy entry exists, so the migration reaches it and
+        // the scripted result carries the instruction.
         let output = replace(iso.path(), &formal, &direct, "--update", &answers, &[]);
         assert_eq!(status(&output), "applied", "{label}");
+        assert_eq!(
+            support::document_messages(&result_document(&output)),
+            vec!["Migrate the 1.x layout.".to_owned()],
+            "{label}"
+        );
         assert_eq!(notes(&direct), migrated, "{label}");
         let saved = record(repo.path());
         let entry = saved["applications"]
@@ -1792,6 +1810,10 @@ fn a_first_versioned_release_reaches_empty_and_parts_only_legacy_entries() {
             ],
         );
         assert!(output.status.success(), "{label}: {output:?}");
+        assert!(
+            support::document_messages(&result_document(&output)).is_empty(),
+            "{label}: a fresh apply gets no migration instruction"
+        );
         assert_eq!(notes(&other), "release 2.0.0\n", "{label}");
         commit_all(repo.path(), "fresh");
 
@@ -1808,6 +1830,31 @@ fn a_first_versioned_release_reaches_empty_and_parts_only_legacy_entries() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(!stdout.contains("Migrate"), "{label}: {stdout}");
         assert_eq!(notes(&staged_target), "release 2.0.0\n", "{label}");
+        commit_all(repo.path(), "staged repeat");
+
+        // Scripted repeats: the first drops the line without the instruction,
+        // the next is unchanged, already current and silent.
+        let output = replace(iso.path(), &formal, &direct, "--update", &answers, &[]);
+        let document = result_document(&output);
+        assert_eq!(document["status"], "applied", "{label}: {document}");
+        assert!(
+            support::document_messages(&document).is_empty(),
+            "{label}: {document}"
+        );
+        assert_eq!(notes(&direct), "release 2.0.0\n", "{label}");
+        commit_all(repo.path(), "direct repeat");
+        let before = std::fs::read(repo.path().join(".toha.json")).unwrap();
+        let output = replace(iso.path(), &formal, &direct, "--update", &answers, &[]);
+        let document = result_document(&output);
+        assert_eq!(document["status"], "already-current", "{label}: {document}");
+        assert!(
+            support::document_messages(&document).is_empty(),
+            "{label}: {document}"
+        );
+        assert_eq!(
+            std::fs::read(repo.path().join(".toha.json")).unwrap(),
+            before
+        );
     }
 }
 
