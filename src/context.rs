@@ -128,8 +128,8 @@ enum VersionProjection {
 /// through `toha_previous`. A fresh apply, a new target seeded by `--like` and
 /// a first adoption have none: `toha_previous.version` is `none`.
 ///
-/// Task 8 of the 0.6.0 epic adds the raw recorded answers as
-/// `toha_previous.answers`; this carrier currently projects the version only.
+/// `toha_previous.answers`, the raw recorded answers, is reserved for the
+/// prior-answer support; this carrier projects the version only.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PreviousApplication {
     version: Option<crate::TemplateVersion>,

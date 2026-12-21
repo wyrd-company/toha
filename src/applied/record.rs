@@ -250,8 +250,8 @@ pub(crate) struct RenderInputs {
     pub(crate) projection: bool,
     /// The previous application as this render read it.
     pub(crate) previous: Option<PreviousInputs>,
-    /// Skipped answers a compiled surface can read. Written by the prior-answer
-    /// support of task 8; this release carries the member unchanged.
+    /// Skipped answers a compiled surface can read. Reserved for the
+    /// prior-answer support; read and written back unchanged here.
     pub(crate) skipped: Option<BTreeMap<String, Value>>,
 }
 
@@ -261,7 +261,8 @@ pub(crate) struct PreviousInputs {
     /// `Some(None)` records an explicit null: the previous application declared
     /// no version, or there was none.
     pub(crate) version: Option<Option<crate::TemplateVersion>>,
-    /// The raw previous answers. Written by the prior-answer support of task 8.
+    /// The raw previous answers. Reserved for the prior-answer support; read
+    /// and written back unchanged here.
     pub(crate) answers: Option<BTreeMap<String, Value>>,
 }
 
