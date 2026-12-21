@@ -694,9 +694,20 @@ const LEVEL_SKIPPED: &str = "  - { id: level, type: text, prompt: Level, when: \
 const LEVEL_MESSAGE: &str =
     "  after-apply: \"{% if level %}Move off the {{ level }} level.{% endif %}\"\n";
 
-#[test]
-fn the_level_migration_replays_once_on_every_route_and_keeps_targets_apart() {
-    use expectrl::{Expect, Session};
+/// The level migration's repository: one Git template at 1.0.0 applied to
+/// each of `tracked` with `level: tracked` and to `plain` without a level,
+/// committed, then the template revised to 2.0.0.
+struct LevelFixture {
+    iso: tempfile::TempDir,
+    _template: tempfile::TempDir,
+    repo: tempfile::TempDir,
+    formal: String,
+    tracked: PathBuf,
+}
+
+const LEVEL_MOVE: &str = "Move off the tracked level.";
+
+fn level_fixture(tracked: &[&str], plain: Option<&str>) -> LevelFixture {
     let iso = tempfile::tempdir().unwrap();
     let template = tempfile::tempdir().unwrap();
     let repo = tempfile::tempdir().unwrap();
@@ -709,49 +720,37 @@ fn the_level_migration_replays_once_on_every_route_and_keeps_targets_apart() {
     );
     target_repo(repo.path());
     let formal = support::versioned_template(template.path());
-    let [scripted, person, staged, plain] =
-        ["scripted", "person", "staged", "plain"].map(|name| repo.path().join(name));
-    let tracked = envelope(
+    let answers = envelope(
         iso.path(),
         "tracked.json",
         &formal,
         json!({ "name": "sample", "level": "tracked" }),
     );
-    for target in [&scripted, &person, &staged] {
+    for name in tracked {
+        let target = repo.path().join(name);
         assert_eq!(
-            apply(iso.path(), &formal, target, &tracked, &[])["status"],
+            apply(iso.path(), &formal, &target, &answers, &[])["status"],
             "applied"
         );
     }
-    let unset = envelope(
-        iso.path(),
-        "unset.json",
-        &formal,
-        json!({ "name": "sample" }),
-    );
-    assert_eq!(
-        apply(iso.path(), &formal, &plain, &unset, &[])["status"],
-        "applied"
-    );
-    let installed = record(repo.path());
-    let level = |name: &str| {
-        installed["applications"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|a| a["target"] == name)
-            .unwrap()["answers"]
-            .get("level")
-            .cloned()
-    };
-    assert_eq!(level("scripted"), Some(json!("tracked")));
-    assert_eq!(
-        level("plain"),
-        Some(Value::Null),
-        "an unanswered level is recorded as null"
-    );
+    if let Some(name) = plain {
+        let unset = envelope(
+            iso.path(),
+            "unset.json",
+            &formal,
+            json!({ "name": "sample" }),
+        );
+        assert_eq!(
+            apply(iso.path(), &formal, &repo.path().join(name), &unset, &[])["status"],
+            "applied"
+        );
+        assert_eq!(
+            entry_of(repo.path(), name)["answers"].get("level"),
+            Some(&Value::Null),
+            "an omitted optional level is recorded as null"
+        );
+    }
     commit_all(repo.path(), "1.0.0");
-
     write(
         template.path(),
         "2.0.0",
@@ -759,36 +758,65 @@ fn the_level_migration_replays_once_on_every_route_and_keeps_targets_apart() {
         LEVEL_MESSAGE,
         "Hello {{ name }}\n",
     );
-    let message = "Move off the tracked level.".to_owned();
-    let none = envelope(iso.path(), "none.json", &formal, json!({}));
+    LevelFixture {
+        iso,
+        _template: template,
+        repo,
+        formal,
+        tracked: answers,
+    }
+}
+
+/// The entry of the application at `name` below the repository root.
+fn entry_of(repo: &Path, name: &str) -> Value {
+    record(repo)["applications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["target"] == name)
+        .unwrap_or_else(|| panic!("no entry for {name}"))
+        .clone()
+}
+
+/// A replayed level is saved without a projection marker, and the new entry
+/// records no level.
+fn assert_replayed(repo: &Path, name: &str, level: Value) {
+    let application = entry_of(repo, name);
+    assert_eq!(
+        application["answers"],
+        json!({ "name": "sample" }),
+        "{name}"
+    );
+    assert_eq!(
+        application["render_inputs"],
+        json!({ "skipped": { "level": level } }),
+        "{name}: only the replayed level is saved"
+    );
+}
+
+#[test]
+fn the_level_migration_replays_once_on_scripted_and_staged_routes_and_keeps_targets_apart() {
+    let fixture = level_fixture(&["scripted", "staged"], Some("plain"));
+    let (iso, repo, formal) = (fixture.iso.path(), fixture.repo.path(), &fixture.formal);
+    let [scripted, staged, plain] = ["scripted", "staged", "plain"].map(|name| repo.join(name));
+    let message = LEVEL_MOVE.to_owned();
+    let none = envelope(iso, "none.json", formal, json!({}));
 
     // Scripted.
-    let document = apply(iso.path(), &formal, &scripted, &none, &["--update"]);
+    let document = apply(iso, formal, &scripted, &none, &["--update"]);
     assert_eq!(document["status"], "applied", "{document}");
     assert!(
         support::document_messages(&document).contains(&message),
         "{document}"
     );
-    commit_all(repo.path(), "scripted");
-
-    // Person: the replay settles every batch and the message follows the merge.
-    let mut command = support::isolated_command(iso.path());
-    command
-        .arg("apply")
-        .arg(&formal)
-        .arg(&person)
-        .arg("--update");
-    let mut session = Session::spawn(command).unwrap();
-    session.expect(message.as_str()).unwrap();
-    session.expect(expectrl::Eof).unwrap();
-    commit_all(repo.path(), "person");
+    commit_all(repo, "scripted");
 
     // Staged re-answer: a full answers document that does not name `level`.
     let output = toha(
-        iso.path(),
+        iso,
         &[
             os("stage"),
-            os(&formal),
+            os(formal),
             staged.as_os_str(),
             os("--update"),
             os("--reanswer"),
@@ -796,27 +824,20 @@ fn the_level_migration_replays_once_on_every_route_and_keeps_targets_apart() {
         ],
     );
     assert_eq!(output.status.code(), Some(4), "{output:?}");
-    let full = envelope(
-        iso.path(),
-        "full.json",
-        &formal,
-        json!({ "name": "sample" }),
-    );
-    let output = toha(
-        iso.path(),
-        &[os("continue"), staged.as_os_str(), full.as_os_str()],
-    );
+    let full = envelope(iso, "full.json", formal, json!({ "name": "sample" }));
+    let output = toha(iso, &[os("continue"), staged.as_os_str(), full.as_os_str()]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-    let output = toha(iso.path(), &[os("apply"), staged.as_os_str()]);
+    let output = toha(iso, &[os("apply"), staged.as_os_str()]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stdout).contains(&message),
         "{output:?}"
     );
-    commit_all(repo.path(), "staged");
+    commit_all(repo, "staged");
 
-    // The target that recorded no level gets no message and saves nothing.
-    let document = apply(iso.path(), &formal, &plain, &none, &["--update"]);
+    // The target that recorded a null level gets no message and saves its
+    // own null, distinct from a missing key.
+    let document = apply(iso, formal, &plain, &none, &["--update"]);
     assert_eq!(document["status"], "applied", "{document}");
     assert!(
         !support::document_messages(&document)
@@ -824,37 +845,14 @@ fn the_level_migration_replays_once_on_every_route_and_keeps_targets_apart() {
             .any(|m| m.starts_with("Move off")),
         "{document}"
     );
-    commit_all(repo.path(), "plain");
-
-    let saved = record(repo.path());
-    for application in saved["applications"].as_array().unwrap() {
-        let name = application["target"].as_str().unwrap();
-        assert_eq!(
-            application["answers"],
-            json!({ "name": "sample" }),
-            "{name}"
-        );
-        // Each target replays only its own entry: `plain` recorded an
-        // explicit null for the unanswered level, which stays distinct from a
-        // missing key.
-        let expected = if name == "plain" {
-            json!({ "skipped": { "level": null } })
-        } else {
-            json!({ "skipped": { "level": "tracked" } })
-        };
-        assert_eq!(
-            application
-                .get("render_inputs")
-                .cloned()
-                .unwrap_or(Value::Null),
-            expected,
-            "{name}: only a replayed level is saved, without a projection marker"
-        );
-    }
+    commit_all(repo, "plain");
+    assert_replayed(repo, "scripted", json!("tracked"));
+    assert_replayed(repo, "staged", json!("tracked"));
+    assert_replayed(repo, "plain", Value::Null);
 
     // A second update finds no recorded level: silent and already current.
-    for target in [&scripted, &person, &staged, &plain] {
-        let document = apply(iso.path(), &formal, target, &none, &["--update"]);
+    for target in [&scripted, &staged, &plain] {
+        let document = apply(iso, formal, target, &none, &["--update"]);
         assert_eq!(document["status"], "already-current", "{document}");
         assert!(
             !support::document_messages(&document)
@@ -866,8 +864,8 @@ fn the_level_migration_replays_once_on_every_route_and_keeps_targets_apart() {
 
     // A fresh 2.0.0 apply warns that the supplied level is unused and saves
     // nothing for it.
-    let fresh = repo.path().join("fresh");
-    let document = apply(iso.path(), &formal, &fresh, &tracked, &[]);
+    let fresh = repo.join("fresh");
+    let document = apply(iso, formal, &fresh, &fixture.tracked, &[]);
     assert_eq!(document["status"], "applied", "{document}");
     let messages = support::document_messages(&document);
     assert!(
@@ -876,14 +874,53 @@ fn the_level_migration_replays_once_on_every_route_and_keeps_targets_apart() {
         ) && !messages.contains(&message),
         "{document}"
     );
-    let saved = record(repo.path());
-    let fresh_entry = saved["applications"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|a| a["target"] == "fresh")
+    assert!(
+        entry_of(repo, "fresh").get("render_inputs").is_none(),
+        "{}",
+        entry_of(repo, "fresh")
+    );
+}
+
+/// The person route over a terminal. Like the repository's other terminal
+/// tests it runs on Unix only: on Windows, expectrl's ConPTY child receives
+/// only the variables set on the command as its whole environment, and its
+/// output did not reach the session on the hosted runner.
+#[cfg(unix)]
+#[test]
+fn the_level_migration_replays_once_on_the_person_route() {
+    use expectrl::{Expect, Session};
+    let fixture = level_fixture(&["person"], None);
+    let (iso, repo, formal) = (fixture.iso.path(), fixture.repo.path(), &fixture.formal);
+    let person = repo.join("person");
+
+    // The replay settles every batch and the message follows the merge.
+    let mut command = support::isolated_command(iso);
+    command
+        .arg("apply")
+        .arg(support::refresh_template(formal))
+        .arg(&person)
+        .arg("--update");
+    let mut session = Session::spawn(command).unwrap();
+    session.expect(LEVEL_MOVE).unwrap();
+    session.expect(expectrl::Eof).unwrap();
+    commit_all(repo, "person");
+    assert_replayed(repo, "person", json!("tracked"));
+
+    // The repeat finds no recorded level: silent and already current.
+    let output = support::isolated_command(iso)
+        .arg("apply")
+        .arg(formal)
+        .arg(&person)
+        .arg("--update")
+        .stdin(std::process::Stdio::null())
+        .output()
         .unwrap();
-    assert!(fresh_entry.get("render_inputs").is_none(), "{fresh_entry}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Already current.") && !stdout.contains("Move off"),
+        "{stdout}"
+    );
 }
 
 /// One indirect read: (case, interview after `name` and the skipped level,
