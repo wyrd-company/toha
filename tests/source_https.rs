@@ -487,14 +487,20 @@ fn https_fixture(trust: Trust) -> (TempDir, ServerConfig) {
         "DER",
     ]);
     let key_der = checked(convert);
+    // Name the provider that rustls would infer from its crate features, so the
+    // fixture does not depend on a process-wide default.
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     // OpenSSL accepts the old CA-as-server fixture, but rustls rejects it with
     // CaUsedAsEndEntity. Validate the certificate with the stricter verifier.
     let mut roots = rustls::RootCertStore::empty();
     let certificate = CertificateDer::from(cert_der.clone());
     roots.add(certificate.clone()).unwrap();
-    let verifier = rustls::client::WebPkiServerVerifier::builder(Arc::new(roots))
-        .build()
-        .unwrap();
+    let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
+        Arc::new(roots),
+        provider.clone(),
+    )
+    .build()
+    .unwrap();
     rustls::client::danger::ServerCertVerifier::verify_server_cert(
         &*verifier,
         &certificate,
@@ -504,7 +510,9 @@ fn https_fixture(trust: Trust) -> (TempDir, ServerConfig) {
         rustls::pki_types::UnixTime::now(),
     )
     .expect("the fixture certificate must be valid for rustls as well as OpenSSL");
-    let config = ServerConfig::builder()
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_no_client_auth()
         .with_single_cert(
             vec![CertificateDer::from(cert_der)],

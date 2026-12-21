@@ -65,13 +65,19 @@ fn run_response(make_body: impl FnOnce(&str) -> Vec<u8>) -> (std::process::Outpu
         "-outform",
         "DER",
     ]));
-    let config = ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(
-            vec![CertificateDer::from(der)],
-            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der)),
-        )
-        .unwrap();
+    // Name the provider that rustls would infer from its crate features, so the
+    // fixture does not depend on a process-wide default.
+    let config = ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![CertificateDer::from(der)],
+        PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der)),
+    )
+    .unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let uri = format!(
         "https://localhost:{}/schema",
