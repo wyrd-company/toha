@@ -56,16 +56,20 @@ A run started by hand builds the binaries and publishes nothing.
 
 ### Publishing the docs
 
-The Publish docs workflow publishes `docs/user/` to `wyrd.foo/docs/toha`. The wyrd.foo publisher reads the toha `version` in `docs/user/docs.yml` at the ref it publishes and needs that version's GitHub Release, which the CD workflow creates. The workflow's select job picks what each trigger publishes:
+The Publish docs workflow publishes `docs/user/` to `wyrd.foo/docs/toha`. The wyrd.foo publisher reads the toha `version` in `docs/user/docs.yml` at the ref it publishes and needs that version's GitHub Release, which the CD workflow creates. A toha version counts as released once a CD run from a push of its release tag has succeeded for the tag's commit. The GitHub Release alone is not enough: CD makes it before its crates.io, Homebrew and package jobs finish.
+
+The workflow's select job decides what each trigger publishes:
 
 | Trigger | Publishes |
 | --- | --- |
-| The CD workflow succeeds for a pushed release tag | The docs at that release tag |
+| A manual run | The tag or commit it names, without checks |
 | The CD workflow fails, is cancelled, or was started by hand | Nothing |
-| A pushed `toha-docs@<docs-version>` tag on the release tag's commit | Nothing; that commit's docs publish when its CD run succeeds |
-| Any other pushed `toha-docs@<docs-version>` tag | The docs at that tag, when the GitHub Release of the toha version they name exists. Otherwise the run fails at once. |
-| A manual run | The tag or commit it names |
+| A pushed `toha-docs@<docs-version>` tag on the commit of a release tag that is not released yet | Nothing; that commit's docs publish when its CD run succeeds |
+| A pushed `toha-docs@<docs-version>` tag whose toha version is not released, on any other commit | Nothing; the run fails at once |
+| Any other CD success or pushed docs tag | The newest released revision, when it is newer than what wyrd.foo shows |
 | A push to `main` | Nothing |
+
+The newest released revision is the release or docs tag whose `docs.yml` names the highest toha version and then the highest docs version, among the tags whose toha version is released. The run compares it with the toha and docs versions on wyrd.foo's toha page and publishes nothing unless it is newer, so a delayed or re-run CD run never replaces newer docs. Publish docs runs one at a time, so no other toha docs publication writes between that comparison and the publish job. GitHub keeps one queued run and cancels an older queued one; the run that replaces it still publishes the newest released revision.
 
 The run's summary names the ref it published, or why it published nothing. Check what wyrd.foo shows once the site has deployed; the docs footer names both versions:
 
@@ -83,20 +87,20 @@ When a product release also releases the docs, `intentional tag` creates the bar
 git push origin <version> toha-docs@<docs-version>
 ```
 
-The docs tag's run publishes nothing and says that the CD run for `<version>` publishes these docs. When CD succeeds, Publish docs publishes the docs at `<version>`, which is the docs tag's commit. When CD fails, nothing publishes until a re-run of CD succeeds. A docs tag pushed before its release tag finds neither the release tag nor its Release, so its run fails; the release's CD run still publishes the docs. A product release that leaves the docs unchanged has only the `<version>` tag, and its CD run publishes the docs with the new toha version.
+The docs tag's run publishes nothing and says that the CD run for `<version>` publishes these docs. When CD succeeds, Publish docs publishes the docs at `<version>`, which is the docs tag's commit. When CD fails, nothing publishes until a re-run of CD succeeds. A docs tag pushed before its release tag finds no release tag on its commit and no released toha version, so its run fails; the release's CD run still publishes the docs. A product release that leaves the docs unchanged has only the `<version>` tag, and its CD run publishes the docs with the new toha version.
 
 #### An independent docs release
 
-A release with intents that name only `toha-docs` moves only `docs-version`, and `intentional tag` creates only `toha-docs@<docs-version>`. Its `docs.yml` still names the current toha version, `<version>`. Push its tag only after the GitHub Release `<version>` exists and the CD run for `<version>` has succeeded:
+A release with intents that name only `toha-docs` moves only `docs-version`, and `intentional tag` creates only `toha-docs@<docs-version>`. Its `docs.yml` still names the current toha version, `<version>`. Push its tag only after the CD run for `<version>` has succeeded, which also means the GitHub Release `<version>` exists:
 
 ```sh
-gh release view <version> --repo wyrd-company/toha --json tagName,isDraft,publishedAt
 gh run list --repo wyrd-company/toha --workflow cd.yml --branch <version> --event push \
-  --json status,conclusion
+  --json status,conclusion,headSha
+gh release view <version> --repo wyrd-company/toha --json tagName,isDraft,publishedAt
 git push origin toha-docs@<docs-version>
 ```
 
-`gh release view` shows the Release with `"isDraft":false`, and `gh run list` shows a `completed` run with conclusion `success`. Without the Release, the docs run fails at once instead of waiting for it; re-run it after CD for `<version>` succeeds. A manual run of Publish docs for `toha-docs@<docs-version>` publishes the same docs without these checks.
+`gh run list` shows a `completed` run with conclusion `success` whose `headSha` is the commit of the `<version>` tag (`git rev-parse '<version>^{commit}'`), and `gh release view` shows the Release with `"isDraft":false`. Before CD has succeeded, the docs run fails at once instead of waiting; re-run it after CD for `<version>` succeeds. A manual run of Publish docs for `toha-docs@<docs-version>` publishes the same docs without these checks.
 
 ### Preparing a release
 
