@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.0
+
+### Breaking
+
+- Templates can declare `version`, one full SemVer 2.0.0 version, and read `toha_template_version`, `toha_previous.exists` and `toha_previous.version` with the `version_before` filter to give migration instructions to every existing installation. Updates and baselines that would move an entry to a lower declared version ask for confirmation in a terminal and otherwise require `--allow-downgrade`; Rust callers inspect `version_change()` on `updates::Preparation` and `Prepared`. The applied record gains line 2 with `template_version` and `render_inputs`, written once any entry needs it. Toha 0.5.x cannot read a line 2 record, so upgrade every Toha command line and embedded consumer before a template declares a version.
+
+### Features
+
+- A `git` question's answer is now kept exactly as entered in `.toha.json`, user name and URL spelling included, such as `git@host:path`, `ssh://user@host/path` or `https://name@host/path`. Earlier releases stripped the user name from the record, so an update could not rebuild a file that rendered the answer and a fresh clone reported a conflict. A user name outside SSH can be a token, so Toha now warns before writing, without showing the URL, that storing a token there is insecure; let a Git credential helper supply tokens and passwords. Passwords in git URLs are still refused, and existing records keep their stripped form.
+- Template ignore and static globs now support ASCII POSIX classes such as `[[:digit:]]`. Bracket classes no longer match path separators. Use a literal slash between path components, for example `drafts/notes.txt` in place of `drafts[/]notes.txt`. Brace alternations can nest up to 100 levels.
+- Templates can read the answers the replaced application recorded through `toha_previous.answers`, for example to give one-time instructions about a setting a new release no longer asks for. A fresh apply, a new `--like` target and a first baseline see an empty map. When an update gives a skipped question its recorded answer, that answer still drives only that one update, and the applied record now keeps it in `render_inputs` for one update, along with any previous answers the template read, so the next update can rebuild the merge base from a fresh clone. Reading only `toha_previous.version` or `toha_previous.exists` keeps no answers. An update whose recorded answer, or `--answers` override, no longer fits a question now names that source, the question and the expected answer instead of calling it a configured default.
+
+### Fixes
+
+- Scripted template updates now include after-apply instructions and executed hook outcomes in the JSON result. Update previews also include interview and before-apply messages. Repeating an already-current update skips the after-apply instructions.
+- Document schemas now accept the ECMA-262 escapes `\0` for NUL and `[\b]` for backspace in regular expressions.
+- Refresh the locked dependencies of the `toha` binary, including clap 4.6.10. On Windows, when `git` is not on `PATH`, Git discovery now also looks in package-manager, Scoop and MSYS2 locations and in Git for Windows and MSYS2 installations registered in the Windows registry, after the Program Files locations it already checked.
+- Skipped interview questions now use their defaults without checking answer constraints. For example, an empty package list works when the template skips npm publishing.
+
 ## 0.5.1
 
 ### Features
