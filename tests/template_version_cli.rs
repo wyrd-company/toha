@@ -1386,3 +1386,208 @@ fn a_version_only_change_rewrites_the_entry() {
     assert_eq!(entry(target.path())["template_version"], "1.0.1");
     assert_eq!(notes(target.path()), "Hello sample\n");
 }
+
+/// The notes template with the issue's migration instruction: an after-apply
+/// message shown only to projects coming from below 2.0.0.
+fn write_scenario(dir: &Path, version: &str, hooks: &str) {
+    std::fs::create_dir_all(dir.join("template")).unwrap();
+    std::fs::write(
+        dir.join("template.yml"),
+        format!(
+            "name: notes\nversion: {version}\ninterview:\n  - id: name\n    type: text\n    prompt: Name\n    required: true\nmessages:\n  after-apply: \"{{% if toha_previous.version | version_before('2.0.0') %}}Migrate from {{{{ toha_previous.version }}}}: run task migrate.{{% endif %}}\"\n{hooks}"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("template/notes.txt"),
+        format!("Hello {{{{ name }}}}\nrelease {version}\n"),
+    )
+    .unwrap();
+}
+
+/// A target with the notes template applied at 1.0.0, one generated file
+/// edited locally, and both committed.
+fn edited_at_1(iso: &Path, formal: &str, target: &Path, answers: &Path) {
+    let output = apply(
+        iso,
+        &[
+            os(formal),
+            target.as_os_str(),
+            os("--answers"),
+            answers.as_os_str(),
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let text = notes(target);
+    std::fs::write(target.join("notes.txt"), format!("local edit\n{text}")).unwrap();
+}
+
+/// The issue scenario: apply 1.0.0, edit and commit, update to 2.0.0 with a
+/// migration instruction for projects from 1.x. Each route shows the
+/// instruction where it reports messages, keeps the local edit and records
+/// 2.0.0. A failed update leaves the record intact, and neither a fresh 2.0.0
+/// apply nor a repeat shows the instruction again.
+#[cfg(unix)]
+#[test]
+fn the_issue_scenario_across_routes_failures_and_repeats() {
+    use expectrl::{Expect, Session};
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    write_scenario(template.path(), "1.0.0", "");
+    target_repo(repo.path());
+    let formal = support::versioned_template(template.path());
+    let answers = envelope(iso.path(), "a.json", &formal, json!({ "name": "sample" }));
+    let [scripted, person, staged_target] =
+        ["scripted", "person", "staged"].map(|name| repo.path().join(name));
+    for target in [&scripted, &person, &staged_target] {
+        edited_at_1(iso.path(), &formal, target, &answers);
+    }
+    commit_all(repo.path(), "1.0.0 with local edits");
+    let installed_record = std::fs::read(repo.path().join(".toha.json")).unwrap();
+
+    // A failed update leaves the files and the record intact.
+    write_scenario(
+        template.path(),
+        "2.0.0",
+        "hooks:\n  - run: [git, definitely-not-a-git-command]\n",
+    );
+    support::refresh_template(&formal);
+    let before = snapshot(repo.path());
+    let output = replace(
+        iso.path(),
+        &formal,
+        &scripted,
+        "--update",
+        &answers,
+        &["--trust"],
+    );
+    assert!(!output.status.success(), "the hook fails: {output:?}");
+    assert_eq!(
+        snapshot(repo.path()),
+        before,
+        "a failed update writes nothing"
+    );
+    assert_eq!(
+        std::fs::read(repo.path().join(".toha.json")).unwrap(),
+        installed_record
+    );
+
+    write_scenario(template.path(), "2.0.0", "");
+    support::refresh_template(&formal);
+    let updated = "local edit\nHello sample\nrelease 2.0.0\n";
+
+    // Scripted.
+    let output = replace(iso.path(), &formal, &scripted, "--update", &answers, &[]);
+    assert_eq!(status(&output), "applied");
+    assert_eq!(notes(&scripted), updated, "the local edit survives");
+    // The record is shared by every target, so commit before the next update.
+    commit_all(repo.path(), "scripted update");
+
+    // Person: the instruction is printed after the merge.
+    let mut command = support::isolated_command(iso.path());
+    command
+        .arg("apply")
+        .arg(&formal)
+        .arg(&person)
+        .arg("--update");
+    let mut session = Session::spawn(command).unwrap();
+    session.expect("notes.txt").unwrap();
+    session
+        .expect("Migrate from 1.0.0: run task migrate.")
+        .unwrap();
+    session.expect(expectrl::Eof).unwrap();
+    assert_eq!(notes(&person), updated);
+    commit_all(repo.path(), "person update");
+
+    // Staged: the agent stages, then applies; apply prints the instruction.
+    let output = toha(
+        iso.path(),
+        &[
+            os("stage"),
+            os(&formal),
+            staged_target.as_os_str(),
+            os("--update"),
+            os("--async"),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let output = toha(iso.path(), &[os("apply"), staged_target.as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Migrate from 1.0.0: run task migrate."),
+        "{stdout}"
+    );
+    assert_eq!(notes(&staged_target), updated);
+
+    let saved = record(repo.path());
+    for entry in saved["applications"].as_array().unwrap() {
+        assert_eq!(entry["template_version"], "2.0.0", "{entry}");
+    }
+    commit_all(repo.path(), "2.0.0");
+
+    // A repeat is already current and silent.
+    let mut command = support::isolated_command(iso.path());
+    command
+        .arg("apply")
+        .arg(&formal)
+        .arg(&person)
+        .arg("--update")
+        .stdin(std::process::Stdio::null());
+    let output = command.output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Already current."), "{stdout}");
+    assert!(!stdout.contains("Migrate"), "{stdout}");
+
+    // A fresh 2.0.0 apply never sees a previous version.
+    let fresh = repo.path().join("fresh");
+    let output = toha(
+        iso.path(),
+        &[os("stage"), os(&formal), fresh.as_os_str(), os("--async")],
+    );
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    let output = toha(
+        iso.path(),
+        &[os("continue"), fresh.as_os_str(), answers.as_os_str()],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let output = toha(iso.path(), &[os("apply"), fresh.as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("Migrate"));
+    assert_eq!(notes(&fresh), "Hello sample\nrelease 2.0.0\n");
+}
+
+/// A record written before templates declared versions updates normally: its
+/// entry has no version, so the instruction for 1.x projects stays silent.
+#[test]
+fn a_legacy_unversioned_entry_updates_with_no_previous_version() {
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, answers) = installed(iso.path(), None, "Hello {{ name }}\n");
+    assert_eq!(record(target.path())["$schema"], toha::applied::SCHEMA_ID);
+    write_scenario(template.path(), "2.0.0", "");
+    std::fs::write(template.path().join("template/previous.txt"), PREVIOUS).unwrap();
+    support::refresh_template(&formal);
+    let output = replace(
+        iso.path(),
+        &formal,
+        target.path(),
+        "--update",
+        &answers,
+        &[],
+    );
+    assert_eq!(status(&output), "applied");
+    assert_eq!(
+        std::fs::read_to_string(target.path().join("previous.txt")).unwrap(),
+        " sample\n",
+        "an unversioned entry projects toha_previous.version as none"
+    );
+    let saved = record(target.path());
+    assert_eq!(saved["$schema"], toha::applied::SCHEMA_ID_2);
+    assert_eq!(saved["applications"][0]["template_version"], "2.0.0");
+    assert_eq!(
+        saved["applications"][0]["render_inputs"],
+        json!({ "projection": 2, "previous": { "version": null } })
+    );
+}
