@@ -32,9 +32,13 @@ use the bump that fits the change. Run `intentional status` and
 `intentional check`. Do not apply an intent in a feature pull request; applying
 it is a release operation.
 
-The public docs in `docs/user/` are their own release unit, `toha-docs`. A change
-to those docs alone carries an intent for `toha-docs`, so the docs release
-without a new `toha` version.
+The public docs in `docs/user/` are their own release unit, `toha-docs`, so the docs footer on wyrd.foo says which docs version describes which toha version. A change to anything published from `docs/user/`, including `docs.yml` content other than its two versions, carries an intent that names `toha-docs`:
+
+- A change to toha and its docs names both units in one intent, for example `intentional add --release-unit toha:minor --release-unit toha-docs:patch --message "..."`. The docs version moves with the release.
+- A change to the docs alone names only `toha-docs`, so the docs release without a new toha version.
+- A change to toha that leaves `docs/user/` unchanged names only `toha`, and the docs version stays.
+
+`task release:check` runs `scripts/release/check-docs-intent.sh`, which fails when `docs/user/` differs from the tag of its current docs version and no pending intent names `toha-docs`. The versions Intentional writes into `docs.yml` and the docs changelog do not count as changes.
 
 ## Releases
 
@@ -50,9 +54,49 @@ and then publishes to these channels:
 
 A run started by hand builds the binaries and publishes nothing.
 
-A pushed `toha-docs@<version>` tag publishes the docs alone, and a manual run of
-the Publish docs workflow publishes the docs at a given tag or commit. A push to
-`main` publishes nothing.
+### Publishing the docs
+
+The Publish docs workflow publishes `docs/user/` to `wyrd.foo/docs/toha`. The wyrd.foo publisher reads the toha `version` in `docs/user/docs.yml` at the ref it publishes and needs that version's GitHub Release, which the CD workflow creates. The workflow's select job picks what each trigger publishes:
+
+| Trigger | Publishes |
+| --- | --- |
+| The CD workflow succeeds for a pushed release tag | The docs at that release tag |
+| The CD workflow fails, is cancelled, or was started by hand | Nothing |
+| A pushed `toha-docs@<docs-version>` tag on the release tag's commit | Nothing; that commit's docs publish when its CD run succeeds |
+| Any other pushed `toha-docs@<docs-version>` tag | The docs at that tag, when the GitHub Release of the toha version they name exists. Otherwise the run fails at once. |
+| A manual run | The tag or commit it names |
+| A push to `main` | Nothing |
+
+The run's summary names the ref it published, or why it published nothing. Check what wyrd.foo shows once the site has deployed; the docs footer names both versions:
+
+```sh
+curl -fsSL https://wyrd.foo/docs/toha/overview | grep -oE '(Docs|for toha) [0-9]+\.[0-9]+\.[0-9]+'
+```
+
+It prints `Docs <docs-version>` and `for toha <version>`.
+
+#### A product release
+
+When a product release also releases the docs, `intentional tag` creates the bare `<version>` tag and `toha-docs@<docs-version>` on the same commit. Push both tags in one push:
+
+```sh
+git push origin <version> toha-docs@<docs-version>
+```
+
+The docs tag's run publishes nothing and says that the CD run for `<version>` publishes these docs. When CD succeeds, Publish docs publishes the docs at `<version>`, which is the docs tag's commit. When CD fails, nothing publishes until a re-run of CD succeeds. A docs tag pushed before its release tag finds neither the release tag nor its Release, so its run fails; the release's CD run still publishes the docs. A product release that leaves the docs unchanged has only the `<version>` tag, and its CD run publishes the docs with the new toha version.
+
+#### An independent docs release
+
+A release with intents that name only `toha-docs` moves only `docs-version`, and `intentional tag` creates only `toha-docs@<docs-version>`. Its `docs.yml` still names the current toha version, `<version>`. Push its tag only after the GitHub Release `<version>` exists and the CD run for `<version>` has succeeded:
+
+```sh
+gh release view <version> --repo wyrd-company/toha --json tagName,isDraft,publishedAt
+gh run list --repo wyrd-company/toha --workflow cd.yml --branch <version> --event push \
+  --json status,conclusion
+git push origin toha-docs@<docs-version>
+```
+
+`gh release view` shows the Release with `"isDraft":false`, and `gh run list` shows a `completed` run with conclusion `success`. Without the Release, the docs run fails at once instead of waiting for it; re-run it after CD for `<version>` succeeds. A manual run of Publish docs for `toha-docs@<docs-version>` publishes the same docs without these checks.
 
 ### Preparing a release
 
@@ -63,7 +107,8 @@ acceptance. Each step names the tool that owns it; see
 [`scripts/release/nfpm.yml`](scripts/release/nfpm.yml) for their definitions.
 
 1. Seal the plan and keep its bytes unchanged. `intentional plan` reports
-   `<version>` for release unit `toha`:
+   `<version>` for release unit `toha`, and `<docs-version>` for `toha-docs`
+   when the release changes `docs/user/`:
 
    ```sh
    intentional plan > release-plan.json
@@ -92,7 +137,9 @@ acceptance. Each step names the tool that owns it; see
 4. Validate the applied commit. `intentional status` reports no pending intents,
    tag authority at the previous version, and manifest drift at the new version;
    `task ci` runs `fmt-check`, `lint`, `test`, and `release:check`; the tag dry
-   run proposes the bare `<version>` annotated tag without creating it:
+   run proposes the bare `<version>` annotated tag, and
+   `toha-docs@<docs-version>` when the plan releases the docs, without creating
+   them:
 
    ```sh
    intentional status
@@ -131,10 +178,7 @@ acceptance. Each step names the tool that owns it; see
    `SHA256SUMS`. Remove the generated `dist/`, `stage/`, and repository-root
    `toha` from the working tree. Then stop.
 
-Only Bob creates the release tag, after acceptance and the merge. On the merged
-commit he runs `intentional tag --plan release-plan.json --dry-run`, then the
-same command without `--dry-run`, confirms the annotated bare `<version>` tag,
-and pushes it. That tag push triggers the CD workflow.
+Only Bob creates the release tags, after acceptance and the merge. On the merged commit he runs `intentional tag --plan release-plan.json --dry-run`, then the same command without `--dry-run`, confirms the annotated bare `<version>` tag and any `toha-docs@<docs-version>` tag, and pushes them in one push, as [A product release](#a-product-release) shows. The `<version>` tag push triggers the CD workflow.
 
 A release requires these repository secrets. The CD workflow names each
 missing secret before it builds.
@@ -181,6 +225,8 @@ between Linux jobs and keeps the minimum-Rust, macOS, and Windows root suites.
 | Public library without CLI features, with a consistent consumer lockfile | `test:consumer` through `test` | Linux `test` job: `cargo run --locked --manifest-path tests/consumer/Cargo.toml` |
 | Credential redaction without CLI features | `test:redaction` through `test` | Linux `test` job |
 | Workflow syntax, YAML, and release intent configuration | `release:check` | Linux `release-config` job |
+| A pending `toha-docs` intent for changed public docs | `release:check` | Linux `release-config` job |
+| Docs version check and Publish docs revision selection | `test`, `release:check` | Linux `test` job |
 | Crate builds from its published files | `release:check` publish dry run | Linux `test` job publish dry run |
 
 The independent consumer is outside the root Cargo package. Root tests and
@@ -188,8 +234,8 @@ The independent consumer is outside the root Cargo package. Root tests and
 consumer run rejects a stale path-package version before compilation; it also
 executes public library operations when the lockfile is consistent. Hosted CI
 runs this check once, and runs the publish dry run once. Local `release:check`
-explicitly repeats the release artifact contract tests so it can run alone;
-hosted root tests already include them.
+explicitly repeats the release artifact contract and docs publication tests so
+it can run alone; hosted root tests already include them.
 
 Local HTTPS and Unix SSH transport fixtures are available through
 `task test:network`; hosted CI runs them on Linux and macOS, with HTTPS coverage
