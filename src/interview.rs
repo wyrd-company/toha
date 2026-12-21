@@ -229,8 +229,10 @@ impl Completed {
         self.skipped.contains_key(id)
     }
     /// The warning for a `git` answer whose URL carries a user name outside
-    /// SSH, which can be a token. It names the question, never the URL, and is
-    /// also among `messages`. A command shows it before it writes the project.
+    /// SSH, which can be a token, in the accepted answer that the applied record
+    /// keeps or in the formatted answer that renders. It names the question,
+    /// never the URL, and is also among `messages`. A command shows it before
+    /// it writes the project.
     pub fn git_user_name_warning(&self) -> Option<&str> {
         self.git_warning.as_deref()
     }
@@ -2146,14 +2148,21 @@ fn advance(mut state: Advance<'_>) -> Result<Interview<'_>, EvalError> {
     }
     if complete && !has_prompt {
         // A git answer whose URL carries a user name outside SSH is kept as
-        // given; warn once, without the URL.
+        // given. Warn once, without the URL, when either the accepted answer
+        // the record keeps or the formatted answer that renders has one.
         let git_warning = template
             .git_question()
             .filter(|id| {
-                matches!(
+                let accepted = state
+                    .accepted_raw
+                    .get(*id)
+                    .and_then(|raw| raw.0.as_str())
+                    .is_some_and(crate::source::has_non_ssh_user);
+                let effective = matches!(
                     state.answers.get(*id),
                     Some(Answer::Text(url)) if crate::source::has_non_ssh_user(url)
-                )
+                );
+                accepted || effective
             })
             .map(|id| crate::source::user_name_warning(id.as_str()));
         if let Some(warning) = &git_warning {

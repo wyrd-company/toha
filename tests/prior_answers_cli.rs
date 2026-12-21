@@ -2149,3 +2149,83 @@ fn the_user_name_warning_is_shown_before_the_first_project_write() {
     }
     unchanged(&staged, &before);
 }
+
+#[test]
+fn a_formatted_git_answer_warns_once_when_the_recorded_or_rendered_url_has_a_user_name() {
+    // (case, format, answer, rendered remote, warns)
+    let cases = [
+        (
+            "the format drops the recorded user name",
+            "value | replace('token-value@', '')",
+            USER_URL,
+            "https://example.invalid/demo/repo.git",
+            true,
+        ),
+        (
+            "the format adds a user name to what renders",
+            "value | replace('https://', 'https://added-name@')",
+            "https://example.invalid/demo/repo.git",
+            "https://added-name@example.invalid/demo/repo.git",
+            true,
+        ),
+        (
+            "neither has one",
+            "value | lower",
+            "https://example.invalid/demo/Repo.git",
+            "https://example.invalid/demo/repo.git",
+            false,
+        ),
+    ];
+    for (case, format, answer, rendered, warns) in cases {
+        let iso = tempfile::tempdir().unwrap();
+        let template = tempfile::tempdir().unwrap();
+        let target = tempfile::tempdir().unwrap();
+        write_git(template.path(), "1.0.0", Some(format));
+        target_repo(target.path());
+        let formal = support::versioned_template(template.path());
+        let answers = envelope(
+            iso.path(),
+            "a.json",
+            &formal,
+            json!({ "name": "sample", "remote": answer }),
+        );
+        let output = support::isolated_command(iso.path())
+            .args([
+                os("apply"),
+                os(&formal),
+                target.path().as_os_str(),
+                os("--answers"),
+                answers.as_os_str(),
+            ])
+            .output()
+            .unwrap();
+        let (stdout, stderr) = streams(&output);
+        let document: Value = serde_json::from_str(stdout.trim()).unwrap();
+        assert_eq!(document["status"], "applied", "{case}: {document}");
+        let in_messages = support::document_messages(&document)
+            .iter()
+            .filter(|m| m.starts_with(USER_WARNING))
+            .count();
+        assert_eq!(in_messages, usize::from(warns), "{case}: {document}");
+        assert_eq!(
+            stderr.matches(USER_WARNING).count(),
+            usize::from(warns),
+            "{case}: {stderr}"
+        );
+        let warnings = format!("{}{stderr}", document["messages"]);
+        assert!(
+            !warnings.contains("token-value") && !warnings.contains("added-name"),
+            "{case}: no value is shown: {warnings}"
+        );
+        assert_eq!(
+            notes(target.path()),
+            format!("remote={rendered}\nrelease 1.0.0\n"),
+            "{case}: the format still shapes what renders"
+        );
+        assert_eq!(
+            entry(target.path())["answers"]["remote"],
+            json!(answer),
+            "{case}: the record keeps the accepted answer"
+        );
+    }
+}
