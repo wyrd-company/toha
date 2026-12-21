@@ -21,10 +21,11 @@ proposed-design:
     Compilation and evaluation errors identify the authored field, expression
     when present, and engine error. Planning identifies files[i].when,
     files[i].each, files[i].path or the exact ordinary source-path segment, with
-    its support or source file. A template-authored default is validated against
-    rendered constraints and fails as a template fault rather than caller input.
-    Skipped questions validate such defaults against ready constraints without
-    rendering presentation fields or forcing unavailable dynamic constraints.
+    its support or source file.
+    For an asked question, Toha checks the template-authored default against the rendered constraints.
+    An invalid default raises a template fault.
+    Toha evaluates a skipped default as the declared answer type and uses it without checking answer constraints.
+    A skipped Git default containing a password raises a template fault with the URL omitted.
   configured-rejections: >-
     Resolution carries the winning mapping origin and optional preset origin
     into the engine. Missing presets and kind mismatches fail at resolution.
