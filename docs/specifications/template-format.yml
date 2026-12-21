@@ -105,7 +105,7 @@ description: >-
   surfaces as the reserved variables, including included partials. A fresh
   apply, a new target seeded by `--like` and a first baseline without a
   matching entry see `toha_previous.exists` as false,
-  `toha_previous.version` as `none` and `toha_previous.answers` as an empty map. Membership such as `'level' in toha_previous.answers` proves only that the immediately preceding entry recorded the key, an explicit null included: a question that entry's interview skipped, or that an earlier release removed, leaves no key, while an optional question it reached and left unanswered, as a scripted apply that omits it does, records null. An existing application recorded without a
+  `toha_previous.version` as `none` and `toha_previous.answers` as an empty map. Membership such as `'level' in toha_previous.answers` proves only that the immediately preceding entry recorded the key. An explicit null is recorded, and so is an asked optional question omitted without a default, as null, or `[]` for a `multiselect` or looped `text`, so its key is present. A question that entry's interview skipped, or that an earlier release removed, leaves no key. An existing application recorded without a
   version, including one with no recorded answers or only parts, has `exists`
   true and `version` `none`, so `toha_previous.exists and
   (toha_previous.version is none or (toha_previous.version |

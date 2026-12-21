@@ -107,7 +107,7 @@ description: >-
   toha_previous.version and toha_previous.answers from render_inputs.previous; when the historical
   template can read a member and it is missing, the base is unreproducible. An entry without the
   marker renders with its original namespace, which projects neither version
-  built-in. Saved skipped answers settle their questions only where the historical interview skips them: a missing key renders the template's default and an explicit null the empty answer. Candidate replay, --like and toha_previous never read render_inputs.skipped. It replays recorded answers, documents included,
+  built-in. Saved skipped answers settle their questions only where the historical interview skips them: a missing key renders the template's default and an explicit null the empty answer. Candidate replay, --like and toha_previous never read render_inputs.skipped. Skipped answers have no member check: when one the render read is missing, the rebuilt bytes fail the blob check, so a retained local object is used when one matches, and otherwise the path has no base and differing content conflicts add/add. A missing previous member that the historical template can read still refuses, as above. It replays recorded answers, documents included,
   with recorded generated and context values and no hooks. A render failure,
   unanswered question, missing revision or unversioned source names --baseline.
   Whole-file base bytes must match blob; otherwise a retained local object is

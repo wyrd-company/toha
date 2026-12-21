@@ -352,7 +352,7 @@ description: >-
   Toha never pushes or writes push configuration.
 
   An update refuses a dirty target or record. --answers supplies overrides and
-  --reanswer asks again. Document questions read current inputs for the
+  --reanswer asks again. A recorded answer or an override that no longer fits its question, such as text where the revision now skips a confirm, stops the update with exit 1 before any write and reports `recorded answer for question "<id>": <reason> for a <type> question`, or `supplied answer ...` for an override, on standard error without the value; a configured default that does not fit names its configuration entry as before. Document questions read current inputs for the
   candidate. A staged update copies its base entry; apply PATH refuses a changed
   entry and names stage TEMPLATE PATH --update. The scripted result reports a
   merge member and a written record path, or already-current with no write.

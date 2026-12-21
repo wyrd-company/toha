@@ -80,7 +80,7 @@ retain their three-way merge.
 
 Commit or discard changes in the target and record before updating. Use
 `--answers FILE` to override recorded answers, `--reanswer` to ask again, or
-`--dry-run` to preview. If the new revision skips a question you answered, the update uses your recorded answer for that question once, and the new entry drops it; the next update uses the template's default, and a question the template asks again starts from its default. An unchanged render reports `Already current.` and
+`--dry-run` to preview. If the new revision skips a question you answered, the update uses your recorded answer for that question once, and the new entry drops it; the next update uses the template's default, and a question the template asks again starts from its default. If the recorded answer no longer fits the question, for example text where the question is now a yes-or-no confirm, the update stops with exit status 1 and changes nothing. The error names the recorded answer, the question and the answer it expects, without the value, such as `recorded answer for question "mode": must be true or false for a confirm question`. Supply a value that fits with `--answers` to continue. An unchanged render reports `Already current.` and
 leaves your files, index, applied record and refs unchanged. Update preparation
 can write internal Git objects. A new update reads current document inputs or
 `--input FILE` and keeps whole recorded documents for the merge base. A staged
