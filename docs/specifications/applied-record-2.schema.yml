@@ -57,7 +57,7 @@ $defs:
               - {type: 'null'}
           answers: {$ref: '#/$defs/answers'}
       skipped:
-        description: Skipped answers a compiled surface can read.
+        description: Skipped answers the default bank supplied that a compiled surface can read, keyed by question id; a missing key renders the template default.
         allOf:
           - {$ref: '#/$defs/answers'}
           - {minProperties: 1}

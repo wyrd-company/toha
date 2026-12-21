@@ -100,18 +100,18 @@ description: >-
   injects none of them, nor the version built-ins. The version built-ins are
   `toha_template_version`, the incoming template's declared version string or
   `none`, and `toha_previous`, an object whose `exists` is true when the
-  application this run replaces exists and whose `version` is the version
-  string that application recorded, or `none`. Both reach the same
+  application this run replaces exists, whose `version` is the version
+  string that application recorded, or `none`, and whose `answers` is the raw answer map that application recorded, before new overrides, formatting, configuration or re-answering. A key the entry did not record is absent, an explicit null stays present, and answers to retired questions and recorded document values remain readable; parts, computed values, hook results and context are not in the map. Both reach the same
   surfaces as the reserved variables, including included partials. A fresh
   apply, a new target seeded by `--like` and a first baseline without a
-  matching entry see `toha_previous.exists` as false and
-  `toha_previous.version` as `none`. An existing application recorded without a
+  matching entry see `toha_previous.exists` as false,
+  `toha_previous.version` as `none` and `toha_previous.answers` as an empty map. Membership such as `'level' in toha_previous.answers` proves only that the immediately preceding entry recorded the key, an explicit null included: a question that entry's interview skipped, or that an earlier release removed, leaves no key, while an optional question it reached and left unanswered, as a scripted apply that omits it does, records null. An existing application recorded without a
   version, including one with no recorded answers or only parts, has `exists`
   true and `version` `none`, so `toha_previous.exists and
   (toha_previous.version is none or (toha_previous.version |
   version_before("2.0.0")))` reaches every installation below 2.0.0. An update reads the selected entry
   and a baseline that replaces an entry reads that entry, without its answers
-  being submitted. Toha registers the `version_before` filter: `value |
+  being submitted. Previous answers are data: they never answer a question, and Jinja text inside them is not rendered. Toha registers the `version_before` filter: `value |
   version_before(threshold)` is true only when the version string `value` has
   strictly lower SemVer precedence than the version string `threshold`, using
   the same parser and precedence as the CLI; `none | version_before(...)` is
@@ -186,6 +186,7 @@ description: >-
   a later or unknown id. A skipped question takes its `default` as its answer
   when it has one; otherwise a looped `text` or a `multiselect` question takes
   `[]`, and any other question takes `none`.
+  An update offers the replaced entry's recorded answers, and any configured default, ahead of the template's `default`, so a skipped question whose id the entry recorded takes that recorded answer for this update. The new entry records no answer for a skipped question, so the next update takes the `default` again; templates read a retired answer through `toha_previous.answers` instead. A fresh apply ignores a supplied answer for a skipped question and warns that it was not used.
   Toha evaluates a skipped question's default as its declared answer type.
   It uses that value without checking answer constraints or rendering presentation fields.
   For an asked question, an invalid template-authored default raises a template error.

@@ -68,8 +68,8 @@ description: >-
   null when the previous version was unknown or there was none; a read of the
   whole object saves every member; the incoming
   version is not saved because the recorded revision's declaration supplies
-  it. previous.answers and skipped are reserved for the previous answers and
-  skipped inputs a render can read. A template-owned binding of either name is
+  it. A render that can read toha_previous.answers saves render_inputs.previous.answers, the previous entry's raw answer map, an empty object when there was none; a version-only or presence-only read saves no answers.
+  render_inputs.skipped maps the id of each skipped question whose value came from the default bank (a recorded, configured or seeded answer) and that a compiled surface can read, including through a computed node, macro, partial, alias or a read after a binding on a conditional path, to that raw value, an explicit null included. It uses the answers conversion, so a git URL loses its user information. A template-authored default is never saved because the historical render recomputes it from the pinned template, and an empty map is omitted. A skipped value never enters answers, so the next entry saves none for it and re-enabling the question starts from its default. A template-owned binding of either name is
   not a built-in read. render_inputs never copies an earlier entry's
   render_inputs, application or stage. Capture omits render_inputs entirely
   when the final resolved revision is unversioned, as for a folder template,
@@ -103,11 +103,11 @@ description: >-
   presence and build metadata included; a mismatch refuses the update before
   any version comparison or render, names the record path and tells the
   operator to reconcile the entry with its recorded revision. An entry with
-  render_inputs.projection restores toha_previous.exists and
-  toha_previous.version from render_inputs.previous; when the historical
+  render_inputs.projection restores toha_previous.exists,
+  toha_previous.version and toha_previous.answers from render_inputs.previous; when the historical
   template can read a member and it is missing, the base is unreproducible. An entry without the
   marker renders with its original namespace, which projects neither version
-  built-in. It replays recorded answers, documents included,
+  built-in. Saved skipped answers settle their questions only where the historical interview skips them: a missing key renders the template's default and an explicit null the empty answer. Candidate replay, --like and toha_previous never read render_inputs.skipped. It replays recorded answers, documents included,
   with recorded generated and context values and no hooks. A render failure,
   unanswered question, missing revision or unversioned source names --baseline.
   Whole-file base bytes must match blob; otherwise a retained local object is

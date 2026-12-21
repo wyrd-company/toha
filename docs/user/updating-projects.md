@@ -80,7 +80,7 @@ retain their three-way merge.
 
 Commit or discard changes in the target and record before updating. Use
 `--answers FILE` to override recorded answers, `--reanswer` to ask again, or
-`--dry-run` to preview. An unchanged render reports `Already current.` and
+`--dry-run` to preview. If the new revision skips a question you answered, the update uses your recorded answer for that question once, and the new entry drops it; the next update uses the template's default, and a question the template asks again starts from its default. An unchanged render reports `Already current.` and
 leaves your files, index, applied record and refs unchanged. Update preparation
 can write internal Git objects. A new update reads current document inputs or
 `--input FILE` and keeps whole recorded documents for the merge base. A staged
@@ -149,8 +149,8 @@ update. Confirming a downgrade does not skip trust, conflict or drift checks.
 
 ## Keep every reader on Toha 0.6.0 or later
 
-When any entry records a version, or its template reads `toha_template_version`
-or `toha_previous`, Toha writes `.toha.json` with the line 2 schema, which
+When any entry records a version, its template reads `toha_template_version`
+or `toha_previous`, or an update keeps a skipped answer for the next update, Toha writes `.toha.json` with the line 2 schema, which
 adds `template_version` and `render_inputs`. The line applies to the whole
 file, so every target in the repository then needs Toha 0.6.0 or later, even
 targets whose templates declare no version. Toha 0.5.x reports
@@ -158,7 +158,7 @@ targets whose templates declare no version. Toha 0.5.x reports
 retry with the record unchanged.
 
 `render_inputs` keeps what an update needs to render the previous result again,
-such as the previous version the template read. Toha replaces it on each update.
+such as the previous version or answers the template read, or the recorded answer a skipped question used. Toha replaces it on each update, so it never holds more than the previous application.
 A folder template has no revision to render again, so its entries keep no
 `render_inputs`.
 
@@ -217,8 +217,8 @@ toha apply ./note-template ./project --baseline --answers answers.json
 
 Use this command when there is no applied record, when the recorded revision is
 unavailable, or when an unversioned folder template cannot be rendered again.
-A baseline that replaces an entry does not reuse its answers, but the template
-sees that entry's version as `toha_previous.version`, and a lower incoming
+A baseline that replaces an entry does not reuse its answers, even for a skipped question, but the template
+sees that entry's version and answers as `toha_previous.version` and `toha_previous.answers`, and a lower incoming
 version needs confirmation as described above. Replace a folder template's
 entry this way.
 A repository with old snapshot refs also re-baselines this way. Toha does not

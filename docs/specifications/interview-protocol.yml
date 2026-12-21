@@ -236,7 +236,7 @@ description: >-
   replaces or its absence; continue and apply check it against the live record
   before projecting toha_previous and refuse a changed, removed or new entry,
   or a missing pin when the target has an entry, naming stage TEMPLATE PATH
-  --baseline. Resume derives toha_previous from the validated pinned entry;
+  --baseline. Resume derives toha_previous, its answers included, from the validated pinned entry;
   a fresh or seeded stage projects none. A staged --like run
   stores its selected target in seed and copies the entry in seed_entry;
   resume validates that copy as a one-entry applied record at line 2, rejecting

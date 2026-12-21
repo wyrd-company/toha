@@ -100,8 +100,8 @@ version yourself when you publish a change.
 The applied record keeps the version of each application. An update or
 baseline that would replace it with a lower version asks you to confirm the
 downgrade first; see [Updating projects](/docs/toha/updating-projects). Your
-template can read the installed and incoming versions to show migration
-instructions; see [Template versions](/docs/toha/template-jinja#template-versions).
+template can read the installed and incoming versions, and the answers the installed application recorded, to show migration
+instructions; see [Template versions](/docs/toha/template-jinja#template-versions) and [Answers from the previous application](/docs/toha/template-jinja#answers-from-the-previous-application).
 
 Toha 0.5.1 and earlier reject `version` as an unknown field. Upgrade every
 Toha command line and every program that embeds Toha to 0.6.0 or later before
