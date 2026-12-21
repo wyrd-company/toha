@@ -2136,6 +2136,15 @@ fn advance(mut state: Advance<'_>) -> Result<Interview<'_>, EvalError> {
             }));
     }
     if complete && !has_prompt {
+        // A git answer whose URL carries a user name outside SSH is kept as
+        // given; warn once, before any plan or write, without the URL.
+        if let Some(id) = template.git_question()
+            && let Some(Answer::Text(url)) = state.answers.get(id)
+            && crate::source::has_non_ssh_user(url)
+        {
+            let warning = crate::source::user_name_warning(id.as_str());
+            state.messages.push(warning);
+        }
         Ok(Interview::Complete(Completed {
             answers: state.answers,
             accepted_raw: state.accepted_raw,

@@ -1518,3 +1518,301 @@ fn a_call_block_does_not_hide_a_later_read_of_a_skipped_caller() {
         );
     }
 }
+
+/// `git` answers kept exactly through render, record and replay, and whether
+/// each draws the user-name warning: SSH logins and a plain URL do not, an
+/// HTTPS user name, which can be a token, does.
+const GIT_URLS: [(&str, bool); 4] = [
+    ("git@example.invalid:demo/repo.git", false),
+    ("ssh://deploy@example.invalid/demo/repo.git", false),
+    ("https://token-value@example.invalid/demo/repo.git", true),
+    ("https://example.invalid/demo/repo.git", false),
+];
+const GIT_ASKED: &str = "  - { id: remote, type: git, prompt: Remote }\n";
+const GIT_SKIPPED: &str = "  - { id: remote, type: git, prompt: Remote, default: \"https://example.invalid/default.git\", when: \"false\" }\n";
+const GIT_BODY: &str = "remote={{ remote }}\nstable\n";
+
+/// Appends an operator line to `notes.txt` and commits only it and the
+/// record, so the recorded blob never enters history.
+fn edit_and_commit(target: &Path) {
+    std::fs::write(
+        target.join("notes.txt"),
+        format!("{}operator line\n", notes(target)),
+    )
+    .unwrap();
+    git(target, &["add", "notes.txt", ".toha.json"]);
+    git(target, &["commit", "--quiet", "-m", "operator line"]);
+}
+
+/// The user-name warning appears exactly when expected and never shows the
+/// URL or its user name.
+fn assert_user_name_warning(text: &str, url: &str, warns: bool) {
+    let warning = "warning: the git URL for \"remote\" includes a user name";
+    assert_eq!(text.contains(warning), warns, "{url}: {text}");
+    assert!(
+        !text.contains("token-value"),
+        "{url}: no user name is shown: {text}"
+    );
+    if warns {
+        assert!(
+            text.contains("storing a token there is insecure")
+                && text.contains("Git credential helper")
+                && text.contains(".toha.json"),
+            "{url}: {text}"
+        );
+    }
+}
+
+#[test]
+fn an_asked_git_answer_keeps_its_exact_spelling_through_record_and_replay() {
+    for (url, warns) in GIT_URLS {
+        let iso = tempfile::tempdir().unwrap();
+        let template = tempfile::tempdir().unwrap();
+        let target = tempfile::tempdir().unwrap();
+        write(
+            template.path(),
+            "1.0.0",
+            &format!("{NAME}{GIT_ASKED}"),
+            "",
+            GIT_BODY,
+        );
+        target_repo(target.path());
+        let formal = support::versioned_template(template.path());
+        let answers = envelope(
+            iso.path(),
+            "a.json",
+            &formal,
+            json!({ "name": "sample", "remote": url }),
+        );
+        let document = apply(iso.path(), &formal, target.path(), &answers, &[]);
+        assert_eq!(document["status"], "applied", "{url}: {document}");
+        assert_user_name_warning(
+            &support::document_messages(&document).join("\n"),
+            url,
+            warns,
+        );
+        assert_eq!(notes(target.path()), format!("remote={url}\nstable\n"));
+        assert_eq!(
+            entry(target.path())["answers"]["remote"],
+            json!(url),
+            "{url}: the record keeps the accepted answer"
+        );
+        edit_and_commit(target.path());
+        let (_clone, project) = clone_without_recorded_blob(target.path());
+        write(
+            template.path(),
+            "1.1.0",
+            &format!("{NAME}{GIT_ASKED}"),
+            "",
+            GIT_BODY,
+        );
+        let none = envelope(iso.path(), "none.json", &formal, json!({}));
+        let document = apply(iso.path(), &formal, &project, &none, &["--update"]);
+        assert_eq!(document["status"], "applied", "{url}: {document}");
+        assert_eq!(
+            document["merge"]["conflicted"],
+            json!([]),
+            "{url}: {document}"
+        );
+        assert_user_name_warning(
+            &support::document_messages(&document).join("\n"),
+            url,
+            warns,
+        );
+        assert_eq!(
+            notes(&project),
+            format!("remote={url}\nstable\noperator line\n"),
+            "{url}: the replayed answer renders the same bytes and the edit stays"
+        );
+        assert_eq!(entry(&project)["answers"]["remote"], json!(url));
+    }
+}
+
+#[test]
+fn a_skipped_git_answer_keeps_its_exact_spelling_through_the_merge_base() {
+    for (url, warns) in GIT_URLS {
+        let installed = install(
+            "1.0.0",
+            &format!("{NAME}{GIT_ASKED}"),
+            "",
+            "Hello {{ name }}\n",
+            json!({ "name": "sample", "remote": "https://example.invalid/demo/old.git" }),
+        );
+        let target = installed.target.path();
+        write(
+            installed.template.path(),
+            "2.0.0",
+            &format!("{NAME}{GIT_SKIPPED}"),
+            "",
+            GIT_BODY,
+        );
+        let output = update_output(&installed, target, json!({ "remote": url }));
+        let document = result_document(&output);
+        assert_eq!(document["status"], "applied", "{url}: {document}");
+        assert_user_name_warning(
+            &support::document_messages(&document).join("\n"),
+            url,
+            warns,
+        );
+        assert_eq!(notes(target), format!("remote={url}\nstable\n"));
+        assert_eq!(
+            entry(target)["render_inputs"],
+            json!({ "skipped": { "remote": url } }),
+            "{url}: the saved input is the supplied URL"
+        );
+        edit_and_commit(target);
+        let (_clone, project) = clone_without_recorded_blob(target);
+        write(
+            installed.template.path(),
+            "3.0.0",
+            &format!("{NAME}{GIT_SKIPPED}"),
+            "",
+            GIT_BODY,
+        );
+        let document = installed.update_at(&project);
+        assert_eq!(document["status"], "applied", "{url}: {document}");
+        assert_eq!(
+            document["merge"]["conflicted"],
+            json!([]),
+            "{url}: {document}"
+        );
+        assert_user_name_warning(
+            &support::document_messages(&document).join("\n"),
+            url,
+            false,
+        );
+        assert_eq!(
+            notes(&project),
+            "remote=https://example.invalid/default.git\nstable\noperator line\n",
+            "{url}: the next update takes the default and keeps the edit"
+        );
+    }
+}
+
+#[test]
+fn a_staged_apply_warns_about_a_user_name_before_writing() {
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    write(
+        template.path(),
+        "1.0.0",
+        &format!("{NAME}{GIT_ASKED}"),
+        "",
+        GIT_BODY,
+    );
+    target_repo(repo.path());
+    let formal = support::versioned_template(template.path());
+    let target = repo.path().join("staged");
+    let output = toha(
+        iso.path(),
+        &[os("stage"), os(&formal), target.as_os_str(), os("--async")],
+    );
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    let url = "https://token-value@example.invalid/demo/repo.git";
+    let answers = envelope(
+        iso.path(),
+        "a.json",
+        &formal,
+        json!({ "name": "sample", "remote": url }),
+    );
+    let output = toha(
+        iso.path(),
+        &[os("continue"), target.as_os_str(), answers.as_os_str()],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(
+        !target.join("notes.txt").exists(),
+        "continue writes nothing"
+    );
+    let output = toha(iso.path(), &[os("apply"), target.as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let applied = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert_user_name_warning(&applied, url, true);
+    let warning = applied.find("warning: the git URL").unwrap();
+    assert!(
+        warning < applied.find("notes.txt").unwrap()
+            && warning < applied.find("saved applied record").unwrap(),
+        "the warning comes before the written files: {applied}"
+    );
+    assert_eq!(
+        entry_of(repo.path(), "staged")["answers"]["remote"],
+        json!(url)
+    );
+}
+
+#[test]
+fn a_git_password_is_refused_on_the_asked_and_skipped_paths() {
+    let secrets = [
+        "https://deploy:secret-value@example.invalid/demo/repo.git",
+        "ssh://deploy:secret-value@example.invalid/demo/repo.git",
+    ];
+    let installed = install(
+        "1.0.0",
+        &format!("{NAME}{GIT_ASKED}"),
+        "",
+        "Hello {{ name }}\n",
+        json!({ "name": "sample", "remote": "https://example.invalid/demo/old.git" }),
+    );
+    let target = installed.target.path();
+    write(
+        installed.template.path(),
+        "2.0.0",
+        &format!("{NAME}{GIT_SKIPPED}"),
+        "",
+        GIT_BODY,
+    );
+    let before = snapshot(target);
+    let shown = |output: &std::process::Output| {
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    };
+    for secret_url in secrets {
+        // Skipped: an override with a password is refused before anything runs.
+        let output = update_output(&installed, target, json!({ "remote": secret_url }));
+        let text = shown(&output);
+        assert_ne!(output.status.code(), Some(0), "{secret_url}: {text}");
+        assert!(
+            text.contains("with a password is not accepted") && !text.contains("secret-value"),
+            "{secret_url}: {text}"
+        );
+        assert_eq!(snapshot(target), before, "{secret_url}");
+    }
+    // Asked: a fresh apply refuses it before writing.
+    write(
+        installed.template.path(),
+        "4.0.0",
+        &format!("{NAME}{GIT_ASKED}"),
+        "",
+        GIT_BODY,
+    );
+    let fresh = tempfile::tempdir().unwrap();
+    target_repo(fresh.path());
+    let fresh_before = snapshot(fresh.path());
+    for secret_url in secrets {
+        let answers = envelope(
+            installed.iso.path(),
+            "p.json",
+            &installed.formal,
+            json!({ "name": "sample", "remote": secret_url }),
+        );
+        let output = support::isolated_command(installed.iso.path())
+            .arg("apply")
+            .arg(support::refresh_template(&installed.formal))
+            .arg(fresh.path())
+            .arg("--answers")
+            .arg(&answers)
+            .output()
+            .unwrap();
+        let text = shown(&output);
+        assert_ne!(output.status.code(), Some(0), "{secret_url}: {text}");
+        assert!(
+            text.contains("with a password is not accepted") && !text.contains("secret-value"),
+            "{secret_url}: {text}"
+        );
+        assert_eq!(snapshot(fresh.path()), fresh_before, "{secret_url}");
+    }
+}

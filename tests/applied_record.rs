@@ -762,7 +762,7 @@ fn malformed_record_is_refused_without_writes_and_retired_commands_are_absent() 
 }
 
 #[test]
-fn git_answers_refuse_a_password_and_strip_the_user_from_the_record() {
+fn git_answers_refuse_a_password_and_keep_a_user_name_with_a_warning() {
     use indexmap::IndexMap;
     use toha::{Interview, RawAnswer, Seed};
     let source = tempfile::tempdir().unwrap();
@@ -809,10 +809,26 @@ fn git_answers_refuse_a_password_and_strip_the_user_from_the_record() {
         Interview::Complete(c) => c,
         _ => panic!("completed"),
     };
+    // The accepted answer is kept exactly; the interview warns about the user
+    // name, which can be a token, without showing it.
+    assert!(
+        completed
+            .messages
+            .iter()
+            .any(|m| m.starts_with("warning: the git URL for \"remote\" includes a user name")),
+        "{:?}",
+        completed.messages
+    );
+    assert!(
+        completed
+            .messages
+            .iter()
+            .all(|m| !m.contains("example-user"))
+    );
     let plan = toha::Plan::build(&template, &completed, &target).unwrap();
     let values = serde_json::to_string(&plan.record.unwrap().answers).unwrap();
-    assert!(!values.contains("example-user"));
-    assert!(values.contains("https://example.invalid/project"));
+    assert!(values.contains("https://example-user@example.invalid/project"));
+    assert!(!values.contains("example-credential"));
 }
 
 #[test]

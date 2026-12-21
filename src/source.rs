@@ -191,6 +191,29 @@ impl Address {
         }
     }
 }
+/// Whether the git URL `url` carries a user name outside SSH, as in
+/// `https://name@host/repo.git`. Such a name can be a token, so a `git` answer
+/// holding one is accepted with a warning. An SSH user name, as in
+/// `git@host:path` or `ssh://git@host/path`, is the usual login and is not
+/// reported.
+pub(crate) fn has_non_ssh_user(url: &str) -> bool {
+    match url.split_once("://") {
+        Some((scheme, _)) => {
+            !["ssh", "git+ssh", "ssh+git"]
+                .iter()
+                .any(|ssh| scheme.eq_ignore_ascii_case(ssh))
+                && without_userinfo(url) != url
+        }
+        None => false,
+    }
+}
+/// The warning for a `git` answer to `id` whose URL carries a user name
+/// outside SSH. It names the question and never the URL.
+pub(crate) fn user_name_warning(id: &str) -> String {
+    format!(
+        "warning: the git URL for \"{id}\" includes a user name, which Toha keeps as given in .toha.json and in any generated file that renders it; storing a token there is insecure, so let a Git credential helper supply it"
+    )
+}
 /// A source suitable for durable registry and cache identifiers.
 pub fn without_userinfo(repo: &str) -> String {
     if let Some(scheme) = repo.find("://") {
@@ -617,6 +640,30 @@ fn clone_into(
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_user_name_outside_ssh_is_reported() {
+        for (url, reported) in [
+            ("https://token-value@example.invalid/demo/repo.git", true),
+            ("http://someone@example.invalid:8080/demo/repo.git", true),
+            ("HTTPS://someone@example.invalid/demo/repo.git", true),
+            ("https://example.invalid/demo/repo.git", false),
+            ("https://example.invalid/demo/@repo.git", false),
+            ("git@example.invalid:demo/repo.git", false),
+            ("deploy@example.invalid:demo/repo.git", false),
+            ("ssh://deploy@example.invalid/demo/repo.git", false),
+            ("git+ssh://deploy@example.invalid/demo/repo.git", false),
+            ("../history.git", false),
+        ] {
+            assert_eq!(super::has_non_ssh_user(url), reported, "{url}");
+        }
+        let warning = super::user_name_warning("remote");
+        assert!(
+            warning.starts_with("warning: the git URL for \"remote\""),
+            "{warning}"
+        );
+        assert!(!warning.contains("://"), "{warning}");
+    }
+
     use super::*;
     #[test]
     fn local_file_url_uses_platform_path() {

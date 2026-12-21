@@ -93,12 +93,7 @@ impl VersionInputs {
         let skipped: BTreeMap<String, serde_json::Value> = completed
             .banked_skips()
             .filter(|(id, _)| template.can_read(id))
-            .map(|(id, raw)| {
-                (
-                    id.to_string(),
-                    crate::plan::recorded_value(template, id, raw),
-                )
-            })
+            .map(|(id, raw)| (id.to_string(), raw.clone()))
             .collect();
         let projection = previous.is_some();
         let render_inputs = (projection || !skipped.is_empty()).then(|| RenderInputs {
@@ -881,10 +876,12 @@ mod render_input_tests {
         }
     }
 
-    /// A skipped `git` answer the bank supplied is saved as the record keeps
-    /// answers: without URL user information. Debug output shows ids only.
+    /// A skipped `git` answer the bank supplied is saved exactly as accepted,
+    /// user name included, so the historical render reproduces it; the
+    /// interview warns about the user name without showing the URL. Debug
+    /// output shows ids only.
     #[test]
-    fn a_saved_skipped_git_answer_loses_its_user_information() {
+    fn a_saved_skipped_git_answer_keeps_its_accepted_user_name() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("template")).unwrap();
         std::fs::write(
@@ -911,6 +908,10 @@ mod render_input_tests {
         else {
             panic!("a skipped-only interview completes at start");
         };
+        assert_eq!(
+            completed.messages,
+            [crate::source::user_name_warning("remote")]
+        );
         let versions = VersionInputs::derive(&template, &completed);
         let inputs = versions.render_inputs.expect("the skipped answer is saved");
         assert!(!inputs.projection);
@@ -918,7 +919,7 @@ mod render_input_tests {
             inputs.skipped,
             Some(BTreeMap::from([(
                 "remote".to_owned(),
-                serde_json::json!("https://example.invalid/repo.git")
+                serde_json::json!("https://someone@example.invalid/repo.git")
             )]))
         );
         let debug = format!("{inputs:?}");
