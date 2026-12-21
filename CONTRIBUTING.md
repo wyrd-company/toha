@@ -15,6 +15,8 @@ Install `actionlint` for GitHub workflow validation, `ryl` for YAML validation,
 and Intentional 0.4.1 for the `contract-2` release configuration and intents.
 Install `vhs` when editing the terminal demo.
 
+actionlint 1.7.12 does not know the `queue` key of a workflow's `concurrency` section, which GitHub documents. [`.github/actionlint.yaml`](.github/actionlint.yaml) ignores exactly that diagnostic for `.github/workflows/publish-docs.yml`; remove the entry once the actionlint that CI installs accepts the key.
+
 Linux release builds require `cargo-zigbuild` 0.25.1 and Zig 0.17.1. Install `cargo-zigbuild` with `cargo install --locked cargo-zigbuild --version 0.25.1` and put the Zig executable on `PATH`. The CD workflow installs Zig from [`scripts/release/zig-requirements.txt`](scripts/release/zig-requirements.txt) in a Python virtual environment with wheel hash verification.
 
 ```sh
@@ -58,11 +60,11 @@ A run started by hand builds the binaries and publishes nothing.
 
 The Publish docs workflow publishes `docs/user/` to `wyrd.foo/docs/toha`. The wyrd.foo publisher reads the toha `version` in `docs/user/docs.yml` at the ref it publishes and needs that version's GitHub Release, which the CD workflow creates. A toha version counts as released once a CD run from a push of its release tag has succeeded for the tag's commit. The GitHub Release alone is not enough: CD makes it before its crates.io, Homebrew and package jobs finish.
 
-Every run reconciles: it publishes the newest released revision when that is newer than the toha and docs versions on wyrd.foo's toha page, and publishes nothing otherwise. A manual run then publishes the tag or commit it names, with its feature settings and without checks; a lookup that fails while reconciling does not stop it. The newest released revision is the release or docs tag whose `docs.yml` names the highest toha version and then the highest docs version, among the tags whose toha version is released. What each trigger adds:
+A manual run publishes the tag or commit it names, without checks. Every other run reconciles: it publishes the newest released revision when that is newer than the toha and docs versions on wyrd.foo's toha page, and publishes nothing otherwise. The newest released revision is the release or docs tag whose `docs.yml` names the highest toha version and then the highest docs version, among the tags whose toha version is released. What each trigger adds:
 
 | Trigger | Its own revision |
 | --- | --- |
-| A manual run | Published after reconciling, without checks |
+| A manual run | Published, without checks |
 | The CD workflow succeeds for a pushed release tag | Released, so it is a candidate for the newest released revision |
 | The CD workflow fails, is cancelled, or was started by hand | Not released |
 | A pushed `toha-docs@<docs-version>` tag whose toha version is released | A candidate for the newest released revision |
@@ -70,7 +72,7 @@ Every run reconciles: it publishes the newest released revision when that is new
 | A pushed `toha-docs@<docs-version>` tag whose toha version is not released, on any other commit | Refused: the run fails after reconciling, and the tag's docs publish with the first run after its version's CD run succeeds |
 | A push to `main` | No run |
 
-So a delayed or re-run CD run never replaces newer docs. Every run, manual or automatic, holds one concurrency group from the comparison through its last publication. That keeps two toha publications out of the wyrd.foo publisher's own queue, which all of a repository's publications share, and no run writes between another run's comparison and its write. GitHub keeps one queued run in the group and cancels it when another run queues. The run that replaces it reconciles too, so a queued automatic publication is never lost; a queued manual run that is cancelled this way shows as cancelled and must be dispatched again.
+So a delayed or re-run CD run never replaces newer docs. Every run, manual or automatic, waits in one concurrency group, `publish-toha-docs`, held from the comparison through its publication. That keeps two toha publications out of the wyrd.foo publisher's own queue, which all of a repository's publications share, and no run writes between another run's comparison and its write. With `queue: max`, the group keeps up to 100 runs waiting and starts them first in, first out, by when each began to wait. While 100 runs wait, GitHub cancels any further run. A cancelled manual run must be dispatched again; a cancelled automatic run's publication comes with the next run that reconciles, or a manual run.
 
 The run's summary names the ref it published, or why it published nothing. Check what wyrd.foo shows once the site has deployed; the docs footer names both versions:
 
