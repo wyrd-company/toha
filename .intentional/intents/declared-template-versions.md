@@ -1,5 +1,5 @@
 ---
-toha: minor
+toha: major
 toha-docs: minor
 ---
 
