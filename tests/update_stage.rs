@@ -1201,13 +1201,11 @@ fn hook_free_staged_update_previews_suppress_after_apply_but_real_apply_retains_
 }
 
 #[test]
-fn scripted_update_previews_preserve_json_messages_and_state() {
+fn scripted_update_reports_messages_only_on_written_results() {
     hook_free_update_messages(true);
 }
 
-/// Exercise both effective dry-run sources without any hooks. Staged prose
-/// retains interview/before messages; scripted updates keep their empty JSON
-/// message array. Both routes still apply after previewing.
+/// Compare previews and written results on the scripted and staged routes.
 fn hook_free_update_messages(scripted: bool) {
     let iso = tempfile::tempdir().unwrap();
     let template_dir = tempfile::tempdir().unwrap();
@@ -1276,7 +1274,17 @@ fn hook_free_update_messages(scripted: bool) {
                 if preview { "planned" } else { "applied" },
                 "{document}"
             );
-            assert_eq!(document["messages"], serde_json::json!([]), "{document}");
+            let messages = if preview {
+                serde_json::json!([])
+            } else {
+                serde_json::json!(["Interview message", "Before message", "After message"])
+            };
+            assert_eq!(document["messages"], messages, "{document}");
+            let validator = jsonschema::options()
+                .with_draft(jsonschema::Draft::Draft202012)
+                .build(toha::protocol::protocol_schema())
+                .unwrap();
+            assert!(validator.is_valid(&document), "{document}");
         } else {
             let text = String::from_utf8(output.stdout).unwrap();
             if preview {

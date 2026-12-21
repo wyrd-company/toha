@@ -275,11 +275,6 @@ pub(crate) fn finish_merge(
         vec![],
     );
     let ctx = crate::context(target, &saved);
-    let base_id = prep
-        .base_application
-        .as_ref()
-        .map(|application| application.target().to_string());
-
     // Record the revision actually rendered, including a newly selected content
     // revision when the caller names the current template explicitly.
     let revision = match crate::cli::resolve::applied_revision(
@@ -305,7 +300,7 @@ pub(crate) fn finish_merge(
     };
     match session.apply_with_options(&completed, options, runner, store) {
         Ok((merged, report)) => {
-            let outcome = match merged_outcome(merged, &ctx, base_id.as_deref()) {
+            let outcome = match merged_outcome(merged, &ctx, &report.messages) {
                 Outcome::Document(document, code) => {
                     Outcome::Document(crate::with_application(document, &metadata), code)
                 }
@@ -350,8 +345,8 @@ fn cli_context(
 /// Map a merge result to the caller's result document. An update reports the
 /// canonical `applied`/`planned`/`already-current` document with its `merge`
 /// member (the changed paths and any conflicts) and, when it saved one, a
-/// `record` member.
-fn merged_outcome(merged: Merged, ctx: &Context, _base_id: Option<&str>) -> Outcome {
+/// `record` member and the messages from that apply.
+fn merged_outcome(merged: Merged, ctx: &Context, messages: &[String]) -> Outcome {
     match merged {
         Merged::AlreadyCurrent => {
             let document = toha::protocol::shell("already-current", ctx);
@@ -383,7 +378,7 @@ fn merged_outcome(merged: Merged, ctx: &Context, _base_id: Option<&str>) -> Outc
         } => {
             let mut document = toha::protocol::shell("applied", ctx);
             document["files"] = json!([]);
-            document["messages"] = json!([]);
+            document["messages"] = json!(messages);
             document["hooks"] = json!([]);
             document["record"] = json!({ "path": record });
             document["merge"] = merge_member(&changes, &conflicted);

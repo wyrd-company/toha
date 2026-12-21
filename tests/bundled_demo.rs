@@ -727,5 +727,10 @@ fn staged_update_reports_messages_and_allowed_hook_failure() {
     );
     let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(document["status"], "applied");
+    assert_eq!(
+        document["messages"],
+        serde_json::json!(["Interview message", "Before message", "After message 7"]),
+        "{document}"
+    );
     assert!(String::from_utf8_lossy(&output.stderr).contains("hook-output"));
 }

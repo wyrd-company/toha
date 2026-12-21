@@ -443,6 +443,7 @@ fn update_replays_the_record_and_never_creates_refs_or_rewrites_an_already_curre
         &["--update"],
     ));
     assert_eq!(current["status"], "already-current");
+    assert!(current.get("messages").is_none(), "{current}");
     assert_eq!(
         std::fs::read(root.path().join(".toha.json")).unwrap(),
         before
@@ -466,6 +467,7 @@ fn update_replays_the_record_and_never_creates_refs_or_rewrites_an_already_curre
         &["--update"],
     ));
     assert_eq!(result["status"], "applied");
+    assert_eq!(result["messages"], json!([]), "{result}");
     assert_eq!(
         std::fs::read_to_string(root.path().join("result.txt")).unwrap(),
         "second sample\n"
@@ -476,6 +478,49 @@ fn update_replays_the_record_and_never_creates_refs_or_rewrites_an_already_curre
         git(source.path(), &["rev-parse", "HEAD"])
     );
     assert!(git(root.path(), &["for-each-ref", "refs/toha/"]).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_scripted_update_emits_no_after_apply_message() {
+    let iso = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    template(source.path(), QUESTION, "first {{ label }}\n");
+    repository(source.path());
+    repository(root.path());
+    let address = support::file_url(source.path());
+    document(&run(
+        iso.path(),
+        &address,
+        root.path(),
+        json!({"label":"sample"}),
+        &[],
+    ));
+    commit(root.path());
+    template(
+        source.path(),
+        &format!(
+            "{QUESTION}hooks:\n  - run: [sh, '-c', 'exit 7']\nmessages:\n  after-apply: Update finished\n"
+        ),
+        "second {{ label }}\n",
+    );
+    commit(source.path());
+    let next = format!("{address}@{}", git(source.path(), &["rev-parse", "HEAD"]));
+    let output = run(
+        iso.path(),
+        &next,
+        root.path(),
+        json!({}),
+        &["--update", "--trust"],
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let error: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(error["status"], "error", "{error}");
+    assert_eq!(error["kind"], "hook", "{error}");
+    assert!(error.get("messages").is_none(), "{error}");
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("Update finished"));
+    assert!(git(root.path(), &["status", "--porcelain"]).is_empty());
 }
 
 #[test]
