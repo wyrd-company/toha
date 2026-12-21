@@ -4,12 +4,22 @@
 # ---
 name: Publish docs
 
-# Publishes docs/user/ to wyrd.foo through the wyrd.foo reusable workflow:
-# when the CD workflow succeeds for a pushed release tag, on a push of a
-# toha-docs tag, and by dispatch for an existing tag or commit. The docs come
-# from the ref. A plain push to main does not publish. The publisher reads the
-# release tag's GitHub Release, which the CD workflow creates, so a release
-# publishes only after that workflow succeeds.
+# Publishes docs/user/ to wyrd.foo through the wyrd.foo reusable workflow. The
+# publisher reads the GitHub Release of the toha version that docs/user/docs.yml
+# names at the ref, and the CD workflow creates that Release. The select job
+# picks the ref for each trigger:
+#
+# - A successful CD run for a pushed release tag publishes the docs at that tag.
+#   A failed or dispatched CD run publishes nothing.
+# - A pushed toha-docs tag on the release tag's commit publishes nothing itself:
+#   that commit's docs publish when its CD run succeeds, so the publisher never
+#   waits for a Release that CD is still building.
+# - Any other pushed toha-docs tag is an independent docs release. It publishes
+#   when the GitHub Release of the toha version its docs name exists, and fails
+#   at once when it does not.
+# - A manual run publishes the tag or commit it names.
+#
+# A plain push to main does not publish.
 on:
   workflow_run:  # zizmor: ignore[dangerous-triggers]
     workflows: [ CD ]
@@ -43,21 +53,103 @@ on:
 permissions: {}
 
 jobs:
+  select:
+    name: Select the docs revision
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.select.outputs.publish }}
+      ref: ${{ steps.select.outputs.ref }}
+    steps:
+      - name: Check out the pushed docs tag with every tag
+        if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select the docs revision
+        id: select
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_REF: ${{ inputs.ref }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_TAG: ${{ github.event.workflow_run.head_branch }}
+          DOCS_TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          publish() {
+            printf 'publish=true\nref=%s\n' "$1" >> "$GITHUB_OUTPUT"
+            printf 'Publishing the docs at %s: %s\n' "$1" "$2" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          hold() {
+            echo 'publish=false' >> "$GITHUB_OUTPUT"
+            printf 'Publishing nothing: %s\n' "$*" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          case "$EVENT_NAME" in
+            workflow_dispatch)
+              publish "$DISPATCH_REF" 'a manual run publishes the tag or commit it names.'
+              ;;
+            workflow_run)
+              if [[ "$RUN_CONCLUSION" == success && "$RUN_EVENT" == push &&
+                    "$RUN_REPOSITORY" == "$GITHUB_REPOSITORY" ]]; then
+                publish "$RUN_TAG" "the CD run for release tag $RUN_TAG succeeded."
+              else
+                hold "the CD run (event $RUN_EVENT, conclusion $RUN_CONCLUSION) released nothing."
+              fi
+              ;;
+            push)
+              docs_commit="$(git rev-parse --verify "refs/tags/$DOCS_TAG^{commit}")"
+              version="$(git show "$docs_commit:docs/user/docs.yml" |
+                sed -nE 's/^    version: ([^ #]+).*$/\1/p')"
+              if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::error::docs/user/docs.yml at $DOCS_TAG does not name one toha version."
+                exit 1
+              fi
+              release_commit="$(git rev-parse -q --verify "refs/tags/$version^{commit}" || true)"
+              if [[ "$release_commit" == "$docs_commit" ]]; then
+                hold "$DOCS_TAG is on the commit of release tag $version." \
+                  "These docs publish when the CD run for $version succeeds."
+                exit 0
+              fi
+              lookup="$RUNNER_TEMP/release-lookup"
+              if draft="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$version" \
+                  --jq .draft 2> "$lookup")"; then
+                if [[ "$draft" == false ]]; then
+                  publish "$DOCS_TAG" "toha $version, which these docs describe, has its GitHub Release."
+                  exit 0
+                fi
+              elif ! grep -q 'HTTP 404' "$lookup"; then
+                cat "$lookup" >&2
+                echo "::error::Could not read the GitHub Release for toha $version."
+                exit 1
+              fi
+              printf '::error::%s %s %s\n' \
+                "$DOCS_TAG describes toha $version, which has no published GitHub Release," \
+                "and release tag $version is not on its commit. Push an independent docs tag" \
+                "after the CD run for $version succeeds, then re-run this workflow."
+              exit 1
+              ;;
+            *)
+              echo "::error::Publish docs does not handle the $EVENT_NAME event."
+              exit 1
+              ;;
+          esac
+
   publish:
     name: Publish to wyrd.foo
-    # The CD workflow runs for release tags and by dispatch. A dispatched run
-    # publishes nothing, so only a successful run from a push, which names a
-    # release tag as its head branch, publishes docs.
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository)
+    needs: select
+    if: needs.select.outputs.publish == 'true'
     permissions:
       contents: read
     uses: wyrd-company/wyrd.foo/.github/workflows/publish-docs.yml@v2
     with:
-      ref: ${{ inputs.ref || github.event.workflow_run.head_branch || github.ref_name }}
+      ref: ${{ needs.select.outputs.ref }}
       feature: ${{ inputs.feature || false }}
       feature-product: ${{ inputs.feature-product || '' }}
       feature-days: ${{ inputs.feature-days || '14' }}

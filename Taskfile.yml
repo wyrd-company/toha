@@ -52,6 +52,7 @@ tasks:
         .intentional/config.yml docs/user/docs.yml scripts/release/nfpm.yml
       - intentional check
       - cargo test --locked --test release_contract
+      - cargo test --locked --test docs_publication
       - cargo publish --dry-run --locked --allow-dirty --target-dir target/publish-check
   ci:
     deps: [ fmt-check, lint, test, release:check ]
