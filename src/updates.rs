@@ -8,8 +8,8 @@ use crate::applied::{
     UpdateReport,
 };
 use crate::{
-    Id, RawAnswer, RawAnswers, Template,
-    context::{EnvironmentDecision, InvocationContext},
+    Id, RawAnswer, RawAnswers, Template, VersionChange,
+    context::{EnvironmentDecision, InvocationContext, PreviousApplication},
     interview::Seed,
     resolve::{Paths as Dirs, ResolvedTemplate},
     staging::StagedRecord,
@@ -48,11 +48,24 @@ pub enum UpdateError {
     NotGit,
     DirtyTarget,
     StaleApplication,
+    /// The installed entry a staged baseline pinned, or its absence, no longer
+    /// matches the record.
+    StaleBaseline,
     InvalidApplication,
     Base {
         template: String,
         revision: crate::applied::Revision,
         reason: String,
+    },
+    /// The entry's recorded template version differs from the declaration at
+    /// its recorded revision, so its merge base cannot be trusted.
+    VersionMismatch {
+        record: String,
+        revision: crate::applied::Revision,
+        /// The entry's `template_version`, if any.
+        recorded: Option<String>,
+        /// The `version` declared at the recorded revision, if any.
+        declared: Option<String>,
     },
     /// The operation's [stop signal](crate::stop) fired while the update was
     /// prepared: while its template or merge base was fetched or loaded, which
@@ -95,6 +108,9 @@ impl std::fmt::Display for UpdateError {
                 "the target has uncommitted changes; commit or discard them before an update",
             ),
             Self::StaleApplication => f.write_str("the applied record entry changed"),
+            Self::StaleBaseline => {
+                f.write_str("the applied record entry changed since the baseline was staged")
+            }
             Self::InvalidApplication => f.write_str("invalid staged application"),
             Self::Base {
                 template,
@@ -104,6 +120,24 @@ impl std::fmt::Display for UpdateError {
                 f,
                 "cannot render merge base for {template} at {revision}: {reason}"
             ),
+            Self::VersionMismatch {
+                record,
+                revision,
+                recorded,
+                declared,
+            } => {
+                let show = |version: &Option<String>| {
+                    version
+                        .as_ref()
+                        .map_or_else(|| "no version".to_owned(), |v| format!("version {v}"))
+                };
+                write!(
+                    f,
+                    "{record}: the entry records {} but its template at {revision} declares {}; reconcile the entry's template_version with its recorded revision",
+                    show(recorded),
+                    show(declared)
+                )
+            }
             Self::Stopped => f.write_str("the update was stopped"),
         }
     }
@@ -137,6 +171,9 @@ pub struct Prepared {
     pub project: Project,
     pub merge_base: Base,
     pub base_application: Option<Application>,
+    /// The entry this run replaces: the update's base application, or the entry
+    /// a baseline adopts over. `None` for a first adoption.
+    installed: Option<Application>,
     pub resolved: ResolvedTemplate,
     pub template: Template,
     pub now: jiff::ZonedDateTime,
@@ -189,6 +226,7 @@ pub struct Preparation {
     project: Project,
     merge_base: Base,
     base_application: Option<Application>,
+    installed: Option<Application>,
     resolved: ResolvedTemplate,
     template: Template,
     target: crate::staging::CanonicalTarget,
@@ -210,13 +248,23 @@ impl Preparation {
         let project = open_project(target)?;
         let resolved = crate::resolve::resolve_template(template, config, registry, dirs, cwd)
             .map_err(UpdateError::from)?;
-        let base_application = match base {
-            UpdateBase::Update => Some(
+        // Both modes select the installed entry by source and target. An update
+        // merges from it; a baseline keeps an empty base and only reads it for
+        // consent and `toha_previous`.
+        let source = crate::applied::source_identity(&resolved.formal_name);
+        let (base_application, installed) = match base {
+            UpdateBase::Update => {
+                let application = project
+                    .application(&source)
+                    .map_err(|e| UpdateError::Error(e.to_string()))?;
+                (Some(application.clone()), Some(application))
+            }
+            UpdateBase::Baseline => (
+                None,
                 project
-                    .application(&crate::applied::source_identity(&resolved.formal_name))
+                    .installed(&source)
                     .map_err(|e| UpdateError::Error(e.to_string()))?,
             ),
-            UpdateBase::Baseline => None,
         };
         let (merge_base, base_application, prior_part_question) = restore_merge_base(
             &project,
@@ -247,6 +295,7 @@ impl Preparation {
             project,
             merge_base,
             base_application,
+            installed,
             resolved,
             template,
             target: target.clone(),
@@ -254,6 +303,13 @@ impl Preparation {
             configured_defaults,
             warnings,
         })
+    }
+
+    /// The installed entry's recorded version and the incoming declaration.
+    /// Inspect it before [`Self::finish`] to apply a downgrade policy; the
+    /// library itself never asks.
+    pub fn version_change(&self) -> VersionChange {
+        version_change(self.installed.as_ref(), &self.template)
     }
 
     pub fn finish(
@@ -267,6 +323,7 @@ impl Preparation {
             project,
             merge_base,
             base_application,
+            installed,
             resolved,
             template,
             target,
@@ -308,7 +365,7 @@ impl Preparation {
             crate::context::ExecutionFacts::new(environment.is_admin, interactive),
             environment.source,
         ) {
-            Ok(value) => value,
+            Ok(value) => value.with_previous(previous_of(installed.as_ref())),
             Err(error) => {
                 return Err(UpdateError::WithWarnings {
                     warnings,
@@ -327,6 +384,7 @@ impl Preparation {
             project,
             merge_base,
             base_application,
+            installed,
             resolved,
             template,
             now,
@@ -337,6 +395,21 @@ impl Preparation {
             warnings,
         })
     }
+}
+
+/// The comparison between an installed entry's recorded version and the
+/// template's declaration; unknown without an installed entry.
+fn version_change(installed: Option<&Application>, template: &Template) -> VersionChange {
+    VersionChange::new(
+        installed.and_then(|entry| entry.template_version().cloned()),
+        template.version().cloned(),
+    )
+}
+
+/// The `toha_previous` projection of the entry a run replaces; empty for a
+/// fresh apply or a first adoption.
+fn previous_of(installed: Option<&Application>) -> PreviousApplication {
+    installed.map(PreviousApplication::of).unwrap_or_default()
 }
 impl std::fmt::Debug for Preparation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -368,6 +441,7 @@ pub fn resume_prepared(
 pub struct ResumeAdmission {
     project: Project,
     base_application: Option<Application>,
+    installed: Option<Application>,
 }
 pub fn admit_resume(
     saved: &StagedRecord,
@@ -376,23 +450,38 @@ pub fn admit_resume(
 ) -> Result<ResumeAdmission, UpdateError> {
     let project = open_project(target)?;
 
-    let base_application = match base {
+    let source = crate::applied::source_identity(&saved.template);
+    let (base_application, installed) = match base {
         UpdateBase::Update => {
             let application = project
-                .application(&crate::applied::source_identity(&saved.template))
+                .application(&source)
                 .map_err(|e| UpdateError::Error(e.to_string()))?;
             let pinned: Value = serde_json::from_str(saved.base.as_deref().unwrap_or(""))
                 .map_err(|_| UpdateError::InvalidApplication)?;
             if application.to_value() != pinned {
                 return Err(UpdateError::StaleApplication);
             }
-            Some(application)
+            (Some(application.clone()), Some(application))
         }
-        UpdateBase::Baseline => None,
+        // A baseline checks its pinned selection before projecting previous
+        // values. A stage written before the pin existed admits only a target
+        // that still has no entry.
+        UpdateBase::Baseline => {
+            let installed = project
+                .installed(&source)
+                .map_err(|e| UpdateError::Error(e.to_string()))?;
+            let live = installed.as_ref().map(Application::to_value);
+            let pinned = saved.baseline_entry.as_ref().map(|pin| pin.entry.clone());
+            if pinned.unwrap_or(None) != live {
+                return Err(UpdateError::StaleBaseline);
+            }
+            (None, installed)
+        }
     };
     Ok(ResumeAdmission {
         project,
         base_application,
+        installed,
     })
 }
 
@@ -407,6 +496,7 @@ pub fn resume_admitted(
     let ResumeAdmission {
         project,
         base_application,
+        installed,
     } = admission;
     let cwd = environment.cwd;
     let config = environment.config;
@@ -448,7 +538,7 @@ pub fn resume_admitted(
         Err(error) => return Err(UpdateError::Error(error.to_string())),
     };
     let context = match saved.invocation_context(target) {
-        Ok(value) => value,
+        Ok(value) => value.with_previous(previous_of(installed.as_ref())),
         Err(error) => return Err(UpdateError::Error(error.to_string())),
     };
     let trusted = crate::operations::effective_trust(trust, &resolved, &template);
@@ -461,6 +551,7 @@ pub fn resume_admitted(
         project,
         merge_base,
         base_application,
+        installed,
         resolved,
         template,
         now,
@@ -586,6 +677,19 @@ fn restore_merge_base(
     })?;
     let template = Template::load(&resolved.folder)
         .map_err(|e| load_failure(e, |e| failure(e.to_string())))?;
+    // The historical toha_template_version comes from the declaration at the
+    // recorded revision; a record that disagrees with it is refused before any
+    // version comparison or render.
+    if template.version() != application.template_version() {
+        return Err(UpdateError::VersionMismatch {
+            record: project
+                .record_relative()
+                .map_err(|e| failure(e.to_string()))?,
+            revision: application.revision().clone(),
+            recorded: application.template_version().map(ToString::to_string),
+            declared: template.version().map(ToString::to_string),
+        });
+    }
     let context = InvocationContext::new(
         target.clone(),
         crate::context::SelectedTemplate::new(
@@ -600,6 +704,27 @@ fn restore_merge_base(
     )
     .map_err(|e| failure(e.to_string()))?
     .with_recorded(application.context.clone());
+    // An entry that read a version built-in restores the previous version it
+    // saved; any other entry renders with its original namespace.
+    let context = match &application.render_inputs {
+        Some(inputs) if inputs.projection => {
+            let saved = inputs
+                .previous
+                .as_ref()
+                .and_then(|previous| previous.version.clone());
+            let version = match saved {
+                Some(version) => version,
+                None if template.builtin_reads().previous_version => {
+                    return Err(failure(
+                        "a referenced previous version is missing from the record".into(),
+                    ));
+                }
+                None => None,
+            };
+            context.with_previous(PreviousApplication::new(version))
+        }
+        _ => context.with_original_namespace(),
+    };
     if template
         .record_context(Some(&context))
         .keys()
@@ -667,6 +792,11 @@ fn restore_merge_base(
 }
 
 impl Prepared {
+    /// The replaced entry's recorded version and the incoming declaration.
+    pub fn version_change(&self) -> VersionChange {
+        version_change(self.installed.as_ref(), &self.template)
+    }
+
     /// Preview or apply using the caller's runner. Flow dry-run always wins over a write request.
     pub fn finish(
         self,
@@ -783,6 +913,11 @@ pub fn record(
         to_stored(submissions),
     );
     record.base = Some(base.to_owned());
+    if base == BASELINE_MARKER {
+        record.baseline_entry = Some(crate::staging::BaselinePin {
+            entry: prep.installed.as_ref().map(Application::to_value),
+        });
+    }
     record.reanswer = reanswer;
     record.part_selection = prep.template.part_selection.clone();
     crate::operations::save_document_answers(&prep.template, &mut record);

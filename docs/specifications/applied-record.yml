@@ -96,7 +96,16 @@ description: >-
   conflict there. The operator keeps one entry; no history is merged into it.
 
   Merge base. apply TEMPLATE PATH --update selects the source/target pair and
-  fetches the recorded revision. It replays recorded answers, documents included,
+  fetches the recorded revision. Its toha_template_version comes from the
+  declaration at that revision, which must equal the entry's template_version,
+  presence and build metadata included; a mismatch refuses the update before
+  any version comparison or render, names the record path and tells the
+  operator to reconcile the entry with its recorded revision. An entry with
+  render_inputs.projection restores toha_previous.version from
+  render_inputs.previous.version; when the historical template can read that
+  member and it is missing, the base is unreproducible. An entry without the
+  marker renders with its original namespace, which projects neither version
+  built-in. It replays recorded answers, documents included,
   with recorded generated and context values and no hooks. A render failure,
   unanswered question, missing revision or unversioned source names --baseline.
   Whole-file base bytes must match blob; otherwise a retained local object is
@@ -121,11 +130,24 @@ description: >-
   a difference confined to render_inputs causes no write.
 
   Staging copies the selected entry; apply PATH refuses a changed entry and
-  names stage TEMPLATE PATH --update. A staged --like run copies seed answers
-  and parts. --like selects an application target of the same source; a bare
+  names stage TEMPLATE PATH --update. A staged --baseline keeps the @baseline
+  marker and separately pins the installed entry it replaces, or its absence;
+  resume refuses a changed, removed or newly added entry, and a baseline staged
+  before the pin existed when the target now has an entry, naming stage
+  TEMPLATE PATH --baseline. A staged --like run copies seed answers
+  and parts. Its seed_entry copies Application::to_value() without the
+  enclosing record or $schema; resume validates the copy as a one-entry line 2
+  record, which also admits a line 1 copy, and keeps the source and target
+  checks. Only answers seed defaults; the copied version and render inputs
+  never reach toha_previous. --like selects an application target of the same source; a bare
   flag is a person-route picker. No temporal or snapshot-id selector exists.
 
-  Re-baseline. --baseline adopts against an empty merge base. A repository
+  Re-baseline. --baseline adopts against an empty merge base. It selects the
+  installed entry for its source and target the way --update does and
+  propagates read and validation failures; only a missing entry is a first
+  adoption. It never submits that entry's answers, but projects the entry's
+  version into toha_previous and compares it for downgrade consent; a folder
+  template, which has no reproducible revision, replaces its entry this way. A repository
   holding snapshot refs and no record uses this explicit command. Toha never
   creates, reads or lists refs/toha/ refs and never migrates their contents.
   The operator removes old refs with Git. There are no snapshots or init

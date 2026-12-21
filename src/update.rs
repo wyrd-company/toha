@@ -157,6 +157,10 @@ fn update_error(error: toha::updates::UpdateError, scripted: bool) -> Outcome {
         toha::updates::UpdateError::InvalidApplication => {
             Outcome::Error("invalid staged application; run stage TEMPLATE PATH --update".into())
         }
+        toha::updates::UpdateError::StaleBaseline => Outcome::Error(
+            "the applied record entry changed since the baseline was staged; run stage TEMPLATE PATH --baseline"
+                .into(),
+        ),
         toha::updates::UpdateError::Base {
             template,
             revision,

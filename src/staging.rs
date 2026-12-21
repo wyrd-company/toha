@@ -48,12 +48,24 @@ pub struct StagedRecord {
     pub seed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed_entry: Option<Value>,
+    /// For a staged `--baseline`, the installed entry it replaces, or its
+    /// absence. Resume refuses when the live entry differs, and a baseline
+    /// staged before this pin existed refuses when the target has an entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) baseline_entry: Option<BaselinePin>,
     /// The versioned invocation context. A record written by [`StagedRecord::new`]
     /// carries the legacy projection; [`StagedRecord::new_with_context`] carries
     /// the current context. A pre-context record on disk has no field and
     /// deserializes as legacy.
     #[serde(default, skip_serializing_if = "InvocationContextWire::is_legacy")]
     context: InvocationContextWire,
+}
+
+/// The installed entry a staged baseline replaces, serialized as it was read,
+/// or `null` when the target had no entry for the source.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct BaselinePin {
+    pub(crate) entry: Option<Value>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -358,6 +370,7 @@ impl StagedRecord {
             part_selection: Default::default(),
             seed: None,
             seed_entry: None,
+            baseline_entry: None,
             context: InvocationContextWire::Legacy,
         }
     }
@@ -386,6 +399,7 @@ impl StagedRecord {
             part_selection: Default::default(),
             seed: None,
             seed_entry: None,
+            baseline_entry: None,
             context: wire,
         }
     }

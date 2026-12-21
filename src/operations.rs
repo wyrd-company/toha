@@ -183,7 +183,8 @@ pub fn pinned_seed(
             Ok(None)
         };
     };
-    let record = serde_json::json!({"$schema":crate::applied::SCHEMA_ID,"applications":[pin]});
+    // Line 2 admits a legacy copy, because both of its members are optional.
+    let record = serde_json::json!({"$schema":crate::applied::SCHEMA_ID_2,"applications":[pin]});
     let record = crate::applied::AppliedRecord::parse(&serde_json::to_vec(&record).unwrap())?;
     let application = &record.applications()[0];
     if application.source() != source {

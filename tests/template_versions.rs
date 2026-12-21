@@ -261,3 +261,95 @@ fn version_change_is_public_for_caller_policy() {
     assert_eq!(change.installed().unwrap().to_string(), "2.0.0");
     assert_eq!(change.incoming().unwrap().to_string(), "1.4.0");
 }
+
+/// A staged `--like` record pinning `entry` as the seed at target `seed`.
+fn seeded(entry: serde_json::Value, seed: &str) -> StagedRecord {
+    let directory = tempfile::tempdir().unwrap();
+    let target = canonical_target(directory.path()).unwrap();
+    let mut record = StagedRecord::new(
+        &target,
+        "w".into(),
+        String::new(),
+        false,
+        NOW.into(),
+        vec![],
+    );
+    record.seed = Some(seed.into());
+    record.seed_entry = Some(entry);
+    record
+}
+
+fn seed_entry() -> serde_json::Value {
+    serde_json::json!({
+        "target": "first",
+        "template": "forge:example/widget@v2",
+        "source": "forge:example/widget",
+        "commit": "a".repeat(40),
+        "generated": NOW,
+        "parts": [],
+        "answers": { "name": "seeded" },
+        "context": {},
+        "paths": {}
+    })
+}
+
+#[test]
+fn a_staged_like_copy_validates_as_line_2_and_seeds_only_answers() {
+    let source = "forge:example/widget";
+    let with = |member: &str, value: serde_json::Value| {
+        let mut entry = seed_entry();
+        entry[member] = value;
+        entry
+    };
+    let mut both = with("template_version", serde_json::json!("2.0.0"));
+    both["render_inputs"] =
+        serde_json::json!({ "projection": 2, "previous": { "version": "1.0.0" } });
+    for entry in [
+        seed_entry(),
+        with("template_version", serde_json::json!("2.0.0")),
+        with("render_inputs", serde_json::json!({ "projection": 2 })),
+        both,
+    ] {
+        let seed = toha::operations::pinned_seed(&seeded(entry.clone(), "first"), source)
+            .unwrap_or_else(|e| panic!("{entry}: {e}"))
+            .expect("a seed");
+        assert_eq!(seed.from, "first");
+        assert_eq!(
+            seed.defaults
+                .iter()
+                .map(|(id, raw)| (id.to_string(), raw.0.clone()))
+                .collect::<Vec<_>>(),
+            vec![("name".to_owned(), serde_json::json!("seeded"))],
+            "only answers supply defaults: {entry}"
+        );
+    }
+}
+
+#[test]
+fn a_staged_like_copy_refuses_malformed_members_and_other_identities() {
+    use toha::operations::SeedError;
+    let source = "forge:example/widget";
+    for (member, value) in [
+        ("template_version", serde_json::json!("v2.0.0")),
+        ("render_inputs", serde_json::json!({})),
+        ("render_inputs", serde_json::json!({ "projection": 1 })),
+    ] {
+        let mut entry = seed_entry();
+        entry[member] = value;
+        assert!(
+            matches!(
+                toha::operations::pinned_seed(&seeded(entry, "first"), source),
+                Err(SeedError::Record(_))
+            ),
+            "{member}"
+        );
+    }
+    assert!(matches!(
+        toha::operations::pinned_seed(&seeded(seed_entry(), "first"), "forge:example/other"),
+        Err(SeedError::WrongSource)
+    ));
+    assert!(matches!(
+        toha::operations::pinned_seed(&seeded(seed_entry(), "second"), source),
+        Err(SeedError::WrongTarget)
+    ));
+}

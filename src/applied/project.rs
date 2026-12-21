@@ -212,6 +212,15 @@ impl Project {
             .find(|a| a.target() == &self.rel && a.source() == source)
             .ok_or_else(|| ProjectError::Record(RecordError::Unknown(source.to_owned())))
     }
+    /// The installed entry for `source` at this project's target, or `None`
+    /// when the record holds no such pair. A read or validation failure is an
+    /// error, never an absent entry.
+    pub fn installed(&self, source: &str) -> Result<Option<Application>, ProjectError> {
+        Ok(self
+            .applications()?
+            .into_iter()
+            .find(|a| a.target() == &self.rel && a.source() == source))
+    }
     pub fn record_bytes_with(&self, application: Application) -> Result<Vec<u8>, ProjectError> {
         let mut record = self.read_record()?;
         record.replace(application);

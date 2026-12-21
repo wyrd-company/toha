@@ -39,6 +39,11 @@ fn target_repo(dir: &Path) {
     git(dir, &["commit", "--quiet", "-m", "seed"]);
 }
 
+fn commit_all(dir: &Path, message: &str) {
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "--quiet", "-m", message]);
+}
+
 /// The notes template: one text question and one rendered file. `version` is
 /// the declaration, if any; `body` renders `notes.txt`.
 fn write_template(dir: &Path, version: Option<&str>, body: &str) {
@@ -74,6 +79,10 @@ fn record(target: &Path) -> Value {
     let bytes = std::fs::read(target.join(".toha.json")).unwrap();
     toha::applied::AppliedRecord::parse(&bytes).expect("the record validates");
     serde_json::from_slice(&bytes).unwrap()
+}
+
+fn entry(target: &Path) -> Value {
+    record(target)["applications"][0].clone()
 }
 
 /// `toha apply ARGS...` in the isolated environment.
@@ -199,4 +208,672 @@ fn a_folder_apply_keeps_its_version_but_records_no_render_inputs() {
     assert_eq!(saved["$schema"], toha::applied::SCHEMA_ID_2);
     let entry = &saved["applications"][0];
     assert!(entry.get("template_version").is_none() && entry.get("render_inputs").is_none());
+}
+
+/// `apply SOURCE TARGET --update|--baseline --answers FILE EXTRA...`.
+fn replace(
+    iso: &Path,
+    source: &str,
+    target: &Path,
+    mode: &str,
+    answers: &Path,
+    extra: &[&str],
+) -> std::process::Output {
+    let mut command = support::isolated_command(iso);
+    command
+        .arg("apply")
+        .arg(support::refresh_template(source))
+        .arg(target)
+        .arg(mode)
+        .arg("--answers")
+        .arg(answers)
+        .args(extra);
+    command.output().unwrap()
+}
+
+/// Rewrites the template's version and body and commits a Git template.
+fn revise(template: &Path, source: &str, version: Option<&str>, body: &str) {
+    write_template(template, version, body);
+    support::refresh_template(source);
+}
+
+fn notes(target: &Path) -> String {
+    std::fs::read_to_string(target.join("notes.txt")).unwrap()
+}
+
+fn status(output: &std::process::Output) -> Value {
+    assert!(output.status.success(), "{output:?}");
+    support::first_document(&output.stdout)["status"].clone()
+}
+
+/// A fresh Git application of the notes template at `version`, committed.
+fn installed(
+    iso: &Path,
+    version: Option<&str>,
+    body: &str,
+) -> (tempfile::TempDir, tempfile::TempDir, String, PathBuf) {
+    let template = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    write_template(template.path(), version, body);
+    target_repo(target.path());
+    let formal = support::versioned_template(template.path());
+    let answers = envelope(iso, "answers.json", &formal, json!({ "name": "sample" }));
+    let output = apply(
+        iso,
+        &[
+            os(&formal),
+            target.path().as_os_str(),
+            os("--answers"),
+            answers.as_os_str(),
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    commit_all(target.path(), "fresh");
+    (template, target, formal, answers)
+}
+
+#[test]
+fn successive_updates_see_the_previous_version_and_reproduce_their_render() {
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, answers) = installed(iso.path(), Some("1.0.0"), MIGRATION);
+    assert_eq!(
+        notes(target.path()),
+        "Hello sample\n",
+        "fresh: no previous version"
+    );
+
+    // 1.0.0 -> 2.0.0: the migration note renders from the installed version.
+    revise(template.path(), &formal, Some("2.0.0"), MIGRATION);
+    let output = replace(
+        iso.path(),
+        &formal,
+        target.path(),
+        "--update",
+        &answers,
+        &[],
+    );
+    assert_eq!(status(&output), "applied");
+    assert_eq!(notes(target.path()), "upgraded from 1.0.0\nHello sample\n");
+    let saved = entry(target.path());
+    assert_eq!(saved["template_version"], "2.0.0");
+    assert_eq!(
+        saved["render_inputs"],
+        json!({ "projection": 2, "previous": { "version": "1.0.0" } })
+    );
+    assert_eq!(record(target.path())["$schema"], toha::applied::SCHEMA_ID_2);
+    commit_all(target.path(), "2.0.0");
+
+    // A repeat at 2.0.0 sees 2.0.0 as previous, so the note goes. Its merge
+    // base renders the 2.0.0 template with the saved 1.0.0 input, so the
+    // ancestor verifies against the committed blob and the note is removed
+    // as an unchanged template line.
+    let output = replace(
+        iso.path(),
+        &formal,
+        target.path(),
+        "--update",
+        &answers,
+        &[],
+    );
+    assert_eq!(status(&output), "applied", "{output:?}");
+    assert_eq!(notes(target.path()), "Hello sample\n");
+    assert_eq!(
+        entry(target.path())["render_inputs"],
+        json!({ "projection": 2, "previous": { "version": "2.0.0" } }),
+        "the replacement keeps only its own single projection"
+    );
+    commit_all(target.path(), "repeat");
+
+    // The next repeat changes nothing: already-current, record untouched.
+    let before = std::fs::read(target.path().join(".toha.json")).unwrap();
+    let output = replace(
+        iso.path(),
+        &formal,
+        target.path(),
+        "--update",
+        &answers,
+        &[],
+    );
+    assert_eq!(status(&output), "already-current");
+    assert_eq!(
+        std::fs::read(target.path().join(".toha.json")).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn an_operator_edit_to_a_migration_line_conflicts_when_the_repeat_drops_it() {
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, answers) = installed(iso.path(), Some("1.0.0"), MIGRATION);
+    revise(template.path(), &formal, Some("2.0.0"), MIGRATION);
+    assert_eq!(
+        status(&replace(
+            iso.path(),
+            &formal,
+            target.path(),
+            "--update",
+            &answers,
+            &[]
+        )),
+        "applied"
+    );
+    commit_all(target.path(), "2.0.0");
+    std::fs::write(
+        target.path().join("notes.txt"),
+        "upgraded from 1.0.0, then edited\nHello sample\n",
+    )
+    .unwrap();
+    commit_all(target.path(), "operator edit");
+    let output = replace(
+        iso.path(),
+        &formal,
+        target.path(),
+        "--update",
+        &answers,
+        &[],
+    );
+    let document = support::first_document(&output.stdout);
+    assert_eq!(
+        document["merge"]["conflicted"],
+        json!(["notes.txt"]),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_message_only_migration_is_silent_and_already_current_on_repeat() {
+    let iso = tempfile::tempdir().unwrap();
+    let message = |version: &str| {
+        format!(
+            "name: notes\nversion: {version}\ninterview:\n  - id: name\n    type: text\n    prompt: Name\n    required: true\nmessages:\n  after-apply: \"{{% if toha_previous.version | version_before('2.0.0') %}}Migrated from {{{{ toha_previous.version }}}}.{{% endif %}}\"\n"
+        )
+    };
+    let (template, target, formal, answers) =
+        installed(iso.path(), Some("1.0.0"), "Hello {{ name }}\n");
+    std::fs::write(template.path().join("template.yml"), message("2.0.0")).unwrap();
+    support::refresh_template(&formal);
+    let output = replace(
+        iso.path(),
+        &formal,
+        target.path(),
+        "--update",
+        &answers,
+        &[],
+    );
+    assert_eq!(status(&output), "applied");
+    assert_eq!(entry(target.path())["template_version"], "2.0.0");
+    commit_all(target.path(), "2.0.0");
+    let before = std::fs::read(target.path().join(".toha.json")).unwrap();
+    let output = replace(
+        iso.path(),
+        &formal,
+        target.path(),
+        "--update",
+        &answers,
+        &[],
+    );
+    let document = support::first_document(&output.stdout);
+    assert_eq!(document["status"], "already-current", "{document}");
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("Migrated"));
+    assert_eq!(
+        std::fs::read(target.path().join(".toha.json")).unwrap(),
+        before,
+        "a difference confined to render inputs writes nothing"
+    );
+}
+
+/// Every byte under the target, including the record and the Git index.
+fn snapshot(target: &Path) -> Vec<(String, Vec<u8>)> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+        for item in std::fs::read_dir(dir).unwrap() {
+            let path = item.unwrap().path();
+            let name = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            if path.is_dir() {
+                if name != ".git" {
+                    walk(root, &path, out);
+                }
+            } else {
+                out.push((name, std::fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = vec![(
+        ".git/index".into(),
+        std::fs::read(target.join(".git/index")).unwrap(),
+    )];
+    walk(target, target, &mut out);
+    out.sort();
+    out
+}
+
+#[test]
+fn upgrades_equal_and_unknown_versions_need_no_consent() {
+    let iso = tempfile::tempdir().unwrap();
+    // (installed, incoming): upgrade, equal precedence, unknown either side.
+    for (from, to) in [
+        (Some("1.0.0"), Some("1.1.0")),
+        (Some("1.0.0+a"), Some("1.0.0+b")),
+        (None, Some("0.1.0")),
+        (Some("3.0.0"), None),
+    ] {
+        let (template, target, formal, answers) = installed(iso.path(), from, "Hello {{ name }}\n");
+        revise(template.path(), &formal, to, "Hi {{ name }}\n");
+        let output = replace(
+            iso.path(),
+            &formal,
+            target.path(),
+            "--update",
+            &answers,
+            &[],
+        );
+        assert_eq!(status(&output), "applied", "{from:?} -> {to:?}");
+        assert_eq!(
+            entry(target.path())["template_version"],
+            to.map_or(Value::Null, |v| json!(v)),
+            "{from:?} -> {to:?}"
+        );
+    }
+}
+
+#[test]
+fn a_recorded_version_that_disagrees_with_its_revision_is_refused() {
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, answers) =
+        installed(iso.path(), Some("1.0.0"), "Hello {{ name }}\n");
+    let mut saved = record(target.path());
+    saved["applications"][0]["template_version"] = json!("1.0.0+edited");
+    std::fs::write(
+        target.path().join(".toha.json"),
+        format!("{}\n", serde_json::to_string_pretty(&saved).unwrap()),
+    )
+    .unwrap();
+    commit_all(target.path(), "hand edit");
+    revise(template.path(), &formal, Some("2.0.0"), "Hi {{ name }}\n");
+    let before = snapshot(target.path());
+    let output = replace(
+        iso.path(),
+        &formal,
+        target.path(),
+        "--update",
+        &answers,
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(".toha.json")
+            && stderr.contains("1.0.0+edited")
+            && stderr.contains("declares version 1.0.0")
+            && stderr.contains("reconcile"),
+        "{stderr}"
+    );
+    assert_eq!(snapshot(target.path()), before);
+}
+
+/// `toha ARGS...` in the isolated environment with no terminal input.
+fn toha(iso: &Path, args: &[&std::ffi::OsStr]) -> std::process::Output {
+    let mut command = support::isolated_command(iso);
+    command.args(args).stdin(std::process::Stdio::null());
+    command.output().unwrap()
+}
+
+/// The one staged record under the isolated state directory, if any.
+fn staged(iso: &Path) -> Option<(PathBuf, Value)> {
+    let dir = support::staged_dir(iso);
+    let path = std::fs::read_dir(&dir).ok()?.next()?.unwrap().path();
+    let value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    Some((path, value))
+}
+
+/// A folder template at `version` whose body reports the previous version.
+const PREVIOUS: &str = "{{ toha_previous.version }} {{ name }}\n";
+
+#[test]
+fn a_baseline_projects_the_entry_it_replaces_without_replaying_answers() {
+    let iso = tempfile::tempdir().unwrap();
+    for git_template in [false, true] {
+        let template = tempfile::tempdir().unwrap();
+        let target = tempfile::tempdir().unwrap();
+        write_template(template.path(), Some("1.0.0"), "Hello {{ name }}\n");
+        target_repo(target.path());
+        let source = if git_template {
+            support::versioned_template(template.path())
+        } else {
+            support::formal_name(template.path())
+        };
+        let answers = envelope(iso.path(), "a.json", &source, json!({ "name": "sample" }));
+        let output = apply(
+            iso.path(),
+            &[
+                os(&source),
+                target.path().as_os_str(),
+                os("--answers"),
+                answers.as_os_str(),
+            ],
+        );
+        assert!(output.status.success(), "{output:?}");
+        commit_all(target.path(), "fresh");
+
+        // The baseline asks for every answer: none is replayed.
+        write_template(template.path(), Some("2.0.0"), "Hello {{ name }}\n");
+        std::fs::write(template.path().join("template/previous.txt"), PREVIOUS).unwrap();
+        support::refresh_template(&source);
+        let empty = envelope(iso.path(), "empty.json", &source, json!({}));
+        let output = replace(
+            iso.path(),
+            &source,
+            target.path(),
+            "--baseline",
+            &empty,
+            &[],
+        );
+        assert_eq!(output.status.code(), Some(4), "{git_template}: {output:?}");
+        assert_eq!(
+            support::first_document(&output.stdout)["status"],
+            "questions",
+            "{git_template}"
+        );
+
+        let other = envelope(
+            iso.path(),
+            "other.json",
+            &source,
+            json!({ "name": "sample" }),
+        );
+        let output = replace(
+            iso.path(),
+            &source,
+            target.path(),
+            "--baseline",
+            &other,
+            &[],
+        );
+        let document = support::first_document(&output.stdout);
+        assert_eq!(document["status"], "applied", "{git_template}: {document}");
+        let replaced = entry(target.path());
+        assert_eq!(replaced["template_version"], "2.0.0", "{git_template}");
+        let inputs = replaced.get("render_inputs").cloned();
+        if git_template {
+            assert_eq!(
+                inputs,
+                Some(json!({ "projection": 2, "previous": { "version": "1.0.0" } })),
+                "a Git baseline records what it read"
+            );
+        } else {
+            assert_eq!(inputs, None, "a folder baseline records no render inputs");
+        }
+        assert_eq!(
+            std::fs::read_to_string(target.path().join("previous.txt")).unwrap(),
+            "1.0.0 sample\n",
+            "{git_template}: the template reads the replaced entry's version"
+        );
+        commit_all(target.path(), "baseline");
+
+        // After the replacement the next baseline sees 2.0.0.
+        let output = replace(
+            iso.path(),
+            &source,
+            target.path(),
+            "--baseline",
+            &other,
+            &[],
+        );
+        assert!(output.status.success(), "{output:?}");
+        let document = support::first_document(&output.stdout);
+        assert_eq!(
+            document["merge"]["conflicted"],
+            json!(["previous.txt"]),
+            "{git_template}: the new render meets the committed file as add/add: {document}"
+        );
+        let theirs = StdCommand::new("git")
+            .args(["show", ":3:previous.txt"])
+            .current_dir(target.path())
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&theirs.stdout),
+            "2.0.0 sample\n",
+            "{git_template}: the next baseline sees the replacement's version"
+        );
+    }
+}
+
+#[test]
+fn separate_targets_keep_separate_previous_versions() {
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    write_template(template.path(), Some("1.0.0"), MIGRATION);
+    target_repo(repo.path());
+    let formal = support::versioned_template(template.path());
+    let answers = envelope(iso.path(), "a.json", &formal, json!({ "name": "sample" }));
+    let first = repo.path().join("first");
+    let second = repo.path().join("second");
+    for target in [&first, &second] {
+        let output = apply(
+            iso.path(),
+            &[
+                os(&formal),
+                target.as_os_str(),
+                os("--answers"),
+                answers.as_os_str(),
+            ],
+        );
+        assert!(output.status.success(), "{output:?}");
+    }
+    commit_all(repo.path(), "two targets");
+    let second_entry = |saved: &Value| {
+        saved["applications"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["target"] == "second")
+            .cloned()
+            .unwrap()
+    };
+    let untouched = second_entry(&record(repo.path()));
+
+    revise(template.path(), &formal, Some("2.0.0"), MIGRATION);
+    let output = replace(iso.path(), &formal, &first, "--update", &answers, &[]);
+    assert_eq!(status(&output), "applied");
+    assert_eq!(notes(&first), "upgraded from 1.0.0\nHello sample\n");
+    assert_eq!(notes(&second), "Hello sample\n");
+    let saved = record(repo.path());
+    assert_eq!(saved["$schema"], toha::applied::SCHEMA_ID_2);
+    assert_eq!(
+        second_entry(&saved),
+        untouched,
+        "the other target keeps its entry"
+    );
+    commit_all(repo.path(), "first updated");
+
+    let output = replace(iso.path(), &formal, &second, "--update", &answers, &[]);
+    assert_eq!(status(&output), "applied");
+    assert_eq!(notes(&second), "upgraded from 1.0.0\nHello sample\n");
+}
+
+#[test]
+fn a_staged_like_seed_copies_answers_but_not_the_previous_version() {
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    write_template(template.path(), Some("1.0.0"), MIGRATION);
+    target_repo(repo.path());
+    let formal = support::versioned_template(template.path());
+    let answers = envelope(iso.path(), "a.json", &formal, json!({ "name": "seeded" }));
+    let first = repo.path().join("first");
+    let output = apply(
+        iso.path(),
+        &[
+            os(&formal),
+            first.as_os_str(),
+            os("--answers"),
+            answers.as_os_str(),
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    commit_all(repo.path(), "first");
+    revise(template.path(), &formal, Some("2.0.0"), MIGRATION);
+    assert_eq!(
+        status(&replace(
+            iso.path(),
+            &formal,
+            &first,
+            "--update",
+            &answers,
+            &[]
+        )),
+        "applied"
+    );
+    commit_all(repo.path(), "first at 2.0.0");
+
+    let second = repo.path().join("second");
+    let output = toha(
+        iso.path(),
+        &[
+            os("stage"),
+            os(&formal),
+            second.as_os_str(),
+            os("--like"),
+            os("first"),
+            os("--async"),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    let (_, saved) = staged(iso.path()).expect("a stage");
+    assert_eq!(saved["seed_entry"]["template_version"], "2.0.0");
+    assert_eq!(
+        saved["seed_entry"]["render_inputs"],
+        json!({ "projection": 2, "previous": { "version": "1.0.0" } })
+    );
+    let empty = envelope(iso.path(), "empty.json", &formal, json!({}));
+    let output = toha(
+        iso.path(),
+        &[os("continue"), second.as_os_str(), empty.as_os_str()],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let output = toha(iso.path(), &[os("apply"), second.as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        notes(&second),
+        "Hello seeded\n",
+        "a new target has no previous version"
+    );
+    let saved = record(repo.path());
+    let entry = saved["applications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["target"] == "second")
+        .unwrap();
+    assert_eq!(
+        entry["render_inputs"],
+        json!({ "projection": 2, "previous": { "version": null } })
+    );
+}
+
+#[test]
+fn a_rust_caller_inspects_the_version_change_before_finishing() {
+    use toha::{
+        VersionComparison,
+        context::{FixedEnvironment, FixedEnvironmentSource, HostFacts},
+        updates::{Environment, Preparation, PrepareMode, UpdateBase},
+    };
+    struct NoEnvironment;
+    impl FixedEnvironmentSource for NoEnvironment {
+        fn capture(&mut self) -> FixedEnvironment {
+            FixedEnvironment::new(None, None, None, None, None)
+        }
+    }
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, _answers) =
+        installed(iso.path(), Some("2.0.0"), "Hello {{ name }}\n");
+    revise(template.path(), &formal, Some("1.4.0"), "Hi {{ name }}\n");
+    let base = iso.path();
+    let paths = toha::resolve::Paths {
+        system_config: base.join("system/config.yml"),
+        user_config: base.join("config/toha/config.yml"),
+        local_config_override: None,
+        system_data: base.join("system"),
+        user_data: base.join("data/toha"),
+        cache: base.join("cache/toha"),
+        state: base.join("toha/staged"),
+        home: base.join("home"),
+    };
+    let (config, registry, _) = toha::resolve::load_context(&paths, base).unwrap();
+    let target_id = toha::staging::canonical_target(target.path()).unwrap();
+    for mode in [UpdateBase::Update, UpdateBase::Baseline] {
+        let before = snapshot(target.path());
+        let preparation =
+            Preparation::new(&mode, &formal, &target_id, &paths, &config, &registry, base).unwrap();
+        let change = preparation.version_change();
+        assert_eq!(
+            change.comparison(),
+            VersionComparison::Downgrade,
+            "{mode:?}"
+        );
+        assert_eq!(change.installed().unwrap().to_string(), "2.0.0");
+        assert_eq!(change.incoming().unwrap().to_string(), "1.4.0");
+        // The library asks nothing; a caller that declines drops the
+        // preparation and the project is unchanged.
+        drop(preparation);
+        assert_eq!(snapshot(target.path()), before, "{mode:?}");
+        // A caller that accepts finishes and sees the same comparison.
+        let mut source = NoEnvironment;
+        let mut environment = Environment {
+            config: &config,
+            registry: &registry,
+            cwd: base,
+            now: "2026-01-02T03:04:05+00:00[UTC]".parse().unwrap(),
+            host: HostFacts::new("linux".into(), "x86_64".into(), None, None, vec![]),
+            is_admin: false,
+            source: &mut source,
+        };
+        let prepared =
+            Preparation::new(&mode, &formal, &target_id, &paths, &config, &registry, base)
+                .unwrap()
+                .finish(false, PrepareMode::Apply, false, &mut environment)
+                .unwrap();
+        assert_eq!(prepared.version_change(), change, "{mode:?}");
+    }
+}
+
+#[test]
+fn a_projected_entry_missing_its_previous_version_has_no_reproducible_base() {
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, answers) = installed(iso.path(), Some("1.0.0"), MIGRATION);
+    let mut saved = record(target.path());
+    assert_eq!(
+        saved["applications"][0]["render_inputs"],
+        json!({ "projection": 2, "previous": { "version": null } })
+    );
+    saved["applications"][0]["render_inputs"] = json!({ "projection": 2 });
+    std::fs::write(
+        target.path().join(".toha.json"),
+        format!("{}\n", serde_json::to_string_pretty(&saved).unwrap()),
+    )
+    .unwrap();
+    commit_all(target.path(), "drop the saved input");
+    revise(template.path(), &formal, Some("2.0.0"), MIGRATION);
+    let before = snapshot(target.path());
+    let output = replace(
+        iso.path(),
+        &formal,
+        target.path(),
+        "--update",
+        &answers,
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("a referenced previous version is missing from the record")
+            && stderr.contains("--baseline"),
+        "{stderr}"
+    );
+    assert_eq!(snapshot(target.path()), before);
 }

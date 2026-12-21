@@ -115,6 +115,10 @@ struct CurrentContext {
 /// Whether a current context projects the two version built-ins.
 #[derive(Clone, Debug)]
 enum VersionProjection {
+    /// The namespace an entry was rendered with before it read a version
+    /// built-in: neither name is projected. Only a historical merge-base render
+    /// of such an entry uses it.
+    Original,
     /// Project `toha_template_version` from the template and `toha_previous`
     /// from this previous application.
     Current(PreviousApplication),
@@ -132,6 +136,15 @@ pub(crate) struct PreviousApplication {
 }
 
 impl PreviousApplication {
+    pub(crate) fn new(version: Option<crate::TemplateVersion>) -> Self {
+        Self { version }
+    }
+
+    /// The previous application recorded by `application`.
+    pub(crate) fn of(application: &crate::applied::Application) -> Self {
+        Self::new(application.template_version().cloned())
+    }
+
     /// The previous application's recorded template version, `None` when it
     /// declared none or there is no previous application.
     pub(crate) fn version(&self) -> Option<&crate::TemplateVersion> {
@@ -290,6 +303,26 @@ impl InvocationContext {
     /// Restore the inputs that the recorded template read for a merge-base render.
     pub fn with_recorded(mut self, values: BTreeMap<String, Value>) -> Self {
         self.recorded = values;
+        self
+    }
+
+    /// Project `toha_previous` from `previous`. Update preparation derives it
+    /// from the selected entry and staged resume from the pinned entry; a fresh
+    /// context projects an empty previous application. A legacy context
+    /// projects no built-in.
+    pub(crate) fn with_previous(mut self, previous: PreviousApplication) -> Self {
+        if let ContextContract::Current(current) = &mut self.contract {
+            current.versions = VersionProjection::Current(previous);
+        }
+        self
+    }
+
+    /// Render with the namespace of an entry recorded before it read a version
+    /// built-in: neither version built-in is projected.
+    pub(crate) fn with_original_namespace(mut self) -> Self {
+        if let ContextContract::Current(current) = &mut self.contract {
+            current.versions = VersionProjection::Original;
+        }
         self
     }
 
@@ -1063,6 +1096,41 @@ ID_LIKE=\"debian ubuntu\"
             out["toha_template_aliases"],
             Value::Array(vec![Value::String("w".into())])
         );
+    }
+
+    #[test]
+    fn version_projection_follows_the_namespace() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("template")).unwrap();
+        std::fs::write(dir.path().join("template.yml"), "name: w\nversion: 2.0.0\n").unwrap();
+        let template = crate::Template::load(dir.path()).unwrap();
+        let project = |context: &InvocationContext| {
+            let mut out = BTreeMap::new();
+            context.project_versions(&template, &mut out);
+            out
+        };
+        let previous =
+            PreviousApplication::new(Some(crate::TemplateVersion::parse("1.0.0").unwrap()));
+        let current = project(&current_context().with_previous(previous));
+        assert_eq!(
+            current["toha_template_version"],
+            Value::String("2.0.0".into())
+        );
+        assert_eq!(
+            current["toha_previous"],
+            serde_json::json!({ "version": "1.0.0" })
+        );
+        let fresh = project(&current_context());
+        assert_eq!(
+            fresh["toha_previous"],
+            serde_json::json!({ "version": null })
+        );
+        assert!(
+            project(&current_context().with_original_namespace()).is_empty(),
+            "an entry recorded before the built-ins renders without them"
+        );
+        let target = crate::staging::canonical_target(std::path::Path::new(".")).unwrap();
+        assert!(project(&InvocationContext::legacy(target)).is_empty());
     }
 
     #[test]
