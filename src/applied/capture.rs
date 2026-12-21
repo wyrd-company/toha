@@ -49,10 +49,10 @@ impl std::fmt::Debug for CaptureInputs {
     }
 }
 
-/// What a captured application records about its template version, derived by
-/// `Plan::build` from the template and the completed interview and kept beside
-/// the public [`CaptureInputs`], so a caller cannot omit it by leaving a public
-/// field empty.
+/// What a captured application records about its template version and the
+/// historical inputs of its render, derived by `Plan::build` from the template
+/// and the completed interview and kept beside the public [`CaptureInputs`],
+/// so a caller cannot omit it by leaving a public field empty.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct VersionInputs {
     /// The template's declared version.
@@ -65,36 +65,50 @@ pub(crate) struct VersionInputs {
 }
 
 impl VersionInputs {
-    /// The version inputs of one render of `template` under `context`. A legacy
-    /// or context-free render projects no built-in and reads none.
-    pub(crate) fn derive(
-        template: &crate::Template,
-        context: Option<&crate::context::InvocationContext>,
-    ) -> Self {
+    /// The version and historical inputs of one render of `template` that
+    /// completed as `completed`. A legacy or context-free render projects no
+    /// built-in and reads none.
+    pub(crate) fn derive(template: &crate::Template, completed: &crate::Completed) -> Self {
         let reads = template.builtin_reads();
-        let previous = context.and_then(|context| context.previous());
+        let previous = completed
+            .context()
+            .and_then(|context| context.previous())
+            .filter(|_| reads.any());
         // Save only the members a compiled surface can read: presence for an
         // exists-only read, the version for a version read, the answers map for
         // an answers read (empty for a fresh application), every member for a
         // read of the whole object.
-        let render_inputs = match previous {
-            Some(previous) if reads.any() => Some(RenderInputs {
-                projection: true,
-                previous: (reads.previous_exists
-                    || reads.previous_version
-                    || reads.previous_answers)
-                    .then(|| PreviousInputs {
-                        exists: reads.previous_exists.then(|| previous.exists()),
-                        version: reads.previous_version.then(|| previous.version().cloned()),
-                        answers: reads.previous_answers.then(|| previous.answers().clone()),
-                    }),
-                skipped: None,
-            }),
-            _ => None,
-        };
+        let previous_inputs = previous.and_then(|previous| {
+            (reads.previous_exists || reads.previous_version || reads.previous_answers).then(|| {
+                PreviousInputs {
+                    exists: reads.previous_exists.then(|| previous.exists()),
+                    version: reads.previous_version.then(|| previous.version().cloned()),
+                    answers: reads.previous_answers.then(|| previous.answers().clone()),
+                }
+            })
+        });
+        // A skipped answer the default bank supplied (a recorded, configured or
+        // seeded value) is saved when a compiled surface can read it. A
+        // template-authored default is recomputed from the pinned template.
+        let skipped: BTreeMap<String, serde_json::Value> = completed
+            .banked_skips()
+            .filter(|(id, _)| template.can_read(id))
+            .map(|(id, raw)| {
+                (
+                    id.to_string(),
+                    crate::plan::recorded_value(template, id, raw),
+                )
+            })
+            .collect();
+        let projection = previous.is_some();
+        let render_inputs = (projection || !skipped.is_empty()).then(|| RenderInputs {
+            projection,
+            previous: previous_inputs,
+            skipped: (!skipped.is_empty()).then_some(skipped),
+        });
         Self {
             template_version: template.version().cloned(),
-            reads_builtins: render_inputs.is_some(),
+            reads_builtins: projection,
             render_inputs,
         }
     }
@@ -849,4 +863,72 @@ fn fingerprint(path: &Path) -> Result<Option<Vec<u8>>, RecordError> {
 
 fn git_error(error: impl std::fmt::Display) -> RecordError {
     RecordError::Git(error.to_string())
+}
+
+#[cfg(test)]
+mod render_input_tests {
+    use super::*;
+    use crate::applied::record::{CommitId, ContentDigest};
+
+    fn inputs(revision: Revision) -> CaptureInputs {
+        CaptureInputs {
+            template: "template".into(),
+            revision,
+            generated: FrozenNow::new("2026-01-01T00:00:00+00:00[UTC]".parse().unwrap()),
+            answers: BTreeMap::new(),
+            context: BTreeMap::new(),
+            parts: vec![],
+        }
+    }
+
+    /// A Git commit and a content digest keep the saved inputs of an
+    /// undeclared template; a folder revision, which has no reproducible merge
+    /// base, records none.
+    #[test]
+    fn only_a_reproducible_revision_keeps_render_inputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = gix::init(dir.path()).unwrap();
+        let versions = VersionInputs {
+            template_version: None,
+            reads_builtins: false,
+            render_inputs: Some(RenderInputs {
+                projection: false,
+                previous: None,
+                skipped: Some(BTreeMap::from([(
+                    "level".to_owned(),
+                    serde_json::json!("tracked"),
+                )])),
+            }),
+        };
+        for (revision, kept) in [
+            (
+                Revision::Commit(CommitId::parse(&"a".repeat(40)).unwrap()),
+                true,
+            ),
+            (
+                Revision::Content(ContentDigest::parse(&"b".repeat(64)).unwrap()),
+                true,
+            ),
+            (Revision::Unversioned, false),
+        ] {
+            let label = revision.to_string();
+            let application = capture(
+                &repo,
+                dir.path(),
+                &RepoPath::root(),
+                &Vec::new(),
+                None,
+                inputs(revision),
+                versions.clone(),
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                application.render_inputs.as_ref(),
+                versions.render_inputs.as_ref().filter(|_| kept),
+                "{label}"
+            );
+            assert!(application.template_version().is_none(), "{label}");
+        }
+    }
 }

@@ -392,6 +392,17 @@ fn planned_git(template: &Template, completed: &Completed) -> Option<PlannedGit>
     };
     Some(PlannedGit { remote })
 }
+/// A raw answer as the applied record keeps it: a `git` question's URL loses
+/// its user information; every other value is kept as given.
+pub(crate) fn recorded_value(template: &Template, id: &Id, raw: &Value) -> Value {
+    if template.git_question() == Some(id) {
+        raw.as_str()
+            .map(|url| Value::String(crate::source::without_userinfo(url)))
+            .unwrap_or_else(|| raw.clone())
+    } else {
+        raw.clone()
+    }
+}
 fn rendered(text: &str, ctx: &impl serde::Serialize, source: &Path) -> Result<String, PlanError> {
     Tmpl::compile(text.into())
         .and_then(|t| t.render(ctx))
@@ -451,22 +462,12 @@ impl Plan {
                         template.has_question_id(id)
                             && template.part_question().map(|q| &q.id) != Some(*id)
                     })
-                    .map(|(id, raw)| {
-                        let value = if template.git_question() == Some(id) {
-                            raw.0
-                                .as_str()
-                                .map(|url| Value::String(crate::source::without_userinfo(url)))
-                                .unwrap_or_else(|| raw.0.clone())
-                        } else {
-                            raw.0.clone()
-                        };
-                        (id.to_string(), value)
-                    })
+                    .map(|(id, raw)| (id.to_string(), recorded_value(template, id, &raw.0)))
                     .collect(),
                 context: template.record_context(completed.context()),
                 parts: template.selected_parts(completed),
             }),
-            versions: crate::applied::capture::VersionInputs::derive(template, completed.context()),
+            versions: crate::applied::capture::VersionInputs::derive(template, completed),
             files: vec![],
             directories: vec![],
             edits: vec![],

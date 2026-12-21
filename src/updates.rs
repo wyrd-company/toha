@@ -756,8 +756,21 @@ fn restore_merge_base(
         defaults: IndexMap::new(),
         context,
     };
-    let mut interview =
-        crate::Interview::start(&template, seed).map_err(|e| failure(e.to_string()))?;
+    // Saved skipped answers settle their questions only at the skip branch.
+    let skipped = application
+        .render_inputs
+        .as_ref()
+        .and_then(|inputs| inputs.skipped.as_ref())
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| {
+            Id::parse(key)
+                .map(|id| (id, value.clone()))
+                .map_err(|message| failure(format!("saved skipped answer id {key:?}: {message}")))
+        })
+        .collect::<Result<IndexMap<_, _>, _>>()?;
+    let mut interview = crate::Interview::start_historical(&template, seed, skipped)
+        .map_err(|e| failure(e.to_string()))?;
     let mut remaining = recorded_submissions(&application, &template)
         .map_err(failure)?
         .into_iter()

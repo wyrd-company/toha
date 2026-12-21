@@ -50,6 +50,9 @@ struct InterviewSeed {
     /// route used by [`Resolution::start`], which projects none of the reserved
     /// names.
     context: Option<InvocationContext>,
+    /// A historical merge-base render's saved skipped answers. Read only at the
+    /// skip branch, ahead of the default bank; empty for every other render.
+    historical: IndexMap<Id, Value>,
 }
 #[derive(Debug, Clone)]
 enum DefaultBankEntry {
@@ -163,9 +166,27 @@ pub struct Completed {
     skipped: Skipped,
     step_start: usize,
 }
-/// The questions skipped by a `when`, in interview order, each with the
-/// number of messages reached before it was skipped.
-type Skipped = IndexMap<Id, usize>;
+/// The questions skipped by a `when`, in interview order.
+type Skipped = IndexMap<Id, Skip>;
+/// One skipped question.
+#[derive(Clone)]
+struct Skip {
+    /// The number of messages reached before it was skipped.
+    position: usize,
+    /// The raw value the default bank supplied (a recorded, configured or
+    /// seeded answer), or `None` when the template's own default or the empty
+    /// answer settled it.
+    banked: Option<Value>,
+}
+/// The banked value stays out of diagnostics.
+impl fmt::Debug for Skip {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Skip")
+            .field("position", &self.position)
+            .field("banked", &self.banked.is_some())
+            .finish()
+    }
+}
 impl Completed {
     /// The accepted effective raw values (pre-format) per id, including the
     /// application-seeded defaults the interview applied.
@@ -192,13 +213,22 @@ impl Completed {
     pub fn was_skipped(&self, id: &Id) -> bool {
         self.skipped.contains_key(id)
     }
+    /// The skipped questions whose value the default bank supplied, with the
+    /// raw value taken. A template-authored default is not among them: a
+    /// historical render recomputes it from the pinned template.
+    pub(crate) fn banked_skips(&self) -> impl Iterator<Item = (&Id, &Value)> {
+        self.skipped
+            .iter()
+            .filter_map(|(id, skip)| skip.banked.as_ref().map(|raw| (id, raw)))
+    }
     /// Adds the warning for each answer in `unused` whose question was
     /// skipped, at the position the question was skipped.
     pub(crate) fn warn_unused(&mut self, unused: &RawAnswers) {
         let mut added = 0;
-        for (id, position) in &self.skipped {
+        for (id, skip) in &self.skipped {
             if unused.contains_key(id) {
-                self.messages.insert(position + added, skipped_warning(id));
+                self.messages
+                    .insert(skip.position + added, skipped_warning(id));
                 added += 1;
             }
         }
@@ -572,6 +602,30 @@ fn default_ready(q: &Question, a: &Answers, t: &Template, seed: &InterviewSeed) 
             default.as_ref().is_none_or(|v| typed_ready(v, a, t))
         }
     }
+}
+/// A raw default with answer semantics: an explicit null is the empty answer,
+/// any other value parses as the question's kind.
+fn raw_default(id: &Id, kind: PromptKind, raw: Value) -> Result<Answer, EvalError> {
+    if raw.is_null() {
+        Ok(empty_answer(kind))
+    } else {
+        parse_kind(id, kind, raw)
+    }
+    .map_err(|e| eval_error(id, CONFIGURED_DEFAULT, e.message))
+}
+/// The raw value the default bank supplies to a skipped `q`, in the same
+/// precedence as [`render_default`]: none for a document question or for a
+/// part question with a base selection.
+fn banked_raw(q: &Question, seed: &InterviewSeed) -> Option<Value> {
+    if matches!(q.kind, QuestionKind::Document { .. })
+        || (q.parts && seed.part_selection.base.is_some())
+    {
+        return None;
+    }
+    seed.defaults.get(&q.id).map(|entry| match entry {
+        DefaultBankEntry::Seed(raw) | DefaultBankEntry::Application { raw, .. } => raw.0.clone(),
+        DefaultBankEntry::Configured(value) => value.raw.0.clone(),
+    })
 }
 fn render_default(
     q: &Question,
@@ -1082,6 +1136,7 @@ impl Resolution {
                     .map(|(id, value)| (id, DefaultBankEntry::Configured(value)))
                     .collect(),
                 context: None,
+                historical: IndexMap::new(),
             },
         )
     }
@@ -1107,6 +1162,7 @@ impl Resolution {
                     .map(|(id, value)| (id, DefaultBankEntry::Configured(value)))
                     .collect(),
                 context: Some(context),
+                historical: IndexMap::new(),
             },
         )
     }
@@ -1167,6 +1223,7 @@ impl Resolution {
                     defaults,
                     context: Some(context),
                     part_selection,
+                    historical: IndexMap::new(),
                 },
             )
             .map(|interview| (interview, Vec::new()));
@@ -1209,6 +1266,7 @@ impl Resolution {
                 now,
                 defaults,
                 context: Some(context),
+                historical: IndexMap::new(),
             },
         )
         .map(|interview| (interview, warnings))
@@ -1638,11 +1696,18 @@ impl<'a> Advance<'a> {
         self.batch.items.push(Item::Message(message.clone()));
         self.messages.push(message);
     }
-    /// Records the question's default or empty answer without applying prompt rules.
+    /// Records the question's default or empty answer without applying prompt
+    /// rules. A historical render takes a saved skipped answer first.
     fn skip(&mut self, q: &Question) -> Result<(), EvalError> {
         let kind = prompt_kind(q);
-        let answer = render_default(q, self.template, &self.answers, &self.seed)?
-            .map_or_else(|| empty_answer(kind), |value| value.answer);
+        let (answer, banked) = match self.seed.historical.get(&q.id) {
+            Some(saved) => (raw_default(&q.id, kind, saved.clone())?, None),
+            None => (
+                render_default(q, self.template, &self.answers, &self.seed)?
+                    .map_or_else(|| empty_answer(kind), |value| value.answer),
+                banked_raw(q, &self.seed),
+            ),
+        };
         if kind == PromptKind::Git
             && let Answer::Text(url) = &answer
             && crate::source::has_password(url)
@@ -1654,7 +1719,13 @@ impl<'a> Advance<'a> {
             ));
         }
         self.answers.insert(q.id.clone(), answer);
-        self.skipped.insert(q.id.clone(), self.messages.len());
+        self.skipped.insert(
+            q.id.clone(),
+            Skip {
+                position: self.messages.len(),
+                banked,
+            },
+        );
         self.warn_if_held(&q.id);
         Ok(())
     }
@@ -2050,6 +2121,31 @@ impl<'a> Interview<'a> {
         Self::start_with_selection(template, seed, template.part_selection.clone())
     }
 
+    /// Start the historical render of a merge base: the recorded seed, with
+    /// `skipped` taken at the skip branch ahead of any default. A missing id
+    /// renders the template's own default; an explicit null is the empty
+    /// answer.
+    pub(crate) fn start_historical(
+        template: &'a Template,
+        seed: Seed,
+        skipped: IndexMap<Id, Value>,
+    ) -> Result<Self, EvalError> {
+        Self::start_with_bank(
+            template,
+            InterviewSeed {
+                part_selection: template.part_selection.clone(),
+                now: seed.now,
+                defaults: seed
+                    .defaults
+                    .into_iter()
+                    .map(|(id, value)| (id, DefaultBankEntry::Seed(value)))
+                    .collect(),
+                context: Some(seed.context),
+                historical: skipped,
+            },
+        )
+    }
+
     pub(crate) fn start_with_selection(
         template: &'a Template,
         seed: Seed,
@@ -2066,6 +2162,7 @@ impl<'a> Interview<'a> {
                     .map(|(id, value)| (id, DefaultBankEntry::Seed(value)))
                     .collect(),
                 context: Some(seed.context),
+                historical: IndexMap::new(),
             },
         )
     }
@@ -2350,5 +2447,128 @@ impl<'a> Pending<'a> {
             skip_rest: false,
         })
         .map_err(AnswerError::Eval)
+    }
+}
+
+#[cfg(test)]
+mod skipped_input_tests {
+    use super::*;
+
+    /// `level` is never asked and defaults to `fresh`; `tags` is a skipped
+    /// list with no default.
+    const YAML: &str = "name: w\ninterview:\n  - { id: name, type: text, prompt: Name? }\n  - { id: level, type: text, prompt: Level?, default: fresh, when: \"false\" }\n  - { id: tags, type: multiselect, prompt: Tags?, options: [a, b], when: \"false\" }\n";
+
+    fn template() -> (tempfile::TempDir, Template) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("template")).unwrap();
+        std::fs::write(dir.path().join("template.yml"), YAML).unwrap();
+        let template = Template::load(dir.path()).unwrap();
+        (dir, template)
+    }
+
+    fn seed(dir: &std::path::Path, defaults: &[(&str, Value)]) -> Seed {
+        Seed {
+            now: "2026-01-01T00:00:00+00:00[UTC]".parse().unwrap(),
+            defaults: defaults
+                .iter()
+                .map(|(id, value)| (Id::parse(id).unwrap(), RawAnswer(value.clone())))
+                .collect(),
+            context: InvocationContext::for_target(crate::staging::canonical_target(dir).unwrap()),
+        }
+    }
+
+    fn complete(interview: Interview<'_>) -> Completed {
+        let Interview::Asking(pending) = interview else {
+            panic!("name is asked");
+        };
+        let answers = IndexMap::from([(
+            Id::parse("name").unwrap(),
+            RawAnswer(Value::String("x".into())),
+        )]);
+        match pending.answer(answers) {
+            Ok(Interview::Complete(completed)) => completed,
+            _ => panic!("the interview completes"),
+        }
+    }
+
+    fn answer(completed: &Completed, id: &str) -> Answer {
+        completed.answers[&Id::parse(id).unwrap()].clone()
+    }
+
+    #[test]
+    fn a_banked_skip_keeps_its_raw_value_and_a_template_default_does_not() {
+        let (dir, template) = template();
+        let banked = complete(
+            Interview::start(
+                &template,
+                seed(dir.path(), &[("level", Value::String("tracked".into()))]),
+            )
+            .unwrap(),
+        );
+        assert_eq!(answer(&banked, "level"), Answer::Text("tracked".into()));
+        let skips: Vec<_> = banked
+            .banked_skips()
+            .map(|(id, raw)| (id.to_string(), raw.clone()))
+            .collect();
+        assert_eq!(
+            skips,
+            [("level".to_owned(), Value::String("tracked".into()))]
+        );
+        assert!(banked.accepted_raw().keys().all(|id| id.as_str() == "name"));
+        let debug = format!("{:?}", banked.skipped);
+        assert!(!debug.contains("tracked"), "{debug}");
+
+        let fresh = complete(Interview::start(&template, seed(dir.path(), &[])).unwrap());
+        assert_eq!(answer(&fresh, "level"), Answer::Text("fresh".into()));
+        assert_eq!(fresh.banked_skips().count(), 0);
+    }
+
+    #[test]
+    fn a_historical_render_restores_saved_skips_only_at_the_skip_branch() {
+        let (dir, template) = template();
+        let start = |saved: &[(&str, Value)]| {
+            complete(
+                Interview::start_historical(
+                    &template,
+                    seed(dir.path(), &[]),
+                    saved
+                        .iter()
+                        .map(|(id, value)| (Id::parse(id).unwrap(), value.clone()))
+                        .collect(),
+                )
+                .unwrap(),
+            )
+        };
+        let restored = start(&[
+            ("level", Value::String("tracked".into())),
+            ("tags", Value::Null),
+        ]);
+        assert_eq!(answer(&restored, "level"), Answer::Text("tracked".into()));
+        assert_eq!(answer(&restored, "tags"), Answer::List(vec![]));
+        assert_eq!(restored.banked_skips().count(), 0);
+        let null = start(&[("level", Value::Null)]);
+        assert_eq!(answer(&null, "level"), Answer::None, "an explicit null");
+        let missing = start(&[]);
+        assert_eq!(
+            answer(&missing, "level"),
+            Answer::Text("fresh".into()),
+            "a missing key renders the template default"
+        );
+        // A saved value never answers an asked question.
+        let Interview::Asking(pending) = Interview::start_historical(
+            &template,
+            seed(dir.path(), &[]),
+            IndexMap::from([(Id::parse("name").unwrap(), Value::String("saved".into()))]),
+        )
+        .unwrap() else {
+            panic!("name is still asked");
+        };
+        assert!(
+            pending
+                .batch()
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Prompt(p) if p.id.as_str() == "name"))
+        );
     }
 }

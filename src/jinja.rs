@@ -364,6 +364,66 @@ fn mentions_version_builtins(source: &str) -> bool {
     source.contains("toha_previous") || source.contains("toha_template_version")
 }
 
+/// The names one or more sources can read, by the same scope-aware walk as
+/// the version built-ins: every read of a name no enclosing scope binds,
+/// including a read after a binding on a conditional path. A source that
+/// cannot be parsed can read any name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct NameReads {
+    any: bool,
+    names: HashSet<String>,
+}
+
+impl NameReads {
+    /// Whether a read of `name` is possible.
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.any || self.names.contains(name)
+    }
+
+    pub(crate) fn extend(&mut self, other: Self) {
+        self.any |= other.any;
+        self.names.extend(other.names);
+    }
+
+    fn unknown() -> Self {
+        Self {
+            any: true,
+            names: HashSet::new(),
+        }
+    }
+}
+
+impl ReadVisit for NameReads {
+    fn var(&mut self, name: &str) {
+        self.names.insert(name.to_owned());
+    }
+}
+
+/// The names a template-mode source can read.
+pub(crate) fn template_name_reads(source: &str) -> NameReads {
+    match minijinja::machinery::parse(source, "<analysis>", Default::default(), Default::default())
+    {
+        Ok(stmt) => {
+            let mut reads = NameReads::default();
+            ScopeWalk::new(&mut reads).stmt(&stmt);
+            reads
+        }
+        Err(_) => NameReads::unknown(),
+    }
+}
+
+/// The names an expression-mode source can read.
+pub(crate) fn expr_name_reads(source: &str) -> NameReads {
+    match minijinja::machinery::parse_expr(source) {
+        Ok(expr) => {
+            let mut reads = NameReads::default();
+            ScopeWalk::new(&mut reads).expr(&expr);
+            reads
+        }
+        Err(_) => NameReads::unknown(),
+    }
+}
+
 /// The version built-in reads of a template-mode source.
 pub(crate) fn template_version_reads(source: &str) -> VersionReads {
     if !mentions_version_builtins(source) {
@@ -402,6 +462,9 @@ impl Tmpl {
     pub(crate) fn version_reads(&self) -> VersionReads {
         template_version_reads(&self.source)
     }
+    pub(crate) fn name_reads(&self) -> NameReads {
+        template_name_reads(&self.source)
+    }
 }
 impl Expr {
     pub(crate) fn needs_environment(&self) -> bool {
@@ -410,12 +473,21 @@ impl Expr {
     pub(crate) fn version_reads(&self) -> VersionReads {
         expr_version_reads(&self.source)
     }
+    pub(crate) fn name_reads(&self) -> NameReads {
+        expr_name_reads(&self.source)
+    }
 }
 impl<T: Clone + DeserializeOwned> Typed<T> {
     pub(crate) fn needs_environment(&self) -> bool {
         match self {
             Self::Literal(_) => false,
             Self::Expr(expr) => expr.needs_environment(),
+        }
+    }
+    pub(crate) fn name_reads(&self) -> NameReads {
+        match self {
+            Self::Literal(_) => NameReads::default(),
+            Self::Expr(expr) => expr.name_reads(),
         }
     }
 }
@@ -1257,6 +1329,14 @@ impl FileTmpl {
             .templates()
             .map(|(_, template)| template_version_reads(template.source()))
             .fold(VersionReads::default(), VersionReads::union)
+    }
+    /// The names the body and every partial it reaches can read.
+    pub(crate) fn name_reads(&self) -> NameReads {
+        let mut reads = NameReads::default();
+        for (_, template) in self.env.templates() {
+            reads.extend(template_name_reads(template.source()));
+        }
+        reads
     }
     pub fn render<S: Serialize>(&self, ctx: S) -> Result<String, RenderError> {
         self.env.get_template(&self.label)?.render(ctx)

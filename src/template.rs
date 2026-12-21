@@ -102,6 +102,10 @@ pub struct Template {
     builtins: HashSet<String>,
     /// Which version built-ins a compiled surface can read.
     builtin_reads: BuiltinReads,
+    /// The names any compiled surface can read, by the scope-aware walk.
+    /// Capture saves a skipped answer the default bank supplied only when a
+    /// surface can read its id.
+    name_reads: crate::jinja::NameReads,
 }
 
 /// Which version built-ins any compiled render surface can read, including
@@ -203,6 +207,14 @@ impl Template {
     /// Which version built-ins a compiled surface can read.
     pub(crate) fn builtin_reads(&self) -> BuiltinReads {
         self.builtin_reads
+    }
+
+    /// Whether any compiled surface, including macros and transitively
+    /// included partials, can read the answer `id`. A binding on a
+    /// conditional path does not hide a later read, and a surface that cannot
+    /// be analyzed can read every id.
+    pub(crate) fn can_read(&self, id: &Id) -> bool {
+        self.name_reads.contains(id.as_str())
     }
 }
 /// Collects interview hook node values in interview order (depth-first through
@@ -1971,15 +1983,16 @@ impl Template {
                 stopped: false,
             });
         }
-        let (environment_need, context_references, version_reads) = compute_environment_need(
-            &interview,
-            &files,
-            &directories,
-            &inject,
-            &hooks,
-            &messages,
-            &render_program,
-        );
+        let (environment_need, context_references, version_reads, name_reads) =
+            compute_environment_need(
+                &interview,
+                &files,
+                &directories,
+                &inject,
+                &hooks,
+                &messages,
+                &render_program,
+            );
         let builtin_reads = builtin_reads(&b.builtins, version_reads);
         Ok(Self {
             name: raw.name,
@@ -2008,6 +2021,7 @@ impl Template {
             version,
             builtins: b.builtins,
             builtin_reads,
+            name_reads,
         })
     }
 }
@@ -2204,7 +2218,12 @@ fn compute_environment_need(
     hooks: &[HookNode],
     messages: &ApplyMessages,
     render_program: &[SourceEntry],
-) -> (EnvironmentNeed, HashSet<String>, crate::jinja::VersionReads) {
+) -> (
+    EnvironmentNeed,
+    HashSet<String>,
+    crate::jinja::VersionReads,
+    crate::jinja::NameReads,
+) {
     let mut find = NeedScan::default();
     find.nodes(interview, "interview");
     for (i, rule) in inject.iter().enumerate() {
@@ -2249,7 +2268,7 @@ fn compute_environment_need(
         Some(origin) => EnvironmentNeed::Needed(origin),
         None => EnvironmentNeed::None,
     };
-    (need, find.references, find.versions)
+    (need, find.references, find.versions, find.names)
 }
 
 /// Accumulates the first environment-need location across the render program.
@@ -2259,6 +2278,8 @@ struct NeedScan {
     references: HashSet<String>,
     /// The version built-in reads across every surface.
     versions: crate::jinja::VersionReads,
+    /// The names every surface can read.
+    names: crate::jinja::NameReads,
 }
 impl NeedScan {
     fn versions(&mut self, reads: crate::jinja::VersionReads) {
@@ -2272,6 +2293,7 @@ impl NeedScan {
     fn tmpl(&mut self, tmpl: &Tmpl, label: &str) {
         self.references.extend(tmpl.references().iter().cloned());
         self.versions(tmpl.version_reads());
+        self.names.extend(tmpl.name_reads());
         self.mark(label, tmpl.needs_environment());
     }
     /// A file body's need is transitive: it is true when the body or any partial
@@ -2280,6 +2302,7 @@ impl NeedScan {
     fn file_tmpl(&mut self, body: &FileTmpl, label: &str) {
         self.references.extend(body.references().iter().cloned());
         self.versions(body.version_reads());
+        self.names.extend(body.name_reads());
         self.mark(label, body.needs_environment());
     }
     fn opt_tmpl(&mut self, tmpl: Option<&Tmpl>, label: &str) {
@@ -2290,6 +2313,7 @@ impl NeedScan {
     fn expr(&mut self, expr: &Expr, label: &str) {
         self.references.extend(expr.references().iter().cloned());
         self.versions(expr.version_reads());
+        self.names.extend(expr.name_reads());
         self.mark(label, expr.needs_environment());
     }
     fn opt_expr(&mut self, expr: Option<&Expr>, label: &str) {
@@ -2302,6 +2326,7 @@ impl NeedScan {
         if let Typed::Expr(expr) = typed {
             self.versions(expr.version_reads());
         }
+        self.names.extend(typed.name_reads());
         self.mark(label, typed.needs_environment());
     }
     fn opt_typed<T: Clone + serde::de::DeserializeOwned>(
@@ -3331,6 +3356,98 @@ mod version_tests {
             found.previous_version,
             "a typed expression default is a read"
         );
+    }
+
+    /// The interview of the skipped-read fixtures: `level` is never asked.
+    const LEVEL: &str =
+        "name: w\ninterview:\n  - { id: level, type: text, prompt: Level?, when: \"false\" }\n";
+
+    fn can_read_level(files: &[(&str, &str)]) -> bool {
+        load(LEVEL, files)
+            .unwrap()
+            .can_read(&Id::parse("level").unwrap())
+    }
+
+    #[test]
+    fn a_skipped_id_is_readable_on_every_compiled_surface() {
+        for (case, files) in [
+            ("file body", vec![("template/a.txt", "{{ level }}")]),
+            (
+                "conditional loop-else binding",
+                vec![(
+                    "template/a.txt",
+                    "{% for m in items %}{% else %}{% set level = 1 %}{% endfor %}{{ level }}",
+                )],
+            ),
+            (
+                "binding in one if branch",
+                vec![(
+                    "template/a.txt",
+                    "{% if a %}{% set level = 1 %}{% endif %}{{ level }}",
+                )],
+            ),
+            (
+                "self-assignment",
+                vec![(
+                    "template/a.txt",
+                    "{% set level = level | upper %}{{ level }}",
+                )],
+            ),
+            (
+                "uncalled macro",
+                vec![("template/a.txt", "{% macro m() %}{{ level }}{% endmacro %}")],
+            ),
+            (
+                "transitive partial",
+                vec![
+                    ("template/a.txt", "{% include 'partials/outer.txt' %}"),
+                    ("partials/outer.txt", "{% include 'partials/inner.txt' %}"),
+                    ("partials/inner.txt", "{{ level }}"),
+                ],
+            ),
+            ("path segment", vec![("template/{{ level }}.txt", "x")]),
+        ] {
+            assert!(can_read_level(&files), "{case}");
+        }
+        let with = |extra: &str| {
+            load(&format!("{LEVEL}{extra}"), &[])
+                .unwrap()
+                .can_read(&Id::parse("level").unwrap())
+        };
+        assert!(
+            with("messages:\n  after-apply: \"{{ level }}\"\n"),
+            "message"
+        );
+        assert!(
+            with("  - { id: note, computed: \"level ~ '!'\" }\n"),
+            "computed node"
+        );
+        assert!(
+            with("  - { id: other, type: text, prompt: \"{{ level }}?\" }\n"),
+            "prompt"
+        );
+    }
+
+    #[test]
+    fn an_unread_or_rebound_skipped_id_is_not_readable() {
+        for (case, body) in [
+            ("no read", "plain"),
+            ("attribute name only", "{{ other.level }}"),
+            ("unconditional binding", "{% set level = 1 %}{{ level }}"),
+            (
+                "loop target",
+                "{% for level in items %}{{ level }}{% endfor %}",
+            ),
+            (
+                "macro parameter",
+                "{% macro m(level) %}{{ level }}{% endmacro %}",
+            ),
+        ] {
+            assert!(
+                !can_read_level(&[("template/a.txt", body)]),
+                "{case}: {body}"
+            );
+        }
     }
 
     #[test]

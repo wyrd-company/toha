@@ -250,8 +250,9 @@ pub(crate) struct RenderInputs {
     pub(crate) projection: bool,
     /// The previous application as this render read it.
     pub(crate) previous: Option<PreviousInputs>,
-    /// Skipped answers a compiled surface can read. Reserved for the
-    /// prior-answer support; read and written back unchanged here.
+    /// Skipped answers taken from the default bank that a compiled surface
+    /// can read, keyed by question id. A missing key renders the template's
+    /// own default; an explicit null is the empty answer.
     pub(crate) skipped: Option<BTreeMap<String, Value>>,
 }
 

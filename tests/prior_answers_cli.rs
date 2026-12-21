@@ -49,9 +49,10 @@ const NAME: &str = "  - { id: name, type: text, prompt: Name, required: true }\n
 /// An optional `level` question, asked.
 const LEVEL: &str = "  - { id: level, type: text, prompt: Level }\n";
 
-/// Writes the notes template at `version` with `interview` (YAML list items),
-/// optional `messages` (YAML mapping body) and `notes.txt` rendering `body`,
-/// then commits it when it is a Git template.
+/// Writes the notes template at `version` (none when empty) with `interview`
+/// (YAML list items),
+/// optional `messages` (YAML mapping body) and `notes.txt` rendering `body`.
+/// A Git template commits the change when it is next applied.
 fn write(dir: &Path, version: &str, interview: &str, messages: &str, body: &str) {
     std::fs::create_dir_all(dir.join("template")).unwrap();
     let messages = if messages.is_empty() {
@@ -61,11 +62,17 @@ fn write(dir: &Path, version: &str, interview: &str, messages: &str, body: &str)
     };
     std::fs::write(
         dir.join("template.yml"),
-        format!("name: notes\nversion: {version}\ninterview:\n{interview}{messages}"),
+        format!(
+            "name: notes\n{}interview:\n{interview}{messages}",
+            if version.is_empty() {
+                String::new()
+            } else {
+                format!("version: {version}\n")
+            }
+        ),
     )
     .unwrap();
     std::fs::write(dir.join("template/notes.txt"), body).unwrap();
-    support::refresh_template(&support::file_url(&dir.canonicalize().unwrap()));
 }
 
 fn envelope(dir: &Path, name: &str, formal: &str, answers: Value) -> PathBuf {
@@ -223,7 +230,7 @@ fn install(
     let answers = envelope(iso.path(), "fresh.json", &formal, answers);
     let document = apply(iso.path(), &formal, target.path(), &answers, &[]);
     assert_eq!(document["status"], "applied", "{document}");
-    commit_all(target.path(), version);
+    commit_all(target.path(), &format!("install {version}"));
     Installed {
         iso,
         template,
@@ -433,7 +440,7 @@ fn a_projected_entry_missing_its_previous_answers_has_no_reproducible_base() {
     let answers = envelope(installed.iso.path(), "u.json", &installed.formal, json!({}));
     let output = support::isolated_command(installed.iso.path())
         .arg("apply")
-        .arg(&installed.formal)
+        .arg(support::refresh_template(&installed.formal))
         .arg(target)
         .arg("--update")
         .arg("--answers")
@@ -481,6 +488,728 @@ fn version_and_presence_reads_save_no_previous_answers() {
             entry(installed.target.path())["render_inputs"],
             inputs,
             "{body}"
+        );
+    }
+}
+
+/// `toha ARGS...` in the isolated environment.
+fn toha(iso: &Path, args: &[&std::ffi::OsStr]) -> std::process::Output {
+    support::isolated_command(iso).args(args).output().unwrap()
+}
+
+fn os<S: AsRef<std::ffi::OsStr> + ?Sized>(value: &S) -> &std::ffi::OsStr {
+    value.as_ref()
+}
+
+/// Rust and its targets: the targets question is asked only with Rust and has
+/// a distinct default, so an answer supplied from history is observable.
+const RUST: &str = "  - { id: rust, type: confirm, prompt: Rust?, default: true }\n  - { id: targets, type: multiselect, prompt: Targets?, options: [linux, windows, macos], default: [macos], when: rust }\n";
+/// 1.0.0 renders the Rust targets.
+const RUST_1: &str =
+    "{% if rust %}rust targets: {{ targets | join(',') }}\n{% endif %}Hello {{ name }}\n";
+/// From 2.0.0 a note names the version an upgrade came from, and the cleanup
+/// line names Windows when Rust is off and the targets still include it.
+const RUST_2: &str = "{% if toha_previous.version | version_before('2.0.0') %}upgraded from {{ toha_previous.version }}\n{% endif %}{% if rust %}rust targets: {{ targets | join(',') }}\n{% elif 'windows' in targets %}remove the windows toolchain\n{% endif %}Hello {{ name }}\n";
+const RUST_MESSAGE: &str = "  after-apply: \"{% if not rust and 'windows' in targets %}Uninstall the Windows Rust target.{% endif %}\"\n";
+
+#[test]
+fn a_skipped_answer_drives_one_update_and_its_merge_base_then_re_enabling_starts_fresh() {
+    let interview = format!("{NAME}{RUST}");
+    let installed = install(
+        "1.0.0",
+        &interview,
+        "",
+        RUST_1,
+        json!({ "name": "sample", "rust": true, "targets": ["linux", "windows"] }),
+    );
+    let target = installed.target.path();
+    assert_eq!(notes(target), "rust targets: linux,windows\nHello sample\n");
+
+    // 2.0.0 with Rust disabled: targets is skipped, so the recorded answer
+    // drives this update's cleanup line and message, and the new entry drops
+    // the answer but saves the value its render read.
+    write(
+        installed.template.path(),
+        "2.0.0",
+        &interview,
+        RUST_MESSAGE,
+        RUST_2,
+    );
+    let disable = envelope(
+        installed.iso.path(),
+        "disable.json",
+        &installed.formal,
+        json!({ "rust": false }),
+    );
+    let document = apply(
+        installed.iso.path(),
+        &installed.formal,
+        target,
+        &disable,
+        &["--update"],
+    );
+    assert_eq!(document["status"], "applied", "{document}");
+    assert!(
+        support::document_messages(&document)
+            .contains(&"Uninstall the Windows Rust target.".to_owned()),
+        "{document}"
+    );
+    assert_eq!(
+        notes(target),
+        "upgraded from 1.0.0\nremove the windows toolchain\nHello sample\n",
+        "Rust is absent; the cleanup still names Windows"
+    );
+    let saved = entry(target);
+    assert_eq!(saved["answers"], json!({ "name": "sample", "rust": false }));
+    assert_eq!(
+        saved["render_inputs"],
+        json!({
+            "projection": 2,
+            "previous": { "version": "1.0.0" },
+            "skipped": { "targets": ["linux", "windows"] }
+        })
+    );
+    std::fs::write(
+        target.join("notes.txt"),
+        "upgraded from 1.0.0\nremove the windows toolchain\nHello sample\noperator line\n",
+    )
+    .unwrap();
+    commit_all(target, "2.0.0 with an operator line");
+
+    // 3.0.0 in a clone that lacks the recorded blob: the ancestor is the
+    // 2.0.0 render rebuilt from the saved version and targets. The candidate
+    // sees 2.0.0 and no recorded targets, so the note, the cleanup line and
+    // the message go; the operator line stays.
+    let (_clone, project) = clone_without_recorded_blob(target);
+    write(
+        installed.template.path(),
+        "3.0.0",
+        &interview,
+        RUST_MESSAGE,
+        RUST_2,
+    );
+    let document = installed.update_at(&project);
+    assert_eq!(document["status"], "applied", "{document}");
+    assert_eq!(document["merge"]["conflicted"], json!([]), "{document}");
+    assert!(
+        !support::document_messages(&document)
+            .iter()
+            .any(|m| m.contains("Windows")),
+        "{document}"
+    );
+    assert_eq!(notes(&project), "Hello sample\noperator line\n");
+    assert_eq!(
+        entry(&project)["render_inputs"],
+        json!({ "projection": 2, "previous": { "version": "2.0.0" } }),
+        "the 3.0.0 entry keeps only its own single projection"
+    );
+    commit_all(&project, "3.0.0");
+
+    // Re-enabling Rust asks for the targets afresh: history no longer
+    // supplies Windows, so the template default applies.
+    let enable = envelope(
+        installed.iso.path(),
+        "enable.json",
+        &installed.formal,
+        json!({ "rust": true }),
+    );
+    let document = apply(
+        installed.iso.path(),
+        &installed.formal,
+        &project,
+        &enable,
+        &["--update"],
+    );
+    assert_eq!(document["status"], "applied", "{document}");
+    assert_eq!(
+        notes(&project),
+        "rust targets: macos\nHello sample\noperator line\n"
+    );
+    assert_eq!(
+        entry(&project)["answers"],
+        json!({ "name": "sample", "rust": true, "targets": ["macos"] })
+    );
+}
+
+#[test]
+fn a_missing_saved_skip_leaves_the_file_without_a_merge_base() {
+    let interview = format!("{NAME}{RUST}");
+    let installed = install(
+        "1.0.0",
+        &interview,
+        "",
+        RUST_1,
+        json!({ "name": "sample", "rust": true, "targets": ["linux", "windows"] }),
+    );
+    let target = installed.target.path();
+    write(installed.template.path(), "2.0.0", &interview, "", RUST_2);
+    let disable = envelope(
+        installed.iso.path(),
+        "disable.json",
+        &installed.formal,
+        json!({ "rust": false }),
+    );
+    let document = apply(
+        installed.iso.path(),
+        &installed.formal,
+        target,
+        &disable,
+        &["--update"],
+    );
+    assert_eq!(document["status"], "applied", "{document}");
+    std::fs::write(
+        target.join("notes.txt"),
+        format!("{}operator line\n", notes(target)),
+    )
+    .unwrap();
+    let mut saved = record(target);
+    saved["applications"][0]["render_inputs"]
+        .as_object_mut()
+        .unwrap()
+        .remove("skipped");
+    std::fs::write(
+        target.join(".toha.json"),
+        format!("{}\n", serde_json::to_string_pretty(&saved).unwrap()),
+    )
+    .unwrap();
+    commit_all(target, "2.0.0 without the saved targets");
+    // Without the saved targets the clone cannot rebuild the 2.0.0 ancestor
+    // of notes.txt: it fails its blob check, so the file has no base and the
+    // update meets the operator's copy as add/add instead of merging cleanly.
+    let (_clone, project) = clone_without_recorded_blob(target);
+    write(installed.template.path(), "3.0.0", &interview, "", RUST_2);
+    let document = installed.update_at(&project);
+    assert_eq!(document["status"], "applied", "{document}");
+    assert_eq!(
+        document["merge"]["changes"],
+        json!([{ "action": "conflicted", "conflict": "add-add", "path": "notes.txt" }]),
+        "{document}"
+    );
+}
+
+/// 1.0.0 asks `level`; 2.0.0 keeps it as a never-asked question and an
+/// after-apply message gives the move steps while an update replays the
+/// recorded answer, as the Intentional release chain did.
+const LEVEL_SKIPPED: &str = "  - { id: level, type: text, prompt: Level, when: \"false\" }\n";
+const LEVEL_MESSAGE: &str =
+    "  after-apply: \"{% if level %}Move off the {{ level }} level.{% endif %}\"\n";
+
+#[test]
+fn the_level_migration_replays_once_on_every_route_and_keeps_targets_apart() {
+    use expectrl::{Expect, Session};
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    write(
+        template.path(),
+        "1.0.0",
+        &format!("{NAME}{LEVEL}"),
+        "",
+        "Hello {{ name }}\n",
+    );
+    target_repo(repo.path());
+    let formal = support::versioned_template(template.path());
+    let [scripted, person, staged, plain] =
+        ["scripted", "person", "staged", "plain"].map(|name| repo.path().join(name));
+    let tracked = envelope(
+        iso.path(),
+        "tracked.json",
+        &formal,
+        json!({ "name": "sample", "level": "tracked" }),
+    );
+    for target in [&scripted, &person, &staged] {
+        assert_eq!(
+            apply(iso.path(), &formal, target, &tracked, &[])["status"],
+            "applied"
+        );
+    }
+    let unset = envelope(
+        iso.path(),
+        "unset.json",
+        &formal,
+        json!({ "name": "sample" }),
+    );
+    assert_eq!(
+        apply(iso.path(), &formal, &plain, &unset, &[])["status"],
+        "applied"
+    );
+    let installed = record(repo.path());
+    let level = |name: &str| {
+        installed["applications"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["target"] == name)
+            .unwrap()["answers"]
+            .get("level")
+            .cloned()
+    };
+    assert_eq!(level("scripted"), Some(json!("tracked")));
+    assert_eq!(
+        level("plain"),
+        Some(Value::Null),
+        "an unanswered level is recorded as null"
+    );
+    commit_all(repo.path(), "1.0.0");
+
+    write(
+        template.path(),
+        "2.0.0",
+        &format!("{NAME}{LEVEL_SKIPPED}"),
+        LEVEL_MESSAGE,
+        "Hello {{ name }}\n",
+    );
+    let message = "Move off the tracked level.".to_owned();
+    let none = envelope(iso.path(), "none.json", &formal, json!({}));
+
+    // Scripted.
+    let document = apply(iso.path(), &formal, &scripted, &none, &["--update"]);
+    assert_eq!(document["status"], "applied", "{document}");
+    assert!(
+        support::document_messages(&document).contains(&message),
+        "{document}"
+    );
+    commit_all(repo.path(), "scripted");
+
+    // Person: the replay settles every batch and the message follows the merge.
+    let mut command = support::isolated_command(iso.path());
+    command
+        .arg("apply")
+        .arg(&formal)
+        .arg(&person)
+        .arg("--update");
+    let mut session = Session::spawn(command).unwrap();
+    session.expect(message.as_str()).unwrap();
+    session.expect(expectrl::Eof).unwrap();
+    commit_all(repo.path(), "person");
+
+    // Staged re-answer: a full answers document that does not name `level`.
+    let output = toha(
+        iso.path(),
+        &[
+            os("stage"),
+            os(&formal),
+            staged.as_os_str(),
+            os("--update"),
+            os("--reanswer"),
+            os("--async"),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    let full = envelope(
+        iso.path(),
+        "full.json",
+        &formal,
+        json!({ "name": "sample" }),
+    );
+    let output = toha(
+        iso.path(),
+        &[os("continue"), staged.as_os_str(), full.as_os_str()],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let output = toha(iso.path(), &[os("apply"), staged.as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains(&message),
+        "{output:?}"
+    );
+    commit_all(repo.path(), "staged");
+
+    // The target that recorded no level gets no message and saves nothing.
+    let document = apply(iso.path(), &formal, &plain, &none, &["--update"]);
+    assert_eq!(document["status"], "applied", "{document}");
+    assert!(
+        !support::document_messages(&document)
+            .iter()
+            .any(|m| m.starts_with("Move off")),
+        "{document}"
+    );
+    commit_all(repo.path(), "plain");
+
+    let saved = record(repo.path());
+    for application in saved["applications"].as_array().unwrap() {
+        let name = application["target"].as_str().unwrap();
+        assert_eq!(
+            application["answers"],
+            json!({ "name": "sample" }),
+            "{name}"
+        );
+        // Each target replays only its own entry: `plain` recorded an
+        // explicit null for the unanswered level, which stays distinct from a
+        // missing key.
+        let expected = if name == "plain" {
+            json!({ "skipped": { "level": null } })
+        } else {
+            json!({ "skipped": { "level": "tracked" } })
+        };
+        assert_eq!(
+            application
+                .get("render_inputs")
+                .cloned()
+                .unwrap_or(Value::Null),
+            expected,
+            "{name}: only a replayed level is saved, without a projection marker"
+        );
+    }
+
+    // A second update finds no recorded level: silent and already current.
+    for target in [&scripted, &person, &staged, &plain] {
+        let document = apply(iso.path(), &formal, target, &none, &["--update"]);
+        assert_eq!(document["status"], "already-current", "{document}");
+        assert!(
+            !support::document_messages(&document)
+                .iter()
+                .any(|m| m.starts_with("Move off")),
+            "{document}"
+        );
+    }
+
+    // A fresh 2.0.0 apply warns that the supplied level is unused and saves
+    // nothing for it.
+    let fresh = repo.path().join("fresh");
+    let document = apply(iso.path(), &formal, &fresh, &tracked, &[]);
+    assert_eq!(document["status"], "applied", "{document}");
+    let messages = support::document_messages(&document);
+    assert!(
+        messages.contains(
+            &"warning: answer for \"level\" was not used: the question was skipped".to_owned()
+        ) && !messages.contains(&message),
+        "{document}"
+    );
+    let saved = record(repo.path());
+    let fresh_entry = saved["applications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["target"] == "fresh")
+        .unwrap();
+    assert!(fresh_entry.get("render_inputs").is_none(), "{fresh_entry}");
+}
+
+/// One indirect read: (case, interview after `name` and the skipped level,
+/// extra files, notes body).
+type IndirectRead = (
+    &'static str,
+    &'static str,
+    Vec<(&'static str, &'static str)>,
+    &'static str,
+);
+
+/// Ways a 2.0.0 surface reads the skipped `level` or the previous answers
+/// indirectly.
+fn indirect_reads() -> Vec<IndirectRead> {
+    vec![
+        (
+            "computed node",
+            "  - { id: label, computed: \"level ~ ' level'\" }\n",
+            vec![],
+            "{{ label }}\nHello {{ name }}\n",
+        ),
+        (
+            "included partial",
+            "",
+            vec![("partials/level.txt", "{{ level }} level\n")],
+            "{% include 'partials/level.txt' %}Hello {{ name }}\n",
+        ),
+        (
+            "macro",
+            "",
+            vec![],
+            "{% macro show() %}{{ level }} level\n{% endmacro %}{{ show() }}Hello {{ name }}\n",
+        ),
+        (
+            "alias",
+            "",
+            vec![],
+            "{% set shown = level %}{{ shown }} level\nHello {{ name }}\n",
+        ),
+        (
+            "read after a conditional loop-else binding",
+            "",
+            vec![],
+            "{% for m in migrations %}{% else %}{% set level = 'none' %}{% endfor %}{{ level }} level\nHello {{ name }}\n",
+        ),
+        (
+            "previous answers through a macro",
+            "",
+            vec![],
+            "{% macro show(p) %}{{ p.answers.level or 'fresh' }} level\n{% endmacro %}{{ show(toha_previous) }}Hello {{ name }}\n",
+        ),
+        (
+            "previous answers through a partial",
+            "",
+            vec![(
+                "partials/level.txt",
+                "{{ toha_previous.answers.level or 'fresh' }} level\n",
+            )],
+            "{% include 'partials/level.txt' %}Hello {{ name }}\n",
+        ),
+    ]
+}
+
+#[test]
+fn indirect_reads_rebuild_the_merge_base_in_a_clone() {
+    let skipped = "  - { id: level, type: text, prompt: Level, default: fresh, when: \"false\" }\n";
+    for (case, extra, files, body) in indirect_reads() {
+        let installed = install(
+            "1.0.0",
+            &format!("{NAME}{LEVEL}"),
+            "",
+            "Hello {{ name }}\n",
+            json!({ "name": "sample", "level": "tracked" }),
+        );
+        let target = installed.target.path();
+        let dir = installed.template.path();
+        write(dir, "2.0.0", &format!("{NAME}{skipped}{extra}"), "", body);
+        let yaml = std::fs::read_to_string(dir.join("template.yml"))
+            .unwrap()
+            .replace(
+                "name: notes\n",
+                "name: notes\ndata: { migrations: [layout] }\n",
+            );
+        std::fs::write(dir.join("template.yml"), yaml).unwrap();
+        for (path, text) in &files {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let document = installed.update_at(target);
+        assert_eq!(document["status"], "applied", "{case}: {document}");
+        assert!(
+            notes(target).starts_with("tracked level\n"),
+            "{case}: {}",
+            notes(target)
+        );
+        let inputs = &entry(target)["render_inputs"];
+        assert!(
+            inputs["skipped"]["level"] == "tracked"
+                || inputs["previous"]["answers"]["level"] == "tracked",
+            "{case}: {inputs}"
+        );
+        std::fs::write(
+            target.join("notes.txt"),
+            format!("{}operator line\n", notes(target)),
+        )
+        .unwrap();
+        commit_all(target, "2.0.0 with an operator line");
+        let (_clone, project) = clone_without_recorded_blob(target);
+        let document = installed.update_at(&project);
+        assert_eq!(document["status"], "applied", "{case}: {document}");
+        assert_eq!(
+            document["merge"]["conflicted"],
+            json!([]),
+            "{case}: {document}"
+        );
+        assert_eq!(
+            notes(&project),
+            "fresh level\nHello sample\noperator line\n",
+            "{case}: the repeat no longer sees the recorded level"
+        );
+    }
+}
+
+#[test]
+fn an_explicit_null_skip_is_saved_apart_from_a_missing_one() {
+    let installed = install(
+        "1.0.0",
+        &format!("{NAME}{LEVEL}"),
+        "",
+        "Hello {{ name }}\n",
+        json!({ "name": "sample", "level": null }),
+    );
+    let target = installed.target.path();
+    let skipped = "  - { id: level, type: text, prompt: Level, default: fresh, when: \"false\" }\n";
+    let document = installed.update(
+        "2.0.0",
+        &format!("{NAME}{skipped}"),
+        "",
+        "[{{ level }}]\nHello {{ name }}\n",
+    );
+    assert_eq!(document["status"], "applied", "{document}");
+    assert_eq!(
+        notes(target),
+        "[]\nHello sample\n",
+        "the recorded null, not the default"
+    );
+    assert_eq!(
+        entry(target)["render_inputs"],
+        json!({ "skipped": { "level": null } })
+    );
+    std::fs::write(
+        target.join("notes.txt"),
+        "[]\nHello sample\noperator line\n",
+    )
+    .unwrap();
+    commit_all(target, "2.0.0 with an operator line");
+    let (_clone, project) = clone_without_recorded_blob(target);
+    let document = installed.update_at(&project);
+    assert_eq!(document["status"], "applied", "{document}");
+    assert_eq!(document["merge"]["conflicted"], json!([]), "{document}");
+    assert_eq!(notes(&project), "[fresh]\nHello sample\noperator line\n");
+}
+
+/// A folder template has no reproducible revision: a replacement uses
+/// `--baseline`, sees the replaced entry through `toha_previous`, replays no
+/// answer and records no render inputs.
+#[test]
+fn a_folder_baseline_projects_previous_answers_without_replay_or_render_inputs() {
+    let body = "previous={{ toha_previous.answers.level }} skipped=[{{ level }}] {{ name }}\n";
+    for staged_route in [false, true] {
+        let iso = tempfile::tempdir().unwrap();
+        let template = tempfile::tempdir().unwrap();
+        let target = tempfile::tempdir().unwrap();
+        write(
+            template.path(),
+            "1.0.0",
+            &format!("{NAME}{LEVEL}"),
+            "",
+            "Hello {{ name }}\n",
+        );
+        target_repo(target.path());
+        let folder = support::formal_name(template.path());
+        let tracked = envelope(
+            iso.path(),
+            "tracked.json",
+            &folder,
+            json!({ "name": "sample", "level": "tracked" }),
+        );
+        assert_eq!(
+            apply(iso.path(), &folder, target.path(), &tracked, &[])["status"],
+            "applied"
+        );
+        commit_all(target.path(), "1.0.0");
+        write(
+            template.path(),
+            "2.0.0",
+            &format!("{NAME}{LEVEL_SKIPPED}"),
+            LEVEL_MESSAGE,
+            "Hello {{ name }}\n",
+        );
+        std::fs::write(template.path().join("template/previous.txt"), body).unwrap();
+        let output = if staged_route {
+            let output = toha(
+                iso.path(),
+                &[
+                    os("stage"),
+                    os(&folder),
+                    target.path().as_os_str(),
+                    os("--baseline"),
+                    os("--async"),
+                ],
+            );
+            assert_eq!(output.status.code(), Some(4), "{output:?}");
+            let full = envelope(
+                iso.path(),
+                "full.json",
+                &folder,
+                json!({ "name": "sample" }),
+            );
+            let output = toha(
+                iso.path(),
+                &[os("continue"), target.path().as_os_str(), full.as_os_str()],
+            );
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            toha(iso.path(), &[os("apply"), target.path().as_os_str()])
+        } else {
+            let answers = envelope(iso.path(), "b.json", &folder, json!({ "name": "sample" }));
+            support::isolated_command(iso.path())
+                .args([
+                    os("apply"),
+                    os(&folder),
+                    target.path().as_os_str(),
+                    os("--baseline"),
+                    os("--answers"),
+                    answers.as_os_str(),
+                ])
+                .output()
+                .unwrap()
+        };
+        assert_eq!(output.status.code(), Some(0), "{staged_route}: {output:?}");
+        assert!(
+            !String::from_utf8_lossy(&output.stdout).contains("Move off"),
+            "{staged_route}: no answer is replayed: {output:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(target.path().join("previous.txt")).unwrap(),
+            "previous=tracked skipped=[] sample\n",
+            "{staged_route}: the replaced entry's answer is visible, none is replayed"
+        );
+        let replaced = entry(target.path());
+        assert_eq!(replaced["template_version"], "2.0.0");
+        assert_eq!(replaced["answers"], json!({ "name": "sample" }));
+        assert!(
+            replaced.get("render_inputs").is_none(),
+            "{staged_route}: no projection marker, previous answers or skipped data: {replaced}"
+        );
+    }
+}
+
+#[test]
+fn an_undeclared_git_template_saves_skipped_inputs_and_keeps_local_edits() {
+    let skipped = "  - { id: level, type: text, prompt: Level, default: fresh, when: \"false\" }\n";
+    let installed = install(
+        "",
+        &format!("{NAME}{LEVEL}"),
+        "",
+        "Hello {{ name }}\n",
+        json!({ "name": "sample", "level": "tracked" }),
+    );
+    let target = installed.target.path();
+    assert_eq!(record(target)["$schema"], toha::applied::SCHEMA_ID);
+    let document = installed.update(
+        "",
+        &format!("{NAME}{skipped}"),
+        "",
+        "{{ level }} level\nHello {{ name }}\n",
+    );
+    assert_eq!(document["status"], "applied", "{document}");
+    assert_eq!(notes(target), "tracked level\nHello sample\n");
+    let saved = record(target);
+    assert_eq!(
+        saved["$schema"],
+        toha::applied::SCHEMA_ID_2,
+        "a saved skipped input selects line 2"
+    );
+    let application = &saved["applications"][0];
+    assert!(
+        application.get("template_version").is_none(),
+        "{application}"
+    );
+    assert_eq!(
+        application["render_inputs"],
+        json!({ "skipped": { "level": "tracked" } }),
+        "no projection marker without a built-in read"
+    );
+    std::fs::write(
+        target.join("notes.txt"),
+        "tracked level\nHello sample\noperator line\n",
+    )
+    .unwrap();
+    commit_all(target, "local edit");
+    let (_clone, project) = clone_without_recorded_blob(target);
+
+    // The next revision updates both the target and a clone without the
+    // recorded blob; each rebuilds the ancestor and keeps the local edit.
+    write(
+        installed.template.path(),
+        "",
+        &format!("{NAME}{skipped}"),
+        "",
+        "v3\n{{ level }} level\nHello {{ name }}\n",
+    );
+    for checkout in [target, project.as_path()] {
+        let document = installed.update_at(checkout);
+        assert_eq!(document["status"], "applied", "{document}");
+        assert_eq!(document["merge"]["conflicted"], json!([]), "{document}");
+        assert_eq!(
+            notes(checkout),
+            "v3\nfresh level\nHello sample\noperator line\n"
+        );
+        assert!(entry(checkout).get("render_inputs").is_none());
+        assert_eq!(
+            record(checkout)["$schema"],
+            toha::applied::SCHEMA_ID_2,
+            "line 2 is kept"
         );
     }
 }
