@@ -45,6 +45,7 @@ pub fn environment() -> Environment<'static> {
     env.add_function("now", |state: &State| {
         state.lookup("__toha_now").unwrap_or(Value::UNDEFINED)
     });
+    env.add_filter("version_before", version_before);
     env.add_filter(
         "dateformat",
         |value: String, pattern: Option<String>| -> Result<String, Error> {
@@ -57,6 +58,41 @@ pub fn environment() -> Environment<'static> {
         },
     );
     env
+}
+
+/// Whether `value`, a template version string, has strictly lower SemVer
+/// precedence than `threshold`. An unknown version (`none`) is never before a
+/// threshold. The threshold is validated even when the value is `none`; an
+/// invalid string, an undefined value or another type is an error.
+fn version_before(value: &Value, threshold: &Value) -> Result<bool, Error> {
+    let parse = |value: &Value, role: &str| -> Result<crate::TemplateVersion, Error> {
+        let text = value.as_str().ok_or_else(|| {
+            Error::new(
+                ErrorKind::InvalidOperation,
+                format!(
+                    "version_before {role} must be a version string, not {}",
+                    value.kind()
+                ),
+            )
+        })?;
+        crate::TemplateVersion::parse(text).map_err(|error| {
+            Error::new(
+                ErrorKind::InvalidOperation,
+                format!("version_before {role}: {error}"),
+            )
+        })
+    };
+    let threshold = parse(threshold, "threshold")?;
+    if value.is_undefined() {
+        return Err(Error::new(
+            ErrorKind::UndefinedError,
+            "version_before input is undefined",
+        ));
+    }
+    if value.is_none() {
+        return Ok(false);
+    }
+    Ok(parse(value, "input")?.cmp_precedence(&threshold) == std::cmp::Ordering::Less)
 }
 
 /// Serializes a value as a YAML document body with no leading `---`. The
@@ -1060,6 +1096,14 @@ impl FileTmpl {
     /// References including those reached through partials.
     pub fn references(&self) -> &HashSet<String> {
         &self.referenced_ids
+    }
+    /// The undeclared references of the body and every partial it reaches,
+    /// with nested attribute chains preserved (see [`Tmpl::nested_references`]).
+    pub(crate) fn nested_references(&self) -> HashSet<String> {
+        self.env
+            .templates()
+            .flat_map(|(_, template)| template.undeclared_variables(true))
+            .collect()
     }
     pub fn render<S: Serialize>(&self, ctx: S) -> Result<String, RenderError> {
         self.env.get_template(&self.label)?.render(ctx)

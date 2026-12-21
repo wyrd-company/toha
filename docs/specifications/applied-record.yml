@@ -20,7 +20,13 @@ description: >-
   update writes its new entry in the merged-files/index transaction.
 
   The top-level members are $schema and applications. $schema equals
-  https://wyrd.foo/toha/schemas/applied-record/1. Applications are sorted by
+  https://wyrd.foo/toha/schemas/applied-record/1 or
+  https://wyrd.foo/toha/schemas/applied-record/2. A write selects line 2 once
+  any entry declares a template version, reads either version built-in or
+  saves a skipped input, and keeps a file read at line 2 at line 2; otherwise
+  it writes line 1. Other entries keep their values. The line applies to the
+  whole file, so once any entry needs line 2 every target in the repository,
+  versioned or not, needs a reader of line 2. Applications are sorted by
   target, then source; each pair occurs once. A run replaces only its own pair.
   An entry stays until the operator removes it from the committed file.
 
@@ -29,7 +35,10 @@ description: >-
   without the reference. commit is the resolved lowercase 40-hex Git commit or
   null. Optional content_digest holds a lowercase 64-hex SHA-256 revision and
   never accompanies a non-null commit. generated is the frozen render instant,
-  carried forward on updates. parts lists selections in option order.
+  carried forward on updates. parts lists selections in option order. Line 2
+  adds optional template_version, the template's declared SemVer 2.0.0 version
+  exactly as declared, labels included; a missing member means the version is
+  unknown. A tag never supplies it.
 
   Answers. answers maps question ids to accepted raw values before formatting,
   including whole document answers at answers.<question id>, arrays for looped
@@ -49,6 +58,24 @@ description: >-
   base renders from recorded context; the candidate uses the current run's
   context. Environment access retains its trust requirement.
 
+  Render inputs. Line 2 adds optional render_inputs, a closed object holding
+  what a historical render read that the rest of the entry does not. An entry
+  whose render read toha_template_version or toha_previous carries
+  render_inputs.projection with value 2, including an unversioned template
+  reading only toha_template_version. A render that can read
+  toha_previous.version saves render_inputs.previous.version, an explicit null
+  when the previous version was unknown or there was none; the incoming
+  version is not saved because the recorded revision's declaration supplies
+  it. previous.answers and skipped are reserved for the previous answers and
+  skipped inputs a render can read. A template-owned binding of either name is
+  not a built-in read. render_inputs never copies an earlier entry's
+  render_inputs, application or stage. Capture omits render_inputs entirely
+  when the final resolved revision is unversioned, as for a folder template,
+  because such an entry has no reproducible merge base; it still records the
+  declared version, answers, context and ownership, and still selects line 2
+  when the render read a version built-in. A line 1 entry, and an untouched
+  entry carried into a line 2 file, lack the projection marker.
+
   Ownership. paths maps target-relative paths to origin toha, edit or hook.
   Whole-file and hook entries require blob, the Git object id of their stored
   bytes after hooks, and mode, the Git entry mode 100644, 100755 or 120000. Edit
@@ -58,9 +85,12 @@ description: >-
   on the next update. Whole files removed by the candidate retract; hook-owned
   content carries forward; edit files retain operator bytes outside owned edits.
 
-  Reading. Toha validates JSON against its shipped line 1 schema and refuses
-  malformed JSON, schema failures, an unsupported $schema, repeated pairs and
-  source/formal-name disagreement before writing. Errors name the record path
+  Reading. Toha validates each file against the shipped schema of the line its
+  $schema declares and refuses malformed JSON, schema failures, an unsupported
+  $schema, repeated pairs and source/formal-name disagreement before writing.
+  Toha 0.5.x reads line 1 only and reports a line 2 file as "applied record
+  fails its schema at /$schema"; upgrading Toha and retrying with the record
+  intact resolves it. Errors name the record path
   and do not quote answers. An update also refuses a record that differs from
   HEAD. Two branches that update one application change the same entry and can
   conflict there. The operator keeps one entry; no history is merged into it.
@@ -85,8 +115,10 @@ description: >-
   force choice belongs to the current apply or preview, not the applied record
   or staged interview. The candidate does
   not replay documents from the old applied entry. Current staged document
-  answers remain fixed for their interview. An unchanged revision, answers, parts, context
-  and output is already-current and leaves the record untouched.
+  answers remain fixed for their interview. An unchanged revision, exact declared
+  version, answers, parts, recorded context and output is already-current and
+  leaves the record untouched, keeping the original entry and its render inputs;
+  a difference confined to render_inputs causes no write.
 
   Staging copies the selected entry; apply PATH refuses a changed entry and
   names stage TEMPLATE PATH --update. A staged --like run copies seed answers
@@ -99,11 +131,12 @@ description: >-
   The operator removes old refs with Git. There are no snapshots or init
   commands, no fetch refspec and no push configuration; Toha never pushes.
 
-  Schema publication. docs/specifications/applied-record-1.schema.yml is the
-  schema source and is included in Toha's package. Its URI is immutable: a
-  schema change publishes the next line at its own path and earlier lines
-  stay. Toha reads and writes line 1. Hosting is not required for readers,
-  which vendor this file from the Toha release they name.
+  Schema publication. docs/specifications/applied-record-1.schema.yml and
+  docs/specifications/applied-record-2.schema.yml are the schema sources and are
+  included in Toha's package. Each URI is immutable: a schema change publishes
+  the next line at its own path and earlier lines stay. Toha reads lines 1 and
+  2 and writes the line selected above. Hosting is not required for readers,
+  which vendor these files from the Toha release they name.
 format: json-schema
 validation-criteria: >-
   applied_record tests validate emitted records, root/subpath addressing,
@@ -111,3 +144,6 @@ validation-criteria: >-
   already-current behavior. applied_record_schema fixtures validate positive
   examples and a negative fixture for each required member against the shipped
   schema, including validation of every serialized record.
+  applied_record_line_2 validates line selection, line 2 round trips and
+  refusals, and template_version_cli validates every record the binary writes
+  for declared versions and render inputs.

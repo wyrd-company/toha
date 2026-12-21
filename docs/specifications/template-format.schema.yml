@@ -15,6 +15,12 @@ properties:
     $ref: "#/$defs/slug"
   description:
     type: string
+  version:
+    description: >-
+      The template's release, one full SemVer 2.0.0 version. A literal, never
+      rendered as Jinja. Omission leaves the version unknown.
+    type: string
+    pattern: '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$'
   source:
     description: Source subdirectory, relative to the template root.
     type: string

@@ -198,6 +198,7 @@ pub(crate) fn merge_apply_reported_with_force(
         .record
         .take()
         .expect("a completed plan has record inputs");
+    let versions = std::mem::take(&mut plan.versions);
     let directories = plan.directories.clone();
     let missing_directories: Vec<_> = directories
         .iter()
@@ -211,6 +212,7 @@ pub(crate) fn merge_apply_reported_with_force(
         &base,
         plan,
         capture_inputs,
+        versions,
         !options.dry_run,
         force,
         runner,
@@ -279,15 +281,20 @@ fn build_candidate(
     run_hooks: bool,
     runner: &dyn crate::hook::HookRunner,
 ) -> Result<Application, MergeError> {
-    build_candidate_reported(project, base, plan, inputs, run_hooks, false, runner)
-        .map(|(application, _)| application)
+    let versions = plan.versions.clone();
+    build_candidate_reported(
+        project, base, plan, inputs, versions, run_hooks, false, runner,
+    )
+    .map(|(application, _)| application)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_candidate_reported(
     project: &Project,
     base: &Base,
     plan: crate::plan::Plan,
     inputs: CaptureInputs,
+    versions: capture::VersionInputs,
     run_hooks: bool,
     force: bool,
     runner: &dyn crate::hook::HookRunner,
@@ -384,6 +391,7 @@ fn build_candidate_reported(
         &plan_paths,
         base_application,
         inputs,
+        versions,
         Some(&before),
     )
     .map_err(|e| MergeError::Git(e.to_string()))?;
@@ -397,6 +405,7 @@ fn is_already_current(
     inputs: &RecordInputs,
 ) -> Result<bool, MergeError> {
     if base.revision() != &inputs.revision
+        || base.template_version() != new.template_version()
         || base.answers != new.answers
         || base.parts != new.parts
         || base.context != new.context

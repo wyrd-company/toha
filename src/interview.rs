@@ -5,7 +5,7 @@
 use crate::{
     config::{ConfigEntry, DefaultSource, PresetName},
     context::InvocationContext,
-    jinja::{Expr, Typed, context_from_answers, is_global, is_reserved},
+    jinja::{Expr, Typed, context_from_answers, is_global},
     template::{FlowAction, Id, Node, Question, QuestionKind, SkipScope, Template},
 };
 use indexmap::IndexMap;
@@ -463,6 +463,7 @@ fn context(
     // Readiness, interview rendering, and planning all build the context here.
     if let Some(context) = &seed.context {
         context.project(&mut values);
+        context.project_versions(template, &mut values);
     }
     values
 }
@@ -471,7 +472,7 @@ fn has_refs(refs: &HashSet<String>, answers: &Answers, template: &Template) -> b
         template.data.keys().any(|id| id.as_str() == r)
             || answers.keys().any(|id| id.as_str() == r)
             || is_global(r)
-            || (template.reserves_context() && is_reserved(r))
+            || template.provides(r)
     })
 }
 fn typed_ready<T: Clone + serde::de::DeserializeOwned>(
@@ -1565,7 +1566,7 @@ fn unresolved(nodes: &[Node], available: &mut HashSet<String>, t: &Template) -> 
                     !available.contains(*r)
                         && !t.data.keys().any(|d| d.as_str() == r.as_str())
                         && !is_global(r)
-                        && !(t.reserves_context() && is_reserved(r))
+                        && !t.provides(r)
                 })
                 .collect();
             missing.sort();

@@ -22,7 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::applied::record::{
-    Application, CapturedBlob, FrozenNow, Origin, PathOwnership, RecordError, RepoPath, Revision,
+    Application, CapturedBlob, FrozenNow, Origin, PathOwnership, PreviousInputs, RecordError,
+    RenderInputs, RepoPath, Revision,
 };
 use crate::plan::{FileMutation, Plan, TargetPath};
 
@@ -48,6 +49,49 @@ impl std::fmt::Debug for CaptureInputs {
     }
 }
 
+/// What a captured application records about its template version, derived by
+/// `Plan::build` from the template and the completed interview and kept beside
+/// the public [`CaptureInputs`], so a caller cannot omit it by leaving a public
+/// field empty.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct VersionInputs {
+    /// The template's declared version.
+    pub(crate) template_version: Option<crate::TemplateVersion>,
+    /// Whether the render read a version built-in.
+    pub(crate) reads_builtins: bool,
+    /// The historical inputs the render read. Capture drops them for an
+    /// unversioned revision, which has no reproducible merge base.
+    pub(crate) render_inputs: Option<RenderInputs>,
+}
+
+impl VersionInputs {
+    /// The version inputs of one render of `template` under `context`. A legacy
+    /// or context-free render projects no built-in and reads none.
+    pub(crate) fn derive(
+        template: &crate::Template,
+        context: Option<&crate::context::InvocationContext>,
+    ) -> Self {
+        let reads = template.builtin_reads();
+        let previous = context.and_then(|context| context.previous());
+        let render_inputs = match previous {
+            Some(previous) if reads.any() => Some(RenderInputs {
+                projection: true,
+                previous: reads.previous_version.then(|| PreviousInputs {
+                    version: Some(previous.version().cloned()),
+                    answers: None,
+                }),
+                skipped: None,
+            }),
+            _ => None,
+        };
+        Self {
+            template_version: template.version().cloned(),
+            reads_builtins: render_inputs.is_some(),
+            render_inputs,
+        }
+    }
+}
+
 /// The ownership a plan asserts over one path.
 #[derive(Default)]
 pub(crate) struct PlanOwnership {
@@ -61,6 +105,9 @@ pub(crate) struct PlanOwnership {
 pub(crate) type PlanPaths = Vec<(String, PlanOwnership)>;
 
 /// Capture in memory. Git blobs are written, but no ref or record is published.
+/// The final resolved revision decides whether historical render inputs are
+/// kept: an unversioned revision records none.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn capture(
     repo: &gix::Repository,
     source_dir: &Path,
@@ -68,10 +115,15 @@ pub(crate) fn capture(
     plan_paths: &PlanPaths,
     base: Option<&Application>,
     inputs: CaptureInputs,
+    versions: VersionInputs,
     before: Option<&BTreeMap<String, Vec<u8>>>,
 ) -> Result<Application, RecordError> {
-    let (mut application, blobs, _) =
+    let reproducible = !matches!(inputs.revision, Revision::Unversioned);
+    let (application, blobs, _) =
         collect(repo, source_dir, target, plan_paths, base, inputs, before)?;
+    let mut application = application.with_template_version(versions.template_version);
+    application.reads_builtins = versions.reads_builtins;
+    application.render_inputs = versions.render_inputs.filter(|_| reproducible);
     application.files = blobs
         .into_iter()
         .map(|b| (b.path.to_string(), (b.oid, b.kind)))

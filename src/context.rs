@@ -54,6 +54,16 @@ pub const RESERVED_NAMES: [&str; 17] = [
     "toha_env_visual",
 ];
 
+/// The two version built-ins: the incoming template's declared version and the
+/// application it replaces.
+///
+/// A current-context template reads both names on every render surface. An
+/// unversioned template that declares either name as a `data` key, question id,
+/// computed id, `each` binding or hook result keeps its own binding, and the
+/// built-in is suppressed throughout that template. A versioned template that
+/// declares either name fails to load at its `version` declaration.
+pub const VERSION_NAMES: [&str; 2] = ["toha_template_version", "toha_previous"];
+
 /// The five fixed environment names, the closed vocabulary the trust gate
 /// governs. Every value is captured together or not at all.
 pub const ENVIRONMENT_NAMES: [&str; 5] = [
@@ -99,6 +109,38 @@ struct CurrentContext {
     host: HostFacts,
     execution: ExecutionFacts,
     environment: EnvironmentSnapshot,
+    versions: VersionProjection,
+}
+
+/// Whether a current context projects the two version built-ins.
+#[derive(Clone, Debug)]
+enum VersionProjection {
+    /// Project `toha_template_version` from the template and `toha_previous`
+    /// from this previous application.
+    Current(PreviousApplication),
+}
+
+/// The application an update or baseline replaces, as the template reads it
+/// through `toha_previous`. A fresh apply, a new target seeded by `--like` and
+/// a first adoption have none: `toha_previous.version` is `none`.
+///
+/// Task 8 of the 0.6.0 epic adds the raw recorded answers as
+/// `toha_previous.answers`; this carrier currently projects the version only.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PreviousApplication {
+    version: Option<crate::TemplateVersion>,
+}
+
+impl PreviousApplication {
+    /// The previous application's recorded template version, `None` when it
+    /// declared none or there is no previous application.
+    pub(crate) fn version(&self) -> Option<&crate::TemplateVersion> {
+        self.version.as_ref()
+    }
+
+    fn project(&self) -> Value {
+        serde_json::json!({ "version": self.version.as_ref().map(ToString::to_string) })
+    }
 }
 
 /// A failure to assemble an [`InvocationContext`] from supplied facts.
@@ -133,6 +175,7 @@ impl InvocationContext {
                 host,
                 execution,
                 environment,
+                versions: VersionProjection::Current(PreviousApplication::default()),
             }),
         })
     }
@@ -170,6 +213,7 @@ impl InvocationContext {
                 host: HostFacts::capture(),
                 execution: ExecutionFacts::new(false, false),
                 environment: EnvironmentSnapshot::Unavailable,
+                versions: VersionProjection::Current(PreviousApplication::default()),
             }),
         }
     }
@@ -237,6 +281,7 @@ impl InvocationContext {
                     host: HostFacts::from_wire(host),
                     execution: ExecutionFacts::from_wire(execution),
                     environment: EnvironmentSnapshot::from_wire(environment),
+                    versions: VersionProjection::Current(PreviousApplication::default()),
                 }),
             },
         }
@@ -246,6 +291,40 @@ impl InvocationContext {
     pub fn with_recorded(mut self, values: BTreeMap<String, Value>) -> Self {
         self.recorded = values;
         self
+    }
+
+    /// The previous application this context projects, or `None` for a legacy
+    /// context or the original namespace.
+    pub(crate) fn previous(&self) -> Option<&PreviousApplication> {
+        match &self.contract {
+            ContextContract::Current(CurrentContext {
+                versions: VersionProjection::Current(previous),
+                ..
+            }) => Some(previous),
+            _ => None,
+        }
+    }
+
+    /// Inserts the version built-ins the template does not own into a Jinja
+    /// evaluation context: `toha_template_version` from the template's
+    /// declaration and `toha_previous` from the previous application.
+    pub(crate) fn project_versions(
+        &self,
+        template: &crate::Template,
+        out: &mut BTreeMap<String, Value>,
+    ) {
+        let Some(previous) = self.previous() else {
+            return;
+        };
+        if template.provides("toha_template_version") {
+            out.insert(
+                "toha_template_version".to_owned(),
+                optional(template.version().map(ToString::to_string)),
+            );
+        }
+        if template.provides("toha_previous") {
+            out.insert("toha_previous".to_owned(), previous.project());
+        }
     }
 
     /// Inserts the seventeen reserved names into a Jinja evaluation context. A

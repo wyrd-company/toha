@@ -1010,6 +1010,7 @@ fn plan_file(src_dir: &Path, path: &str, content: &str) -> crate::plan::PlannedF
 fn plan_of(files: Vec<crate::plan::PlannedFile>) -> crate::plan::Plan {
     crate::plan::Plan {
         record: None,
+        versions: Default::default(),
         files,
         directories: vec![],
         edits: vec![],

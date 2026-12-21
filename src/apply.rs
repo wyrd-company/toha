@@ -424,6 +424,7 @@ impl Plan {
                 .render_message(&results)
                 .map_err(ApplyError::Deferred)?,
         };
+        let versions = self.versions;
         let record = if let Some(inputs) = self.record {
             crate::stop::check()?;
             match crate::applied::Project::open(target)
@@ -439,6 +440,7 @@ impl Plan {
                         &record_paths,
                         None,
                         inputs,
+                        versions,
                         before.as_ref(),
                     )
                     .map_err(|e| ApplyError::Record(e.to_string()))?;
@@ -961,6 +963,7 @@ mod tests {
     fn plan(source: &Path, paths: &[&str], hooks: usize) -> Plan {
         Plan {
             record: None,
+            versions: Default::default(),
             files: paths
                 .iter()
                 .map(|path| PlannedFile {

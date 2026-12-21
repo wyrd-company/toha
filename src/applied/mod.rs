@@ -22,7 +22,7 @@ pub use merge::{
 pub use project::{Cleanliness, Project, ProjectError};
 pub use record::{
     Application, AppliedRecord, CommitId, ContentDigest, FrozenNow, Origin, PathOwnership,
-    RecordError, RepoPath, Revision, SCHEMA, SCHEMA_ID, source_identity,
+    RecordError, RepoPath, Revision, SCHEMA, SCHEMA_2, SCHEMA_ID, SCHEMA_ID_2, source_identity,
 };
 pub use replay::{UpdateDrive, drive_update, drive_update_resume};
 

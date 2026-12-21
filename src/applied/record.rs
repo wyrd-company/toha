@@ -10,8 +10,40 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+/// The line 1 schema identifier. A published line is immutable.
 pub const SCHEMA_ID: &str = "https://wyrd.foo/toha/schemas/applied-record/1";
+/// The line 1 schema source.
 pub const SCHEMA: &str = include_str!("../../docs/specifications/applied-record-1.schema.yml");
+/// The line 2 schema identifier. Line 2 adds the optional `template_version`
+/// and `render_inputs` members to each application.
+pub const SCHEMA_ID_2: &str = "https://wyrd.foo/toha/schemas/applied-record/2";
+/// The line 2 schema source.
+pub const SCHEMA_2: &str = include_str!("../../docs/specifications/applied-record-2.schema.yml");
+
+/// A published schema line of the applied record.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum RecordLine {
+    #[default]
+    One,
+    Two,
+}
+
+impl RecordLine {
+    fn of(schema: &str) -> Option<Self> {
+        match schema {
+            SCHEMA_ID => Some(Self::One),
+            SCHEMA_ID_2 => Some(Self::Two),
+            _ => None,
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::One => SCHEMA_ID,
+            Self::Two => SCHEMA_ID_2,
+        }
+    }
+}
 
 /// A repository-relative path: the forward-slash form git reports, `.` for the
 /// repository root. It is always relative, never enters `.git`, and never
@@ -209,6 +241,84 @@ impl PathOwnership {
     }
 }
 
+/// Inputs a historical render reads that the rest of the entry does not hold.
+/// Recorded only for a reproducible revision (a Git commit or content digest).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct RenderInputs {
+    /// `projection: 2`: the entry rendered with the version built-ins
+    /// projected. An entry without it is restored with its original namespace.
+    pub(crate) projection: bool,
+    /// The previous application as this render read it.
+    pub(crate) previous: Option<PreviousInputs>,
+    /// Skipped answers a compiled surface can read. Written by the prior-answer
+    /// support of task 8; this release carries the member unchanged.
+    pub(crate) skipped: Option<BTreeMap<String, Value>>,
+}
+
+/// The `toha_previous` members a render read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct PreviousInputs {
+    /// `Some(None)` records an explicit null: the previous application declared
+    /// no version, or there was none.
+    pub(crate) version: Option<Option<crate::TemplateVersion>>,
+    /// The raw previous answers. Written by the prior-answer support of task 8.
+    pub(crate) answers: Option<BTreeMap<String, Value>>,
+}
+
+impl RenderInputs {
+    fn to_value(&self) -> Value {
+        let mut value = serde_json::Map::new();
+        if self.projection {
+            value.insert("projection".into(), json!(2));
+        }
+        if let Some(previous) = &self.previous {
+            let mut member = serde_json::Map::new();
+            if let Some(version) = &previous.version {
+                member.insert(
+                    "version".into(),
+                    json!(version.as_ref().map(ToString::to_string)),
+                );
+            }
+            if let Some(answers) = &previous.answers {
+                member.insert("answers".into(), json!(answers));
+            }
+            value.insert("previous".into(), Value::Object(member));
+        }
+        if let Some(skipped) = &self.skipped {
+            value.insert("skipped".into(), json!(skipped));
+        }
+        Value::Object(value)
+    }
+
+    fn from_wire(wire: RenderInputsWire) -> Result<Self, RecordError> {
+        let previous = match wire.previous {
+            None => None,
+            Some(previous) => Some(PreviousInputs {
+                version: match previous.version {
+                    None => None,
+                    Some(None) => Some(None),
+                    Some(Some(text)) => Some(Some(parse_version(
+                        &text,
+                        "/render_inputs/previous/version",
+                    )?)),
+                },
+                answers: previous.answers,
+            }),
+        };
+        Ok(Self {
+            projection: wire.projection.is_some(),
+            previous,
+            skipped: wire.skipped,
+        })
+    }
+}
+
+/// A recorded version the schema pattern admitted but SemVer refuses, such as
+/// a component beyond 64 bits, fails at its JSON pointer within the entry.
+fn parse_version(text: &str, pointer: &str) -> Result<crate::TemplateVersion, RecordError> {
+    crate::TemplateVersion::parse(text).map_err(|_| RecordError::Schema(pointer.to_owned()))
+}
+
 /// One application in the committed record. Rendered file entries are transient;
 /// only the recorded ownership and object ids cross the JSON boundary.
 #[derive(Clone, PartialEq, Eq)]
@@ -225,6 +335,15 @@ pub struct Application {
     pub(crate) files: BTreeMap<String, (gix::ObjectId, gix::objs::tree::EntryKind)>,
     /// Marker syntax reconstructed from the recorded revision; never serialized.
     pub(crate) region_markers: BTreeMap<(String, String), crate::inject::MarkerStyle>,
+    /// The template's declared version, absent when it declared none.
+    template_version: Option<crate::TemplateVersion>,
+    /// Historical render inputs; absent for an unversioned revision and for an
+    /// entry whose render read no version built-in or skipped input.
+    pub(crate) render_inputs: Option<RenderInputs>,
+    /// Whether this captured render read a version built-in, which selects line
+    /// 2 even when no line 2 member is written. Never serialized: a record read
+    /// at line 2 keeps its line.
+    pub(crate) reads_builtins: bool,
 }
 
 impl fmt::Debug for Application {
@@ -233,8 +352,10 @@ impl fmt::Debug for Application {
             .field("template", &self.template)
             .field("target", &self.target)
             .field("revision", &self.revision)
+            .field("template_version", &self.template_version)
             .field("answer_ids", &self.answers.keys().collect::<Vec<_>>())
             .field("context_names", &self.context.keys().collect::<Vec<_>>())
+            .field("render_inputs", &self.render_inputs.is_some())
             .field("paths", &self.paths)
             .finish()
     }
@@ -264,7 +385,26 @@ impl Application {
             paths,
             files: BTreeMap::new(),
             region_markers: BTreeMap::new(),
+            template_version: None,
+            render_inputs: None,
+            reads_builtins: false,
         }
+    }
+
+    /// The template version this application declared, or `None` when its
+    /// template declared none.
+    pub fn template_version(&self) -> Option<&crate::TemplateVersion> {
+        self.template_version.as_ref()
+    }
+
+    pub(crate) fn with_template_version(mut self, version: Option<crate::TemplateVersion>) -> Self {
+        self.template_version = version;
+        self
+    }
+
+    /// Whether this entry needs applied-record line 2.
+    pub(crate) fn needs_line_2(&self) -> bool {
+        self.template_version.is_some() || self.render_inputs.is_some() || self.reads_builtins
     }
     pub(crate) fn region_marker(&self, path: &TargetPath, key: &str) -> crate::inject::MarkerStyle {
         self.region_markers
@@ -326,6 +466,12 @@ impl Application {
         if let Revision::Content(digest) = &self.revision {
             value["content_digest"] = json!(digest.as_str());
         }
+        if let Some(version) = &self.template_version {
+            value["template_version"] = json!(version.to_string());
+        }
+        if let Some(inputs) = &self.render_inputs {
+            value["render_inputs"] = inputs.to_value();
+        }
         value
     }
     fn from_value(value: &Value) -> Result<Self, RecordError> {
@@ -372,7 +518,16 @@ impl Application {
             }
             paths.push(owned);
         }
-        Ok(Self::new(
+        let template_version = wire
+            .template_version
+            .as_deref()
+            .map(|text| parse_version(text, "/template_version"))
+            .transpose()?;
+        let render_inputs = wire
+            .render_inputs
+            .map(RenderInputs::from_wire)
+            .transpose()?;
+        let mut application = Self::new(
             wire.template,
             revision,
             RepoPath::parse(&wire.target)?,
@@ -381,7 +536,10 @@ impl Application {
             wire.context,
             wire.parts,
             paths,
-        ))
+        )
+        .with_template_version(template_version);
+        application.render_inputs = render_inputs;
+        Ok(application)
     }
 }
 #[derive(Deserialize)]
@@ -396,6 +554,27 @@ struct ApplicationWire {
     answers: BTreeMap<String, Value>,
     context: BTreeMap<String, Value>,
     paths: BTreeMap<String, PathWire>,
+    template_version: Option<String>,
+    render_inputs: Option<RenderInputsWire>,
+}
+#[derive(Deserialize)]
+struct RenderInputsWire {
+    projection: Option<u8>,
+    previous: Option<PreviousWire>,
+    skipped: Option<BTreeMap<String, Value>>,
+}
+#[derive(Deserialize)]
+struct PreviousWire {
+    /// Absent, an explicit null, or a version string.
+    #[serde(default, deserialize_with = "present")]
+    version: Option<Option<String>>,
+    answers: Option<BTreeMap<String, Value>>,
+}
+/// Distinguishes a present null from an absent member.
+fn present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Some)
 }
 #[derive(Deserialize)]
 struct PathWire {
@@ -422,21 +601,40 @@ fn mode_string(mode: gix::objs::tree::EntryKind) -> &'static str {
 #[derive(Debug, Clone, Default)]
 pub struct AppliedRecord {
     applications: Vec<Application>,
+    /// The line the file declared when read. A write never lowers it.
+    line: RecordLine,
 }
 impl AppliedRecord {
+    /// Parses a record and validates it against the schema line its `$schema`
+    /// declares. An unsupported `$schema` fails at `/$schema`.
     pub fn parse(bytes: &[u8]) -> Result<Self, RecordError> {
         let value: Value = serde_json::from_slice(bytes).map_err(RecordError::Json)?;
-        validate_schema(&value)?;
+        let line = value
+            .get("$schema")
+            .and_then(Value::as_str)
+            .and_then(RecordLine::of)
+            .ok_or_else(|| RecordError::Schema("/$schema".to_owned()))?;
+        validate_schema(&value, line)?;
         let mut applications = Vec::new();
         let mut pairs = BTreeSet::new();
-        for app in value["applications"].as_array().expect("schema checked") {
-            let app = Application::from_value(app)?;
+        for (index, app) in value["applications"]
+            .as_array()
+            .expect("schema checked")
+            .iter()
+            .enumerate()
+        {
+            let app = Application::from_value(app).map_err(|error| match error {
+                RecordError::Schema(pointer) => {
+                    RecordError::Schema(format!("/applications/{index}{pointer}"))
+                }
+                error => error,
+            })?;
             if !pairs.insert((app.target.clone(), app.source.clone())) {
                 return Err(RecordError::Duplicate);
             }
             applications.push(app);
         }
-        Ok(Self { applications })
+        Ok(Self { applications, line })
     }
     pub fn applications(&self) -> &[Application] {
         &self.applications
@@ -448,21 +646,38 @@ impl AppliedRecord {
         self.applications
             .sort_by(|a, b| (&a.target, &a.source).cmp(&(&b.target, &b.source)));
     }
+    /// The schema line a write uses: line 2 once any entry declares a version,
+    /// read a version built-in or saved render inputs, or when the record was
+    /// already read at line 2; otherwise line 1.
+    pub(crate) fn line(&self) -> RecordLine {
+        if self.applications.iter().any(Application::needs_line_2) {
+            RecordLine::Two
+        } else {
+            self.line
+        }
+    }
     pub fn to_json_bytes(&self) -> Result<Vec<u8>, RecordError> {
         let mut applications: Vec<_> = self.applications.iter().collect();
         applications.sort_by(|a, b| (&a.target, &a.source).cmp(&(&b.target, &b.source)));
-        let value = json!({"$schema":SCHEMA_ID,"applications":applications.into_iter().map(Application::to_value).collect::<Vec<_>>()});
-        validate_schema(&value)?;
+        let line = self.line();
+        let value = json!({"$schema":line.id(),"applications":applications.into_iter().map(Application::to_value).collect::<Vec<_>>()});
+        validate_schema(&value, line)?;
         let mut bytes = serde_json::to_vec_pretty(&value).map_err(RecordError::Json)?;
         bytes.push(b'\n');
         Ok(bytes)
     }
 }
-fn validate_schema(value: &Value) -> Result<(), RecordError> {
-    static VALIDATOR: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
-    let validator = VALIDATOR.get_or_init(|| {
+fn validate_schema(value: &Value, line: RecordLine) -> Result<(), RecordError> {
+    type Lock = std::sync::OnceLock<jsonschema::Validator>;
+    static LINE_1: Lock = Lock::new();
+    static LINE_2: Lock = Lock::new();
+    let (lock, source) = match line {
+        RecordLine::One => (&LINE_1, SCHEMA),
+        RecordLine::Two => (&LINE_2, SCHEMA_2),
+    };
+    let validator = lock.get_or_init(|| {
         let schema: Value =
-            serde_norway::from_str(SCHEMA).expect("bundled applied record schema parses");
+            serde_norway::from_str(source).expect("bundled applied record schema parses");
         jsonschema::validator_for(&schema).expect("bundled applied record schema compiles")
     });
     validator

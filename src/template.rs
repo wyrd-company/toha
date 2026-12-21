@@ -94,6 +94,37 @@ pub struct Template {
     /// undefined id. Used at plan time to decide whether a hook surface must
     /// render after its producers run.
     result_ids: HashSet<String>,
+    /// The declared `version`, one full SemVer 2.0.0 version, or `None` when
+    /// the template declares none.
+    version: Option<crate::TemplateVersion>,
+    /// The version built-ins this template can read: each current-context name
+    /// in [`crate::context::VERSION_NAMES`] that no authored id suppresses.
+    builtins: HashSet<String>,
+    /// Which version built-ins a compiled surface can read.
+    builtin_reads: BuiltinReads,
+}
+
+/// Which version built-ins any compiled render surface can read, including
+/// macros and transitively included partials. A template-owned binding of
+/// either name is not a built-in read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct BuiltinReads {
+    /// `toha_template_version` is referenced.
+    pub(crate) template_version: bool,
+    /// `toha_previous` is referenced in any form.
+    pub(crate) previous: bool,
+    /// A reference can observe `toha_previous.version`: an attribute read of
+    /// `version`, or a bare, aliased or subscripted read of the whole object.
+    pub(crate) previous_version: bool,
+    /// A reference can observe `toha_previous.answers`, by the same rule.
+    pub(crate) previous_answers: bool,
+}
+
+impl BuiltinReads {
+    /// Whether any compiled surface reads either version built-in.
+    pub(crate) fn any(&self) -> bool {
+        self.template_version || self.previous
+    }
 }
 /// One compiled source-tree file: its relative path (as compiled path-segment
 /// templates) and its body, retained at load so planning renders without
@@ -152,6 +183,24 @@ impl Template {
     /// Whether this template reserves and exposes the seventeen context names.
     pub fn reserves_context(&self) -> bool {
         self.reserves_context
+    }
+
+    /// The declared template version, or `None` when `template.yml` declares
+    /// none. A Git tag or commit never supplies one.
+    pub fn version(&self) -> Option<&crate::TemplateVersion> {
+        self.version.as_ref()
+    }
+
+    /// Whether Toha supplies `name` to this template's render surfaces: one of
+    /// the seventeen reserved context names, or a version built-in the
+    /// template does not own.
+    pub(crate) fn provides(&self, name: &str) -> bool {
+        self.reserves_context && (is_reserved(name) || self.builtins.contains(name))
+    }
+
+    /// Which version built-ins a compiled surface can read.
+    pub(crate) fn builtin_reads(&self) -> BuiltinReads {
+        self.builtin_reads
     }
 }
 /// Collects interview hook node values in interview order (depth-first through
@@ -696,6 +745,13 @@ struct Builder {
     result_ids: HashSet<String>,
     /// The path of the first `git` question, so a second one is a load error.
     git_question: Option<String>,
+    /// Whether `template.yml` declares a version, which reserves the version
+    /// built-ins against authored ids.
+    versioned: bool,
+    /// The version built-ins available as references: every name in
+    /// [`crate::context::VERSION_NAMES`] for a current load, less any name an
+    /// unversioned template declares itself.
+    builtins: HashSet<String>,
 }
 /// Collects question and computed ids from raw interview nodes, including nested groups.
 fn answer_ids(values: &[Value], ids: &mut HashSet<String>) {
@@ -758,6 +814,7 @@ impl Builder {
                 && !local.contains(&name.as_str())
                 && !is_global(name)
                 && !(self.reserves_context && is_reserved(name))
+                && !self.builtins.contains(name)
                 // A hook `id`/`status_id` is a hook-result read, not an undefined
                 // id, on every surface. `settle_hook_results` decides whether the
                 // surface may read one; here it only stops the undefined-id error.
@@ -780,6 +837,18 @@ impl Builder {
                 &mut self.problems,
                 path,
                 format!("\"{id}\" is a reserved Toha context name"),
+            );
+        }
+        // An unversioned template keeps its own binding of a version built-in;
+        // declaring a version reserves the name.
+        if self.reserves_context
+            && self.versioned
+            && crate::context::VERSION_NAMES.contains(&id.as_str())
+        {
+            problem(
+                &mut self.problems,
+                "version",
+                format!("declaring a version reserves \"{id}\" for Toha; rename the id at {path}"),
             );
         }
     }
@@ -1544,6 +1613,32 @@ impl Template {
                 stopped: false,
             });
         }
+        // Report the version declaration before the schema, so a malformed
+        // version names the accepted form rather than a generic pattern.
+        let version = match doc.get("version") {
+            None => None,
+            Some(Value::String(text)) => match crate::TemplateVersion::parse(text) {
+                Ok(version) => Some(version),
+                Err(error) => {
+                    problem(&mut problems, "version", error.to_string());
+                    None
+                }
+            },
+            Some(_) => {
+                problem(
+                    &mut problems,
+                    "version",
+                    "version must be a string holding one full SemVer 2.0.0 version, such as \"1.2.0\"",
+                );
+                None
+            }
+        };
+        if !problems.is_empty() {
+            return Err(LoadError {
+                problems,
+                stopped: false,
+            });
+        }
         for e in SCHEMA.iter_errors(&doc) {
             problem(
                 &mut problems,
@@ -1597,6 +1692,8 @@ impl Template {
             reserves_context,
             result_ids: HashSet::new(),
             git_question: None,
+            versioned: version.is_some(),
+            builtins: HashSet::new(),
         };
         if let Some(values) = &raw.data {
             b.answer_ids.extend(values.keys().cloned());
@@ -1612,6 +1709,19 @@ impl Template {
             raw.hooks.as_deref().unwrap_or_default(),
             &mut b.result_ids,
         );
+        // A version built-in is available unless an unversioned template owns
+        // the name anywhere. A versioned template's collision is reported at
+        // each declaration by `reserve`.
+        if reserves_context {
+            let mut owned = b.answer_ids.clone();
+            owned.extend(b.result_ids.iter().cloned());
+            each_bindings(&raw, &mut owned);
+            b.builtins = crate::context::VERSION_NAMES
+                .iter()
+                .filter(|name| b.versioned || !owned.contains(**name))
+                .map(|name| (*name).to_owned())
+                .collect();
+        }
         let mut data = IndexMap::new();
         if let Some(values) = &raw.data {
             for (key, value) in values {
@@ -1859,7 +1969,7 @@ impl Template {
                 stopped: false,
             });
         }
-        let (environment_need, context_references) = compute_environment_need(
+        let (environment_need, context_references, previous_paths) = compute_environment_need(
             &interview,
             &files,
             &directories,
@@ -1868,6 +1978,7 @@ impl Template {
             &messages,
             &render_program,
         );
+        let builtin_reads = builtin_reads(&b.builtins, &context_references, &previous_paths);
         Ok(Self {
             name: raw.name,
             description: raw.description,
@@ -1892,7 +2003,68 @@ impl Template {
             environment_need,
             context_references,
             result_ids: b.result_ids,
+            version,
+            builtins: b.builtins,
+            builtin_reads,
         })
+    }
+}
+
+/// Every `each` binding name declared in `files`, `directories`, top-level
+/// hooks and interview hooks, so an unversioned template that binds a version
+/// built-in name keeps it throughout the template.
+fn each_bindings(raw: &RawTemplate, names: &mut HashSet<String>) {
+    fn binding(map: &Map<String, Value>, names: &mut HashSet<String>) {
+        if let Some((_, name)) = map
+            .get("each")
+            .and_then(Value::as_str)
+            .and_then(|each| each.rsplit_once(" as "))
+        {
+            names.insert(name.trim().to_owned());
+        }
+    }
+    fn interview(values: &[Value], names: &mut HashSet<String>) {
+        for map in values.iter().filter_map(Value::as_object) {
+            if let Some(hook) = map.get("hook").and_then(Value::as_object) {
+                binding(hook, names);
+            }
+            if let Some(nodes) = map.get("nodes").and_then(Value::as_array) {
+                interview(nodes, names);
+            }
+        }
+    }
+    interview(raw.interview.as_deref().unwrap_or_default(), names);
+    for list in [&raw.files, &raw.directories, &raw.hooks] {
+        for map in list.iter().flatten().filter_map(Value::as_object) {
+            binding(map, names);
+        }
+    }
+}
+
+/// Classifies the version built-in reads from the compiled surfaces' root
+/// references and the nested reference paths rooted at `toha_previous`. A bare,
+/// aliased or subscripted read of `toha_previous` yields the root alone and can
+/// observe both members.
+fn builtin_reads(
+    builtins: &HashSet<String>,
+    references: &HashSet<String>,
+    previous_paths: &HashSet<String>,
+) -> BuiltinReads {
+    let available = |name: &str| builtins.contains(name) && references.contains(name);
+    let previous = available("toha_previous");
+    let member = |name: &str| {
+        previous_paths.iter().any(|path| {
+            path == "toha_previous"
+                || path
+                    .strip_prefix("toha_previous.")
+                    .is_some_and(|rest| rest == name || rest.starts_with(&format!("{name}.")))
+        })
+    };
+    BuiltinReads {
+        template_version: available("toha_template_version"),
+        previous,
+        previous_version: previous && member("version"),
+        previous_answers: previous && member("answers"),
     }
 }
 
@@ -2044,7 +2216,7 @@ fn compute_environment_need(
     hooks: &[HookNode],
     messages: &ApplyMessages,
     render_program: &[SourceEntry],
-) -> (EnvironmentNeed, HashSet<String>) {
+) -> (EnvironmentNeed, HashSet<String>, HashSet<String>) {
     let mut find = NeedScan::default();
     find.nodes(interview, "interview");
     for (i, rule) in inject.iter().enumerate() {
@@ -2089,7 +2261,7 @@ fn compute_environment_need(
         Some(origin) => EnvironmentNeed::Needed(origin),
         None => EnvironmentNeed::None,
     };
-    (need, find.references)
+    (need, find.references, find.previous_paths)
 }
 
 /// Accumulates the first environment-need location across the render program.
@@ -2097,8 +2269,22 @@ fn compute_environment_need(
 struct NeedScan {
     found: Option<RenderOrigin>,
     references: HashSet<String>,
+    /// Nested reference paths rooted at `toha_previous`, such as
+    /// `toha_previous.version`, across every surface.
+    previous_paths: HashSet<String>,
 }
 impl NeedScan {
+    /// Keeps the nested paths rooted at `toha_previous`. Computed only when a
+    /// surface's root references name it.
+    fn previous(&mut self, references: &HashSet<String>, nested: impl FnOnce() -> HashSet<String>) {
+        if references.contains("toha_previous") {
+            self.previous_paths.extend(
+                nested()
+                    .into_iter()
+                    .filter(|path| path == "toha_previous" || path.starts_with("toha_previous.")),
+            );
+        }
+    }
     fn mark(&mut self, label: &str, needed: bool) {
         if needed && self.found.is_none() {
             self.found = Some(RenderOrigin::new(label));
@@ -2106,6 +2292,7 @@ impl NeedScan {
     }
     fn tmpl(&mut self, tmpl: &Tmpl, label: &str) {
         self.references.extend(tmpl.references().iter().cloned());
+        self.previous(tmpl.references(), || tmpl.nested_references());
         self.mark(label, tmpl.needs_environment());
     }
     /// A file body's need is transitive: it is true when the body or any partial
@@ -2113,6 +2300,7 @@ impl NeedScan {
     /// through a nested include still marks the load.
     fn file_tmpl(&mut self, body: &FileTmpl, label: &str) {
         self.references.extend(body.references().iter().cloned());
+        self.previous(body.references(), || body.nested_references());
         self.mark(label, body.needs_environment());
     }
     fn opt_tmpl(&mut self, tmpl: Option<&Tmpl>, label: &str) {
@@ -2122,6 +2310,7 @@ impl NeedScan {
     }
     fn expr(&mut self, expr: &Expr, label: &str) {
         self.references.extend(expr.references().iter().cloned());
+        self.previous(expr.references(), || expr.nested_references());
         self.mark(label, expr.needs_environment());
     }
     fn opt_expr(&mut self, expr: Option<&Expr>, label: &str) {
@@ -2131,6 +2320,9 @@ impl NeedScan {
     }
     fn typed<T: Clone + serde::de::DeserializeOwned>(&mut self, typed: &Typed<T>, label: &str) {
         self.references.extend(typed.references().iter().cloned());
+        if let Typed::Expr(expr) = typed {
+            self.previous(expr.references(), || expr.nested_references());
+        }
         self.mark(label, typed.needs_environment());
     }
     fn opt_typed<T: Clone + serde::de::DeserializeOwned>(
@@ -2941,5 +3133,137 @@ impl Settle<'_> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    /// Loads a template from `yaml` with the given template-root files.
+    fn load(yaml: &str, files: &[(&str, &str)]) -> Result<Template, LoadError> {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("template")).unwrap();
+        std::fs::write(dir.path().join("template.yml"), yaml).unwrap();
+        for (path, body) in files {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+        Template::load(dir.path())
+    }
+
+    fn reads(yaml: &str, files: &[(&str, &str)]) -> BuiltinReads {
+        load(yaml, files).unwrap().builtin_reads()
+    }
+
+    const BARE: &str = "name: w\n";
+
+    #[test]
+    fn no_reference_reads_nothing() {
+        assert_eq!(
+            reads(BARE, &[("template/a.txt", "plain")]),
+            BuiltinReads::default()
+        );
+    }
+
+    #[test]
+    fn a_version_attribute_reads_only_the_previous_version() {
+        let found = reads(
+            BARE,
+            &[(
+                "template/a.txt",
+                "{% if toha_previous.version | version_before('2.0.0') %}old{% endif %}",
+            )],
+        );
+        assert!(found.previous && found.previous_version && !found.previous_answers);
+        assert!(!found.template_version);
+    }
+
+    #[test]
+    fn an_answers_attribute_reads_only_the_previous_answers() {
+        let found = reads(
+            "name: w\nmessages:\n  after-apply: \"{{ 'level' in toha_previous.answers }}\"\n",
+            &[],
+        );
+        assert!(found.previous && found.previous_answers && !found.previous_version);
+    }
+
+    #[test]
+    fn a_bare_aliased_or_subscripted_read_observes_both_members() {
+        for body in [
+            "{{ toha_previous }}",
+            "{% set p = toha_previous %}{{ p.version }}",
+            "{{ toha_previous['version'] }}",
+            "{% for key in toha_previous %}{{ key }}{% endfor %}",
+        ] {
+            let found = reads(BARE, &[("template/a.txt", body)]);
+            assert!(found.previous_version && found.previous_answers, "{body}");
+        }
+    }
+
+    #[test]
+    fn macros_includes_paths_and_interview_surfaces_are_read() {
+        let found = reads(
+            BARE,
+            &[(
+                "template/a.txt",
+                "{% macro note() %}{{ toha_previous.version }}{% endmacro %}",
+            )],
+        );
+        assert!(found.previous_version, "an uncalled macro body is a read");
+        let found = reads(
+            BARE,
+            &[
+                ("template/a.txt", "{% include 'partials/outer.txt' %}"),
+                ("partials/outer.txt", "{% include 'partials/inner.txt' %}"),
+                ("partials/inner.txt", "{{ toha_previous.version }}"),
+            ],
+        );
+        assert!(found.previous_version, "a transitive partial is a read");
+        let found = reads(BARE, &[("template/{{ toha_template_version }}.txt", "x")]);
+        assert!(found.template_version && !found.previous);
+        let found = reads(
+            "name: w\ninterview:\n  - { id: v, computed: toha_template_version }\n",
+            &[],
+        );
+        assert!(found.template_version);
+        let found = reads(
+            "name: w\ninterview:\n  - { id: q, type: confirm, prompt: Q?, default: \"toha_previous.version is none\" }\n",
+            &[],
+        );
+        assert!(
+            found.previous_version,
+            "a typed expression default is a read"
+        );
+    }
+
+    #[test]
+    fn an_owned_binding_is_not_a_built_in_read() {
+        let template = load(
+            "name: w\ndata: { toha_previous: mine }\n",
+            &[(
+                "template/a.txt",
+                "{{ toha_previous }}{{ toha_template_version }}",
+            )],
+        )
+        .unwrap();
+        let found = template.builtin_reads();
+        assert!(!found.previous && found.template_version);
+        assert!(!template.provides("toha_previous"));
+        assert!(template.provides("toha_template_version"));
+    }
+
+    #[test]
+    fn a_legacy_load_provides_no_version_built_in() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("template")).unwrap();
+        std::fs::write(dir.path().join("template.yml"), "name: w\nversion: 1.0.0\n").unwrap();
+        let template = Template::load_legacy(dir.path()).unwrap();
+        assert!(!template.provides("toha_previous"));
+        assert_eq!(
+            template.version().map(ToString::to_string).as_deref(),
+            Some("1.0.0")
+        );
     }
 }

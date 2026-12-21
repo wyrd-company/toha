@@ -18,6 +18,21 @@ description: >-
   which is relative to the target, and `ignore` and `static` globs, which are
   relative to the source subdirectory.
 
+  Version. The optional top-level `version` is a literal string holding one
+  full SemVer 2.0.0 version, such as `2.0.0` or `2.1.0-rc.1+build.5`; it is
+  never rendered as Jinja. A null, a non-string, a range, a wildcard, a leading
+  `v` or a partial version is a load error at `version`. Omission means the
+  version is unknown, even at a tagged revision: a Git tag or commit never
+  supplies a version, and commits and content digests keep their roles in
+  resolution, trust and merge verification. Displayed and recorded versions
+  keep their prerelease and build labels exactly. Ordering uses SemVer
+  precedence: a release outranks its prereleases and versions that differ only
+  in build metadata compare equal. Toha 0.5.1 and earlier reject `version` as
+  an unexpected property, so every CLI and embedded consumer must run Toha
+  0.6.0 or later before a template declares it. Evidence:
+  a_declared_version_is_parsed_and_kept_exactly and
+  a_malformed_version_fails_at_its_declaration in tests/template_versions.rs.
+
   Parts. At most one top-level multiselect question has parts: true. It has
   no when, precedes every flow node, and has literal unique option strings
   matching ^[a-z0-9][a-z0-9_-]*$. Each option names one part; there are no
@@ -71,8 +86,8 @@ description: >-
   string is evaluated as an expression whose result has that type. `when`,
   `computed`, and `format` values are always expressions. The evaluation
   context holds every top-level key of `data`, every answer given so far,
-  every computed value evaluated so far, and seventeen reserved `toha_`
-  variables. The reserved variables are `toha_target_name`,
+  every computed value evaluated so far, seventeen reserved `toha_`
+  variables and the two version built-ins. The reserved variables are `toha_target_name`,
   `toha_template_name`, `toha_template_formal_name`, `toha_template_aliases`,
   `toha_template_source`, `toha_host_os`, `toha_host_arch`, `toha_host_os_name`,
   `toha_host_os_id`, `toha_host_os_id_like`, `toha_is_admin`,
@@ -82,7 +97,27 @@ description: >-
   fixed type; an unavailable value is `none`, never undefined. The five
   `toha_env_` values are read from the environment only under stage or apply
   trust; without trust they are `none`. A staged record with no invocation-context member
-  injects none of them. Toha registers the case filters
+  injects none of them, nor the version built-ins. The version built-ins are
+  `toha_template_version`, the incoming template's declared version string or
+  `none`, and `toha_previous`, an object whose `version` is the version string
+  recorded by the application this run replaces, or `none`. Both reach the same
+  surfaces as the reserved variables, including included partials. A fresh
+  apply, a new target seeded by `--like` and a first baseline without a
+  matching entry see `toha_previous.version` as `none`; so does an existing
+  application recorded without a version. An update reads the selected entry
+  and a baseline that replaces an entry reads that entry, without its answers
+  being submitted. Toha registers the `version_before` filter: `value |
+  version_before(threshold)` is true only when the version string `value` has
+  strictly lower SemVer precedence than the version string `threshold`, using
+  the same parser and precedence as the CLI; `none | version_before(...)` is
+  false. An invalid version string, an undefined value, another type or an
+  invalid threshold, checked even when the value is `none`, is an evaluation
+  error attributed to its field. `toha_previous.version |
+  version_before("0.9.0")` matches `0.9.0-rc.1` and excludes `0.9.0+local` and
+  `0.10.0`. Ordinary Jinja comparison of strings stays lexical. Evidence:
+  version_before_compares_by_semver_precedence and
+  version_before_refuses_invalid_and_undefined_operands in
+  tests/template_versions.rs. Toha registers the case filters
   `kebab`, `snake`, `camel`, `pascal`, `constant`, and `title`, the `toyaml`
   filter, and the date function `now()` with the `dateformat` filter, in
   addition to the minijinja built-ins, the `tojson` filter, macros
@@ -128,7 +163,12 @@ description: >-
   by id. The seventeen reserved `toha_` variable names are also reserved in this
   namespace: a `data` key, question id, computed id, or `each` binding that
   equals one is a load error naming every colliding location. Other `toha_`
-  names remain available.
+  names remain available. The two version built-in names are reserved the same
+  way once a template declares `version`: a `data` key, question id, computed
+  id, `each` binding or hook result named `toha_template_version` or
+  `toha_previous` is then a load error at `version` naming the colliding
+  location. An unversioned template that declares either name keeps its own
+  binding, and Toha suppresses that built-in throughout the template.
 
   Interview. `interview` is an ordered list of nodes. Every node has an
   optional `when` expression; a node whose `when` is false is skipped, with all

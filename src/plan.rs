@@ -104,6 +104,9 @@ pub(crate) fn has_symlink_component(
 pub struct Plan {
     /// Inputs for the applied record. Internal candidate renders clear this.
     pub record: Option<crate::applied::CaptureInputs>,
+    /// The template version and historical render inputs the applied record
+    /// keeps beside `record`.
+    pub(crate) versions: crate::applied::capture::VersionInputs,
     pub files: Vec<PlannedFile>,
     /// Explicit directories; these carry no file ownership in the applied record.
     pub directories: Vec<TargetPath>,
@@ -430,6 +433,7 @@ impl Plan {
                 return Err(PlanError::ContextTarget);
             }
             context.project(&mut ctx);
+            context.project_versions(template, &mut ctx);
         }
         let mut plan = Self {
             record: Some(crate::applied::CaptureInputs {
@@ -462,6 +466,7 @@ impl Plan {
                 context: template.record_context(completed.context()),
                 parts: template.selected_parts(completed),
             }),
+            versions: crate::applied::capture::VersionInputs::derive(template, completed.context()),
             files: vec![],
             directories: vec![],
             edits: vec![],
