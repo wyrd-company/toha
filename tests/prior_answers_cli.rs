@@ -1816,3 +1816,44 @@ fn a_git_password_is_refused_on_the_asked_and_skipped_paths() {
         assert_eq!(snapshot(fresh.path()), fresh_before, "{secret_url}");
     }
 }
+
+/// The person route prints the user-name warning before the written files.
+#[cfg(unix)]
+#[test]
+fn a_person_apply_warns_about_a_user_name_before_writing() {
+    use expectrl::{Expect, Session};
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    write(
+        template.path(),
+        "1.0.0",
+        &format!("{NAME}{GIT_ASKED}"),
+        "",
+        GIT_BODY,
+    );
+    target_repo(target.path());
+    let formal = support::versioned_template(template.path());
+    let mut command = support::isolated_command(iso.path());
+    command.arg("apply").arg(&formal).arg(target.path());
+    let mut session = Session::spawn(command).unwrap();
+    session.expect("Name").unwrap();
+    session.send_line("sample").unwrap();
+    session.expect("Remote").unwrap();
+    session
+        .send_line("https://token-value@example.invalid/demo/repo.git")
+        .unwrap();
+    let before = session
+        .expect("warning: the git URL for \"remote\" includes a user name")
+        .unwrap();
+    assert!(
+        !String::from_utf8_lossy(before.before()).contains("notes.txt"),
+        "nothing is listed as written before the warning"
+    );
+    session.expect("notes.txt").unwrap();
+    session.expect(expectrl::Eof).unwrap();
+    assert_eq!(
+        entry(target.path())["answers"]["remote"],
+        json!("https://token-value@example.invalid/demo/repo.git")
+    );
+}
