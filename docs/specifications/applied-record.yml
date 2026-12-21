@@ -46,7 +46,7 @@ description: >-
   values and hook results are absent. The part question's answer belongs in
   parts alone. Candidate updates replay parts, including an empty selection,
   only when the applied revision had a part question; a first-added part
-  question is asked. A git answer strips URL user information. Templates ask for
+  question is asked. A git answer is kept exactly as accepted, user name and spelling included, as in git@host:path, ssh://user@host/path or https://name@host/path; a password is refused before an answer is accepted, and an entry written before 0.6.0 keeps its stripped form. Templates ask for
   credential names, never secret values; Toha has no secret question type.
 
   Context. context holds only reserved values the template references on any
@@ -69,7 +69,7 @@ description: >-
   whole object saves every member; the incoming
   version is not saved because the recorded revision's declaration supplies
   it. A render that can read toha_previous.answers saves render_inputs.previous.answers, the previous entry's raw answer map, an empty object when there was none; a version-only or presence-only read saves no answers.
-  render_inputs.skipped maps the id of each skipped question whose value came from the default bank (a recorded, configured or seeded answer) and that a compiled surface can read, including through a computed node, macro, partial, alias, a call block's body or a read after a binding on a conditional path or after a call block, whose caller binds no name, to that raw value, an explicit null included. It uses the answers conversion, so a git URL loses its user information. A template-authored default is never saved because the historical render recomputes it from the pinned template, and an empty map is omitted. A skipped value never enters answers, so the next entry saves none for it and re-enabling the question starts from its default. A template-owned binding of either name is
+  render_inputs.skipped maps the id of each skipped question whose value came from the default bank (a recorded, configured or seeded answer) and that a compiled surface can read, including through a computed node, macro, partial, alias, a call block's body or a read after a binding on a conditional path or after a call block, whose caller binds no name, to that raw value, an explicit null included. It uses the answers conversion, so a git URL keeps its accepted user name, and the historical render reproduces the bytes the render wrote. A template-authored default is never saved because the historical render recomputes it from the pinned template, and an empty map is omitted. A skipped value never enters answers, so the next entry saves none for it and re-enabling the question starts from its default. A template-owned binding of either name is
   not a built-in read. render_inputs never copies an earlier entry's
   render_inputs, application or stage. Capture omits render_inputs entirely
   when the final resolved revision is unversioned, as for a folder template,

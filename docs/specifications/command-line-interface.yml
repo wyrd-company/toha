@@ -49,7 +49,7 @@ description: >-
   host's base URL, an answers document's `template` or a `git` answer holding
   one is refused before Toha fetches, records or shows it. The refusal names
   no part of the URL. A user name alone, as in `ssh://git@host/repo.git`, is
-  accepted. Git credential helpers, or a library caller's credential
+  accepted. A `git` answer keeps it as given in the applied record and in rendered files; one outside SSH, as in `https://name@host/repo.git`, adds the template-format user-name warning to the interview messages, which scripted results list in `messages` and person and staged applies print before the written files. Git setup reports still show the remote without user information. Git credential helpers, or a library caller's credential
   resolver, supply passwords.
 
   A staged interview resumes a local folder

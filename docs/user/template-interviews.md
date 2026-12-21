@@ -147,6 +147,8 @@ rejects a URL that holds a password, such as
 `https://user:password@git.example.invalid/project.git`, and asks again; a Git
 credential helper supplies the password instead.
 
+Toha keeps the accepted URL exactly as entered, user name included, in the committed `.toha.json` and in any generated file that renders it, and an update uses it again. An SSH user name, as in `git@git.example.invalid:project.git`, is the usual login. A user name in any other URL, such as `https://name@git.example.invalid/project.git`, can be a token, so Toha accepts it but warns, before it writes anything, that storing a token there is insecure. The warning names the question, not the URL. Leave tokens out of the URL and let a Git credential helper supply them.
+
 Toha checks the remote before it writes anything. If the remote already has
 history, Toha stops and tells the person to clone it first, then apply the
 template into the clone. If Toha cannot reach the remote, it adds the remote,

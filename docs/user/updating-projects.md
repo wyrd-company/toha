@@ -11,7 +11,7 @@ relationships:
 
 Toha writes `.toha.json` at your repository root when an apply writes files.
 Commit it with the generated files. It records the template source, revision and
-declared version, answers, selected parts, render context and path ownership. Each application has
+declared version, answers, selected parts, render context and path ownership. Answers are kept as entered, including a user name in a `git` question's URL, so keep tokens out of answers; see [`git`: a repository for the target](/docs/toha/template-interviews#git-a-repository-for-the-target). Each application has
 one entry, identified by its source and repository-relative target. Applying into
 `src/example` keeps the record at the repository root.
 
