@@ -708,20 +708,27 @@ fn restore_merge_base(
     // saved; any other entry renders with its original namespace.
     let context = match &application.render_inputs {
         Some(inputs) if inputs.projection => {
-            let saved = inputs
-                .previous
-                .as_ref()
-                .and_then(|previous| previous.version.clone());
-            let version = match saved {
+            let reads = template.builtin_reads();
+            let previous = inputs.previous.as_ref();
+            let version = match previous.and_then(|previous| previous.version.clone()) {
                 Some(version) => version,
-                None if template.builtin_reads().previous_version => {
+                None if reads.previous_version => {
                     return Err(failure(
                         "a referenced previous version is missing from the record".into(),
                     ));
                 }
                 None => None,
             };
-            context.with_previous(PreviousApplication::new(version))
+            let exists = match previous.and_then(|previous| previous.exists) {
+                Some(exists) => exists,
+                None if reads.previous_exists => {
+                    return Err(failure(
+                        "a referenced previous presence is missing from the record".into(),
+                    ));
+                }
+                None => false,
+            };
+            context.with_previous(PreviousApplication::new(exists, version))
         }
         _ => context.with_original_namespace(),
     };

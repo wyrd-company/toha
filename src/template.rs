@@ -118,6 +118,8 @@ pub(crate) struct BuiltinReads {
     pub(crate) previous_version: bool,
     /// A reference can observe `toha_previous.answers`, by the same rule.
     pub(crate) previous_answers: bool,
+    /// A reference can observe `toha_previous.exists`, by the same rule.
+    pub(crate) previous_exists: bool,
 }
 
 impl BuiltinReads {
@@ -2065,6 +2067,7 @@ fn builtin_reads(
         previous,
         previous_version: previous && member("version"),
         previous_answers: previous && member("answers"),
+        previous_exists: previous && member("exists"),
     }
 }
 
@@ -3190,6 +3193,15 @@ mod version_tests {
     }
 
     #[test]
+    fn an_exists_attribute_reads_only_presence() {
+        let found = reads(
+            "name: w\ninterview:\n  - { id: seen, computed: toha_previous.exists }\n",
+            &[],
+        );
+        assert!(found.previous_exists && !found.previous_version && !found.previous_answers);
+    }
+
+    #[test]
     fn a_bare_aliased_or_subscripted_read_observes_both_members() {
         for body in [
             "{{ toha_previous }}",
@@ -3198,7 +3210,10 @@ mod version_tests {
             "{% for key in toha_previous %}{{ key }}{% endfor %}",
         ] {
             let found = reads(BARE, &[("template/a.txt", body)]);
-            assert!(found.previous_version && found.previous_answers, "{body}");
+            assert!(
+                found.previous_version && found.previous_answers && found.previous_exists,
+                "{body}"
+            );
         }
     }
 

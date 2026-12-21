@@ -741,6 +741,9 @@ fn a_staged_update_downgrade_needs_the_flag_at_stage_and_never_asks_again() {
 /// A folder template at `version` whose body reports the previous version.
 const PREVIOUS: &str = "{{ toha_previous.version }} {{ name }}\n";
 
+/// A body that reports both previous members a baseline projects.
+const PRESENCE: &str = "{{ toha_previous.exists }} {{ toha_previous.version }} {{ name }}\n";
+
 #[test]
 fn a_staged_folder_baseline_binds_consent_to_both_versions_and_its_entry() {
     let iso = tempfile::tempdir().unwrap();
@@ -948,7 +951,7 @@ fn a_baseline_projects_the_entry_it_replaces_without_replaying_answers() {
 
         // The baseline asks for every answer: none is replayed.
         write_template(template.path(), Some("2.0.0"), "Hello {{ name }}\n");
-        std::fs::write(template.path().join("template/previous.txt"), PREVIOUS).unwrap();
+        std::fs::write(template.path().join("template/previous.txt"), PRESENCE).unwrap();
         support::refresh_template(&source);
         let empty = envelope(iso.path(), "empty.json", &source, json!({}));
         let output = replace(
@@ -988,7 +991,9 @@ fn a_baseline_projects_the_entry_it_replaces_without_replaying_answers() {
         if git_template {
             assert_eq!(
                 inputs,
-                Some(json!({ "projection": 2, "previous": { "version": "1.0.0" } })),
+                Some(
+                    json!({ "projection": 2, "previous": { "exists": true, "version": "1.0.0" } })
+                ),
                 "a Git baseline records what it read"
             );
         } else {
@@ -996,7 +1001,7 @@ fn a_baseline_projects_the_entry_it_replaces_without_replaying_answers() {
         }
         assert_eq!(
             std::fs::read_to_string(target.path().join("previous.txt")).unwrap(),
-            "1.0.0 sample\n",
+            "True 1.0.0 sample\n",
             "{git_template}: the template reads the replaced entry's version"
         );
         commit_all(target.path(), "baseline");
@@ -1024,8 +1029,20 @@ fn a_baseline_projects_the_entry_it_replaces_without_replaying_answers() {
             .unwrap();
         assert_eq!(
             String::from_utf8_lossy(&theirs.stdout),
-            "2.0.0 sample\n",
+            "True 2.0.0 sample\n",
             "{git_template}: the next baseline sees the replacement's version"
+        );
+
+        // A first baseline in another repository has no previous application.
+        let fresh_repo = tempfile::tempdir().unwrap();
+        target_repo(fresh_repo.path());
+        let first = fresh_repo.path().to_path_buf();
+        let output = replace(iso.path(), &source, &first, "--baseline", &other, &[]);
+        assert!(output.status.success(), "{git_template}: {output:?}");
+        assert_eq!(
+            std::fs::read_to_string(first.join("previous.txt")).unwrap(),
+            "False  sample\n",
+            "{git_template}: a first adoption sees no previous application"
         );
     }
 }
@@ -1589,5 +1606,280 @@ fn a_legacy_unversioned_entry_updates_with_no_previous_version() {
     assert_eq!(
         saved["applications"][0]["render_inputs"],
         json!({ "projection": 2, "previous": { "version": null } })
+    );
+}
+
+/// The first versioned release's migration condition: every existing
+/// installation below 2.0.0, including one recorded before templates declared
+/// versions, and never a fresh one.
+const FIRST_RELEASE: &str = "toha_previous.exists and (toha_previous.version is none or (toha_previous.version | version_before('2.0.0')))";
+
+/// A legacy notes template with no version: `interview` is its whole
+/// interview, so an entry can record no answers at all.
+fn write_legacy(dir: &Path, interview: &str) {
+    std::fs::create_dir_all(dir.join("template")).unwrap();
+    std::fs::write(
+        dir.join("template.yml"),
+        format!("name: notes\n{interview}"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("template/notes.txt"), "release legacy\n").unwrap();
+}
+
+/// The first versioned release of the notes template, with a migration line
+/// and an after-apply instruction for every existing installation.
+fn write_first_release(dir: &Path, interview: &str) {
+    std::fs::write(
+        dir.join("template.yml"),
+        format!(
+            "name: notes\nversion: 2.0.0\n{interview}messages:\n  after-apply: \"{{% if {FIRST_RELEASE} %}}Migrate the 1.x layout.{{% endif %}}\"\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("template/notes.txt"),
+        format!("{{% if {FIRST_RELEASE} %}}migrate the 1.x layout\n{{% endif %}}release {{{{ toha_template_version }}}}\n"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_first_versioned_release_reaches_empty_and_parts_only_legacy_entries() {
+    let parts_only = "interview:\n  - {id: features, type: multiselect, parts: true, prompt: Features, options: [core, extra], default: [core]}\n";
+    for (label, interview) in [("empty", ""), ("parts-only", parts_only)] {
+        let iso = tempfile::tempdir().unwrap();
+        let template = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        write_legacy(template.path(), interview);
+        target_repo(repo.path());
+        let formal = support::versioned_template(template.path());
+        let answers = envelope(iso.path(), "a.json", &formal, json!({}));
+        let [direct, staged_target, other] =
+            ["direct", "staged", "other"].map(|name| repo.path().join(name));
+        for target in [&direct, &staged_target] {
+            let output = apply(
+                iso.path(),
+                &[
+                    os(&formal),
+                    target.as_os_str(),
+                    os("--answers"),
+                    answers.as_os_str(),
+                ],
+            );
+            assert!(output.status.success(), "{label}: {output:?}");
+        }
+        commit_all(repo.path(), "legacy entries");
+        let legacy = record(repo.path());
+        assert_eq!(legacy["$schema"], toha::applied::SCHEMA_ID, "{label}");
+        let recorded = &legacy["applications"][0];
+        assert_eq!(
+            recorded["answers"],
+            json!({}),
+            "{label}: no recorded answers"
+        );
+        let staged_entry = legacy["applications"][1].clone();
+
+        write_first_release(template.path(), interview);
+        support::refresh_template(&formal);
+        let migrated = "migrate the 1.x layout\nrelease 2.0.0\n";
+
+        // Direct: the legacy entry exists, so the migration reaches it.
+        let output = replace(iso.path(), &formal, &direct, "--update", &answers, &[]);
+        assert_eq!(status(&output), "applied", "{label}");
+        assert_eq!(notes(&direct), migrated, "{label}");
+        let saved = record(repo.path());
+        let entry = saved["applications"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["target"] == "direct")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            entry["render_inputs"],
+            json!({ "projection": 2, "previous": { "exists": true, "version": null } }),
+            "{label}: only presence and version are saved, never answers"
+        );
+        let untouched = saved["applications"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["target"] == "staged")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            untouched, staged_entry,
+            "{label}: the other target keeps its entry"
+        );
+        commit_all(repo.path(), "direct");
+
+        // Staged: apply prints the instruction.
+        let output = toha(
+            iso.path(),
+            &[
+                os("stage"),
+                os(&formal),
+                staged_target.as_os_str(),
+                os("--update"),
+                os("--async"),
+            ],
+        );
+        assert_eq!(output.status.code(), Some(0), "{label}: {output:?}");
+        let output = toha(iso.path(), &[os("apply"), staged_target.as_os_str()]);
+        assert_eq!(output.status.code(), Some(0), "{label}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("Migrate the 1.x layout."),
+            "{label}: {output:?}"
+        );
+        assert_eq!(notes(&staged_target), migrated, "{label}");
+        commit_all(repo.path(), "staged");
+
+        // A fresh 2.0.0 target has no previous application.
+        let output = apply(
+            iso.path(),
+            &[
+                os(&formal),
+                other.as_os_str(),
+                os("--answers"),
+                answers.as_os_str(),
+            ],
+        );
+        assert!(output.status.success(), "{label}: {output:?}");
+        assert_eq!(notes(&other), "release 2.0.0\n", "{label}");
+        commit_all(repo.path(), "fresh");
+
+        // A repeat at 2.0.0 drops the migration line: silent, already applied.
+        let mut command = support::isolated_command(iso.path());
+        command
+            .arg("apply")
+            .arg(&formal)
+            .arg(&staged_target)
+            .arg("--update")
+            .stdin(std::process::Stdio::null());
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{label}: {output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(!stdout.contains("Migrate"), "{label}: {stdout}");
+        assert_eq!(notes(&staged_target), "release 2.0.0\n", "{label}");
+    }
+}
+
+#[test]
+fn a_clone_rebuilds_a_presence_dependent_merge_base_from_saved_inputs() {
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    write_legacy(template.path(), "");
+    target_repo(target.path());
+    let formal = support::versioned_template(template.path());
+    let answers = envelope(iso.path(), "a.json", &formal, json!({}));
+    let output = apply(
+        iso.path(),
+        &[
+            os(&formal),
+            target.path().as_os_str(),
+            os("--answers"),
+            answers.as_os_str(),
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    commit_all(target.path(), "legacy");
+    write_first_release(template.path(), "");
+    support::refresh_template(&formal);
+    assert_eq!(
+        status(&replace(
+            iso.path(),
+            &formal,
+            target.path(),
+            "--update",
+            &answers,
+            &[]
+        )),
+        "applied"
+    );
+    // Edit before committing so the recorded blob stays out of history.
+    std::fs::write(
+        target.path().join("notes.txt"),
+        "migrate the 1.x layout\nrelease 2.0.0\noperator line\n",
+    )
+    .unwrap();
+    commit_all(target.path(), "2.0.0 with an operator line");
+    let clone = tempfile::tempdir().unwrap();
+    git(
+        clone.path(),
+        &[
+            "clone",
+            "--quiet",
+            "--no-local",
+            &target.path().to_string_lossy(),
+            "project",
+        ],
+    );
+    let project = clone.path().join("project");
+    git(&project, &["config", "core.autocrlf", "false"]);
+    let output = replace(iso.path(), &formal, &project, "--update", &answers, &[]);
+    let document = support::first_document(&output.stdout);
+    assert_eq!(document["status"], "applied", "{document}");
+    assert_eq!(document["merge"]["conflicted"], json!([]), "{document}");
+    assert_eq!(
+        notes(&project),
+        "release 2.0.0\noperator line\n",
+        "the base rendered with the saved presence, so only the migration line goes"
+    );
+}
+
+#[test]
+fn an_exists_only_read_saves_presence_alone_and_requires_it_on_replay() {
+    let iso = tempfile::tempdir().unwrap();
+    let body = "{% if toha_previous.exists %}existing {% endif %}{{ name }}\n";
+    let (template, target, formal, answers) = installed(iso.path(), Some("1.0.0"), body);
+    assert_eq!(
+        entry(target.path())["render_inputs"],
+        json!({ "projection": 2, "previous": { "exists": false } }),
+        "a fresh apply saves only the presence it read"
+    );
+    assert_eq!(notes(target.path()), "sample\n");
+    revise(template.path(), &formal, Some("1.1.0"), body);
+    assert_eq!(
+        status(&replace(
+            iso.path(),
+            &formal,
+            target.path(),
+            "--update",
+            &answers,
+            &[]
+        )),
+        "applied"
+    );
+    assert_eq!(notes(target.path()), "existing sample\n");
+    assert_eq!(
+        entry(target.path())["render_inputs"],
+        json!({ "projection": 2, "previous": { "exists": true } })
+    );
+    commit_all(target.path(), "1.1.0");
+
+    // A projected entry without its saved presence has no reproducible base.
+    let mut saved = record(target.path());
+    saved["applications"][0]["render_inputs"] = json!({ "projection": 2 });
+    std::fs::write(
+        target.path().join(".toha.json"),
+        format!("{}\n", serde_json::to_string_pretty(&saved).unwrap()),
+    )
+    .unwrap();
+    commit_all(target.path(), "drop the saved presence");
+    revise(template.path(), &formal, Some("1.2.0"), body);
+    let output = replace(
+        iso.path(),
+        &formal,
+        target.path(),
+        "--update",
+        &answers,
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("a referenced previous presence is missing from the record"),
+        "{output:?}"
     );
 }

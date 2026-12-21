@@ -51,7 +51,7 @@ fn line_2_members_round_trip_exactly() {
     let mut value = line_2();
     value["applications"][0]["render_inputs"] = json!({
         "projection": 2,
-        "previous": { "version": "1.0.0", "answers": { "level": null } },
+        "previous": { "exists": true, "version": "1.0.0", "answers": { "level": null } },
         "skipped": { "targets": ["windows"] }
     });
     assert_eq!(written(&parse(&value).unwrap()), value);
@@ -91,7 +91,7 @@ fn each_file_validates_against_the_line_it_declares() {
 
 #[test]
 fn malformed_line_2_members_are_refused() {
-    let cases: [(&str, Value); 9] = [
+    let cases: [(&str, Value); 10] = [
         ("template_version", json!("v2.0.0")),
         ("template_version", json!(null)),
         ("render_inputs", json!({})),
@@ -101,6 +101,7 @@ fn malformed_line_2_members_are_refused() {
         ("render_inputs", json!({ "skipped": {} })),
         ("render_inputs", json!({ "skipped": { "Bad-Id": 1 } })),
         ("render_inputs", json!({ "projection": 2, "extra": true })),
+        ("render_inputs", json!({ "previous": { "exists": "yes" } })),
     ];
     for (member, bad) in cases {
         let mut value = line_2();

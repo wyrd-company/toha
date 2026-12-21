@@ -99,12 +99,17 @@ description: >-
   trust; without trust they are `none`. A staged record with no invocation-context member
   injects none of them, nor the version built-ins. The version built-ins are
   `toha_template_version`, the incoming template's declared version string or
-  `none`, and `toha_previous`, an object whose `version` is the version string
-  recorded by the application this run replaces, or `none`. Both reach the same
+  `none`, and `toha_previous`, an object whose `exists` is true when the
+  application this run replaces exists and whose `version` is the version
+  string that application recorded, or `none`. Both reach the same
   surfaces as the reserved variables, including included partials. A fresh
   apply, a new target seeded by `--like` and a first baseline without a
-  matching entry see `toha_previous.version` as `none`; so does an existing
-  application recorded without a version. An update reads the selected entry
+  matching entry see `toha_previous.exists` as false and
+  `toha_previous.version` as `none`. An existing application recorded without a
+  version, including one with no recorded answers or only parts, has `exists`
+  true and `version` `none`, so `toha_previous.exists and
+  (toha_previous.version is none or (toha_previous.version |
+  version_before("2.0.0")))` reaches every installation below 2.0.0. An update reads the selected entry
   and a baseline that replaces an entry reads that entry, without its answers
   being submitted. Toha registers the `version_before` filter: `value |
   version_before(threshold)` is true only when the version string `value` has

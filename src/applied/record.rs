@@ -258,6 +258,8 @@ pub(crate) struct RenderInputs {
 /// The `toha_previous` members a render read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct PreviousInputs {
+    /// Whether a previous application existed, when the render could read it.
+    pub(crate) exists: Option<bool>,
     /// `Some(None)` records an explicit null: the previous application declared
     /// no version, or there was none.
     pub(crate) version: Option<Option<crate::TemplateVersion>>,
@@ -274,6 +276,9 @@ impl RenderInputs {
         }
         if let Some(previous) = &self.previous {
             let mut member = serde_json::Map::new();
+            if let Some(exists) = previous.exists {
+                member.insert("exists".into(), json!(exists));
+            }
             if let Some(version) = &previous.version {
                 member.insert(
                     "version".into(),
@@ -295,6 +300,7 @@ impl RenderInputs {
         let previous = match wire.previous {
             None => None,
             Some(previous) => Some(PreviousInputs {
+                exists: previous.exists,
                 version: match previous.version {
                     None => None,
                     Some(None) => Some(None),
@@ -566,6 +572,7 @@ struct RenderInputsWire {
 }
 #[derive(Deserialize)]
 struct PreviousWire {
+    exists: Option<bool>,
     /// Absent, an explicit null, or a version string.
     #[serde(default, deserialize_with = "present")]
     version: Option<Option<String>>,

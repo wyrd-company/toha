@@ -126,23 +126,31 @@ enum VersionProjection {
 
 /// The application an update or baseline replaces, as the template reads it
 /// through `toha_previous`. A fresh apply, a new target seeded by `--like` and
-/// a first adoption have none: `toha_previous.version` is `none`.
+/// a first adoption have none: `toha_previous.exists` is false and
+/// `toha_previous.version` is `none`.
 ///
 /// `toha_previous.answers`, the raw recorded answers, is reserved for the
-/// prior-answer support; this carrier projects the version only.
+/// prior-answer support; this carrier projects presence and the version only.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PreviousApplication {
+    exists: bool,
     version: Option<crate::TemplateVersion>,
 }
 
 impl PreviousApplication {
-    pub(crate) fn new(version: Option<crate::TemplateVersion>) -> Self {
-        Self { version }
+    pub(crate) fn new(exists: bool, version: Option<crate::TemplateVersion>) -> Self {
+        Self { exists, version }
     }
 
-    /// The previous application recorded by `application`.
+    /// The previous application recorded by `application`: it exists, even
+    /// when it declared no version and recorded no answers.
     pub(crate) fn of(application: &crate::applied::Application) -> Self {
-        Self::new(application.template_version().cloned())
+        Self::new(true, application.template_version().cloned())
+    }
+
+    /// Whether a previous application exists for this source and target.
+    pub(crate) fn exists(&self) -> bool {
+        self.exists
     }
 
     /// The previous application's recorded template version, `None` when it
@@ -152,7 +160,10 @@ impl PreviousApplication {
     }
 
     fn project(&self) -> Value {
-        serde_json::json!({ "version": self.version.as_ref().map(ToString::to_string) })
+        serde_json::json!({
+            "exists": self.exists,
+            "version": self.version.as_ref().map(ToString::to_string),
+        })
     }
 }
 
@@ -1110,7 +1121,7 @@ ID_LIKE=\"debian ubuntu\"
             out
         };
         let previous =
-            PreviousApplication::new(Some(crate::TemplateVersion::parse("1.0.0").unwrap()));
+            PreviousApplication::new(true, Some(crate::TemplateVersion::parse("1.0.0").unwrap()));
         let current = project(&current_context().with_previous(previous));
         assert_eq!(
             current["toha_template_version"],
@@ -1118,12 +1129,12 @@ ID_LIKE=\"debian ubuntu\"
         );
         assert_eq!(
             current["toha_previous"],
-            serde_json::json!({ "version": "1.0.0" })
+            serde_json::json!({ "exists": true, "version": "1.0.0" })
         );
         let fresh = project(&current_context());
         assert_eq!(
             fresh["toha_previous"],
-            serde_json::json!({ "version": null })
+            serde_json::json!({ "exists": false, "version": null })
         );
         assert!(
             project(&current_context().with_original_namespace()).is_empty(),

@@ -63,8 +63,10 @@ description: >-
   whose render read toha_template_version or toha_previous carries
   render_inputs.projection with value 2, including an unversioned template
   reading only toha_template_version. A render that can read
-  toha_previous.version saves render_inputs.previous.version, an explicit null
-  when the previous version was unknown or there was none; the incoming
+  toha_previous.exists saves render_inputs.previous.exists, and one that can
+  read toha_previous.version saves render_inputs.previous.version, an explicit
+  null when the previous version was unknown or there was none; a read of the
+  whole object saves every member; the incoming
   version is not saved because the recorded revision's declaration supplies
   it. previous.answers and skipped are reserved for the previous answers and
   skipped inputs a render can read. A template-owned binding of either name is
@@ -101,9 +103,9 @@ description: >-
   presence and build metadata included; a mismatch refuses the update before
   any version comparison or render, names the record path and tells the
   operator to reconcile the entry with its recorded revision. An entry with
-  render_inputs.projection restores toha_previous.version from
-  render_inputs.previous.version; when the historical template can read that
-  member and it is missing, the base is unreproducible. An entry without the
+  render_inputs.projection restores toha_previous.exists and
+  toha_previous.version from render_inputs.previous; when the historical
+  template can read a member and it is missing, the base is unreproducible. An entry without the
   marker renders with its original namespace, which projects neither version
   built-in. It replays recorded answers, documents included,
   with recorded generated and context values and no hooks. A render failure,

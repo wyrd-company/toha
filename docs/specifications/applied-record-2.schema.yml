@@ -50,6 +50,7 @@ $defs:
         additionalProperties: false
         minProperties: 1
         properties:
+          exists: {type: boolean}
           version:
             oneOf:
               - {$ref: '#/$defs/version'}

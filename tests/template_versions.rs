@@ -135,6 +135,11 @@ fn a_fresh_apply_sees_no_previous_version() {
         evaluate("", "toha_previous.version is none").unwrap(),
         serde_json::json!(true)
     );
+    assert_eq!(
+        evaluate("version: 2.0.0\n", "toha_previous.exists").unwrap(),
+        serde_json::json!(false),
+        "a fresh apply has no previous application"
+    );
 }
 
 #[test]
