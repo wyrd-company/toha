@@ -65,11 +65,11 @@ description: >-
   reading only toha_template_version. A render that can read
   toha_previous.exists saves render_inputs.previous.exists, and one that can
   read toha_previous.version saves render_inputs.previous.version, an explicit
-  null when the previous version was unknown or there was none; a read of the
+  null when the previous version was unknown or there was none. An attribute or a literal string key, such as toha_previous['version'], reads one member; a bare, aliased, dynamically indexed or iterated read of the
   whole object saves every member; the incoming
   version is not saved because the recorded revision's declaration supplies
   it. A render that can read toha_previous.answers saves render_inputs.previous.answers, the previous entry's raw answer map, an empty object when there was none; a version-only or presence-only read saves no answers.
-  render_inputs.skipped maps the id of each skipped question whose value came from the default bank (a recorded, configured or seeded answer) and that a compiled surface can read, including through a computed node, macro, partial, alias or a read after a binding on a conditional path, to that raw value, an explicit null included. It uses the answers conversion, so a git URL loses its user information. A template-authored default is never saved because the historical render recomputes it from the pinned template, and an empty map is omitted. A skipped value never enters answers, so the next entry saves none for it and re-enabling the question starts from its default. A template-owned binding of either name is
+  render_inputs.skipped maps the id of each skipped question whose value came from the default bank (a recorded, configured or seeded answer) and that a compiled surface can read, including through a computed node, macro, partial, alias, a call block's body or a read after a binding on a conditional path or after a call block, whose caller binds no name, to that raw value, an explicit null included. It uses the answers conversion, so a git URL loses its user information. A template-authored default is never saved because the historical render recomputes it from the pinned template, and an empty map is omitted. A skipped value never enters answers, so the next entry saves none for it and re-enabling the question starts from its default. A template-owned binding of either name is
   not a built-in read. render_inputs never copies an earlier entry's
   render_inputs, application or stage. Capture omits render_inputs entirely
   when the final resolved revision is unversioned, as for a folder template,
