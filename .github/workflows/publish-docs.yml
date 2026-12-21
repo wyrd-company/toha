@@ -6,18 +6,25 @@ name: Publish docs
 
 # Publishes docs/user/ to wyrd.foo through the wyrd.foo reusable workflow. The
 # publisher reads the GitHub Release of the toha version that docs/user/docs.yml
-# names at the ref, and the CD workflow creates that Release. The select job
-# picks the ref for each trigger:
+# names at the ref, and the CD workflow creates that Release. A toha version is
+# released once a CD run from a push of its release tag has succeeded for the
+# tag's commit. The select job decides what each trigger publishes:
 #
-# - A successful CD run for a pushed release tag publishes the docs at that tag.
-#   A failed or dispatched CD run publishes nothing.
-# - A pushed toha-docs tag on the release tag's commit publishes nothing itself:
-#   that commit's docs publish when its CD run succeeds, so the publisher never
-#   waits for a Release that CD is still building.
-# - Any other pushed toha-docs tag is an independent docs release. It publishes
-#   when the GitHub Release of the toha version its docs name exists, and fails
-#   at once when it does not.
 # - A manual run publishes the tag or commit it names.
+# - A failed, cancelled or dispatched CD run publishes nothing.
+# - A pushed toha-docs tag on the commit of an unreleased release tag publishes
+#   nothing: that commit publishes when its CD run succeeds.
+# - A pushed toha-docs tag whose toha version is unreleased, on any other commit,
+#   fails at once.
+# - Otherwise the run publishes the newest released revision: the release or
+#   docs tag with the highest toha version and then docs version, among tags
+#   whose toha version is released. It publishes only when that revision is newer
+#   than the versions wyrd.foo shows, so a delayed or re-run CD publishes nothing
+#   once newer docs are out.
+#
+# Runs wait for each other, so no other toha docs publication writes between the
+# select job's comparison and the publish job's write. A queued run replaces an
+# older queued one; it still publishes the newest released revision.
 #
 # A plain push to main does not publish.
 on:
@@ -52,6 +59,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: publish-toha-docs
+  cancel-in-progress: false
+
 jobs:
   select:
     name: Select the docs revision
@@ -59,12 +70,13 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
     outputs:
       publish: ${{ steps.select.outputs.publish }}
       ref: ${{ steps.select.outputs.ref }}
     steps:
-      - name: Check out the pushed docs tag with every tag
-        if: github.event_name == 'push'
+      - name: Check out every tag
+        if: github.event_name != 'workflow_dispatch'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
@@ -91,6 +103,83 @@ jobs:
             echo 'publish=false' >> "$GITHUB_OUTPUT"
             printf 'Publishing nothing: %s\n' "$*" | tee -a "$GITHUB_STEP_SUMMARY"
           }
+          fail() {
+            printf '::error::%s\n' "$*"
+            exit 1
+          }
+          semver='[0-9]+\.[0-9]+\.[0-9]+'
+          # The toha version and docs version that docs/user/docs.yml names at a ref.
+          versions() {
+            local docs version docs_version
+            docs="$(git show "$1:docs/user/docs.yml" 2>/dev/null)" || return 1
+            version="$(sed -nE "s/^    version: ($semver)\$/\\1/p" <<< "$docs")"
+            docs_version="$(sed -nE "s/^    docs-version: ($semver)\$/\\1/p" <<< "$docs")"
+            [[ "$version" =~ ^$semver$ && "$docs_version" =~ ^$semver$ ]] || return 1
+            echo "$version $docs_version"
+          }
+          # Whether a CD run from a push of release tag $1 succeeded for the tag's commit.
+          released() {
+            local commit
+            commit="$(git rev-parse -q --verify "refs/tags/$1^{commit}")" || return 1
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/cd.yml/runs?event=push&status=success&branch=$1" \
+              --jq '.workflow_runs[].head_sha' > "$RUNNER_TEMP/cd-runs" 2>&1 ||
+              fail "Could not read the CD runs for $1: $(cat "$RUNNER_TEMP/cd-runs")"
+            grep -qx "$commit" "$RUNNER_TEMP/cd-runs"
+          }
+          # Whether versions "$1 $2" are newer than "$3 $4".
+          newer() {
+            local left right
+            if [[ "$1" != "$3" ]]; then left="$1" right="$3"; else left="$2" right="$4"; fi
+            [[ "$left" != "$right" && "$(printf '%s\n' "$left" "$right" | sort -V | tail -1)" == "$left" ]]
+          }
+          # Sets newest_version, newest_docs_version and newest_tag to the newest released revision.
+          newest_released() {
+            local version docs_version tag
+            declare -A checked=()
+            newest_tag=''
+            while read -r version docs_version tag; do
+              if [[ -z "${checked[$version]:-}" ]]; then
+                checked[$version]=no
+                if released "$version"; then checked[$version]=yes; fi
+              fi
+              if [[ "${checked[$version]}" == yes ]]; then
+                newest_version="$version" newest_docs_version="$docs_version" newest_tag="$tag"
+                return
+              fi
+            done < <(
+              git tag --list | grep -E "^($semver|toha-docs@$semver)$" | while read -r tag; do
+                if found="$(versions "$tag")"; then echo "$found $tag"; fi
+              done | sort -k1,1Vr -k2,2Vr -k3,3
+            )
+          }
+          # Sets site_version and site_docs_version to wyrd.foo's, empty before the first publication.
+          published() {
+            local content
+            site_version='' site_docs_version=''
+            if content="$(gh api "repos/wyrd-company/wyrd.foo/contents/content/toha/tool.yaml?ref=main" \
+                --jq .content 2> "$RUNNER_TEMP/site-lookup")"; then
+              content="$(base64 -d <<< "$content")"
+              site_version="$(sed -nE "s/^version: ($semver)\$/\\1/p" <<< "$content")"
+              site_docs_version="$(sed -nE "s/^docs-version: ($semver)\$/\\1/p" <<< "$content")"
+              [[ "$site_version" =~ ^$semver$ && "$site_docs_version" =~ ^$semver$ ]] ||
+                fail "wyrd.foo's toha page does not name one toha version and one docs version."
+            elif ! grep -q 'HTTP 404' "$RUNNER_TEMP/site-lookup"; then
+              fail "Could not read the published toha docs: $(cat "$RUNNER_TEMP/site-lookup")"
+            fi
+          }
+          publish_newest() {
+            newest_released
+            [[ -n "$newest_tag" ]] || fail "No release or docs tag names a released toha version."
+            published
+            if [[ -n "$site_version" ]] &&
+                ! newer "$newest_version" "$newest_docs_version" "$site_version" "$site_docs_version"; then
+              hold "$1 wyrd.foo already shows docs $site_docs_version for toha $site_version," \
+                "and the newest released revision, $newest_tag, has docs $newest_docs_version for toha $newest_version."
+            else
+              publish "$newest_tag" \
+                "$1 It is the newest released revision: docs $newest_docs_version for toha $newest_version."
+            fi
+          }
           case "$EVENT_NAME" in
             workflow_dispatch)
               publish "$DISPATCH_REF" 'a manual run publishes the tag or commit it names.'
@@ -98,46 +187,29 @@ jobs:
             workflow_run)
               if [[ "$RUN_CONCLUSION" == success && "$RUN_EVENT" == push &&
                     "$RUN_REPOSITORY" == "$GITHUB_REPOSITORY" ]]; then
-                publish "$RUN_TAG" "the CD run for release tag $RUN_TAG succeeded."
+                publish_newest "The CD run for release tag $RUN_TAG succeeded."
               else
                 hold "the CD run (event $RUN_EVENT, conclusion $RUN_CONCLUSION) released nothing."
               fi
               ;;
             push)
               docs_commit="$(git rev-parse --verify "refs/tags/$DOCS_TAG^{commit}")"
-              version="$(git show "$docs_commit:docs/user/docs.yml" |
-                sed -nE 's/^    version: ([^ #]+).*$/\1/p')"
-              if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                echo "::error::docs/user/docs.yml at $DOCS_TAG does not name one toha version."
-                exit 1
-              fi
-              release_commit="$(git rev-parse -q --verify "refs/tags/$version^{commit}" || true)"
-              if [[ "$release_commit" == "$docs_commit" ]]; then
+              found="$(versions "$DOCS_TAG")" ||
+                fail "docs/user/docs.yml at $DOCS_TAG does not name one toha version and one docs version."
+              read -r version docs_version <<< "$found"
+              if released "$version"; then
+                publish_newest "toha $version, which $DOCS_TAG describes, is released."
+              elif [[ "$(git rev-parse -q --verify "refs/tags/$version^{commit}" || true)" == "$docs_commit" ]]; then
                 hold "$DOCS_TAG is on the commit of release tag $version." \
                   "These docs publish when the CD run for $version succeeds."
-                exit 0
+              else
+                fail "$DOCS_TAG describes toha $version, which has no successful CD run for release tag $version," \
+                  "and that tag is not on its commit. Push an independent docs tag after the CD run for $version" \
+                  "succeeds, then re-run this workflow."
               fi
-              lookup="$RUNNER_TEMP/release-lookup"
-              if draft="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$version" \
-                  --jq .draft 2> "$lookup")"; then
-                if [[ "$draft" == false ]]; then
-                  publish "$DOCS_TAG" "toha $version, which these docs describe, has its GitHub Release."
-                  exit 0
-                fi
-              elif ! grep -q 'HTTP 404' "$lookup"; then
-                cat "$lookup" >&2
-                echo "::error::Could not read the GitHub Release for toha $version."
-                exit 1
-              fi
-              printf '::error::%s %s %s\n' \
-                "$DOCS_TAG describes toha $version, which has no published GitHub Release," \
-                "and release tag $version is not on its commit. Push an independent docs tag" \
-                "after the CD run for $version succeeds, then re-run this workflow."
-              exit 1
               ;;
             *)
-              echo "::error::Publish docs does not handle the $EVENT_NAME event."
-              exit 1
+              fail "Publish docs does not handle the $EVENT_NAME event."
               ;;
           esac
 

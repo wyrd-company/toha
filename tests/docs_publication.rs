@@ -4,8 +4,8 @@
 //   references: publish-docs
 // ---
 //! Execute the docs release rules against real Git repositories: the docs
-//! version check, and Publish docs' revision selection with the GitHub
-//! Release lookup stubbed and nothing published.
+//! version check, and Publish docs' revision selection with the CD run list
+//! and wyrd.foo's published page stubbed and nothing published.
 #![cfg(target_os = "linux")]
 
 use serde_json::{Value, json};
@@ -45,17 +45,20 @@ fn mutate(workflow: &Value, from: &str, to: &str) -> Value {
 
 /// The fixture history: each commit's toha version and docs version, as
 /// `intentional apply` projects them into `docs/user/docs.yml`.
-const COMMITS: [(&str, &str); 3] = [
-    // The current release, with its docs.
+const COMMITS: [(&str, &str); 4] = [
+    // The current release, with its docs, published on wyrd.foo.
     ("0.5.1", "0.1.3"),
     // A mixed release: a product release that also changes the docs.
     ("0.6.0", "0.2.0"),
     // A docs-only release after it.
     ("0.6.0", "0.2.1"),
+    // A product release that leaves the docs unchanged.
+    ("0.6.1", "0.2.1"),
 ];
 const CURRENT: usize = 0;
 const MIXED: usize = 1;
 const DOCS_ONLY: usize = 2;
+const PRODUCT_ONLY: usize = 3;
 
 /// The repository's `docs.yml` with the versions Intentional projects.
 fn docs_yml(version: &str, docs_version: &str) -> String {
@@ -102,35 +105,50 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-/// Stands in for `gh api repos/<repo>/releases/tags/<tag> --jq .draft` and
-/// answers from `releases`, with the real CLI's 404 and 403 messages.
+/// Stands in for the GitHub API with the real CLI's 404 and 403 messages:
+/// the CD runs that succeeded for a release tag, from `cd-runs`; wyrd.foo's
+/// toha page, from `site`; and the GitHub Release, from `releases`, which only
+/// the selector before review round 1 reads.
 const GH: &str = r#"#!/bin/bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$FIXTURE/gh-calls"
-prefix="repos/$GITHUB_REPOSITORY/releases/tags/"
-if [[ $# != 4 || $1 != api || $2 != "$prefix"* || $3 != --jq || $4 != .draft ]]; then
+denied() { echo '{"message":"Forbidden","status":"403"}'; echo 'gh: Forbidden (HTTP 403)' >&2; exit 1; }
+missing() { echo '{"message":"Not Found","status":"404"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }
+runs="repos/$GITHUB_REPOSITORY/actions/workflows/cd.yml/runs?event=push&status=success&branch="
+site="repos/wyrd-company/wyrd.foo/contents/content/toha/tool.yaml?ref=main"
+release="repos/$GITHUB_REPOSITORY/releases/tags/"
+if [[ $# == 4 && $1 == api && $2 == "$runs"* && $3 == --jq && $4 == '.workflow_runs[].head_sha' ]]; then
+  version="${2#"$runs"}"
+  if grep -q "^$version - denied$" "$FIXTURE/cd-runs"; then denied; fi
+  awk -v version="$version" '$1 == version && $3 == "success" { print $2 }' "$FIXTURE/cd-runs"
+elif [[ $# == 4 && $1 == api && $2 == "$site" && $3 == --jq && $4 == .content ]]; then
+  [[ -e "$FIXTURE/site" ]] || missing
+  if [[ "$(cat "$FIXTURE/site")" == denied ]]; then denied; fi
+  base64 < "$FIXTURE/site"
+elif [[ $# == 4 && $1 == api && $2 == "$release"* && $3 == --jq && $4 == .draft ]]; then
+  grep -qx "${2#"$release"}" "$FIXTURE/releases" || missing
+  echo false
+else
   echo "unexpected gh call: $*" >&2
   exit 2
 fi
-state="$(awk -v tag="${2#"$prefix"}" '$1 == tag { print $2 }' "$FIXTURE/releases")"
-case "$state" in
-  published) echo false ;;
-  draft) echo true ;;
-  denied)
-    echo '{"message":"Forbidden","status":"403"}'
-    echo 'gh: Forbidden (HTTP 403)' >&2
-    exit 1 ;;
-  '')
-    echo '{"message":"Not Found","status":"404"}'
-    echo 'gh: Not Found (HTTP 404)' >&2
-    exit 1 ;;
-  *)
-    echo "unexpected release state: $state" >&2
-    exit 2 ;;
-esac
 "#;
 
-/// A repository with the fixture history and the GitHub Releases it has.
+/// The state of a release's CD run.
+#[derive(Clone, Copy)]
+enum Cd {
+    /// Building: no GitHub Release yet.
+    Building,
+    /// The release job made the GitHub Release; the channel jobs still run.
+    Releasing,
+    /// A channel job failed after the GitHub Release was made.
+    Failed,
+    /// Every job succeeded.
+    Succeeded,
+}
+
+/// A repository with the fixture history, its CD runs, its GitHub Releases
+/// and the versions wyrd.foo shows.
 struct Fixture {
     dir: TempDir,
     commits: Vec<String>,
@@ -146,6 +164,7 @@ impl Fixture {
         let gh = dir.path().join("bin/gh");
         fs::write(&gh, GH).unwrap();
         fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(dir.path().join("cd-runs"), "").unwrap();
         fs::write(dir.path().join("releases"), "").unwrap();
         git(&repo, &["init", "-q", "-b", "main"]);
         let mut commits = Vec::new();
@@ -162,6 +181,17 @@ impl Fixture {
         Fixture { dir, commits }
     }
 
+    /// The current release: 0.5.1 and its docs 0.1.3 are released and published.
+    fn released() -> Self {
+        let fixture = Fixture::new();
+        fixture
+            .tag("0.5.1", CURRENT)
+            .tag("toha-docs@0.1.3", CURRENT)
+            .cd("0.5.1", CURRENT, Cd::Succeeded)
+            .site("0.5.1", "0.1.3");
+        fixture
+    }
+
     fn repo(&self) -> std::path::PathBuf {
         self.dir.path().join("repo")
     }
@@ -175,22 +205,76 @@ impl Fixture {
         self
     }
 
-    /// Sets a GitHub Release's state: `published`, `draft`, or `denied` to refuse the lookup.
-    fn release(&self, tag: &str, state: &str) -> &Self {
-        let path = self.dir.path().join("releases");
-        let mut releases: String = fs::read_to_string(&path)
+    fn replace_line(&self, file: &str, key: &str, line: Option<String>) {
+        let path = self.dir.path().join(file);
+        let mut lines: String = fs::read_to_string(&path)
             .unwrap()
             .lines()
-            .filter(|line| line.split(' ').next() != Some(tag))
-            .map(|line| format!("{line}\n"))
+            .filter(|existing| existing.split(' ').next() != Some(key))
+            .map(|existing| format!("{existing}\n"))
             .collect();
-        releases.push_str(&format!("{tag} {state}\n"));
-        fs::write(path, releases).unwrap();
+        if let Some(line) = line {
+            lines.push_str(&format!("{line}\n"));
+        }
+        fs::write(path, lines).unwrap();
+    }
+
+    /// Sets the state of the CD run for release tag `version`, built at `commit`.
+    fn cd(&self, version: &str, commit: usize, state: Cd) -> &Self {
+        let (conclusion, release) = match state {
+            Cd::Building => ("in_progress", false),
+            Cd::Releasing => ("in_progress", true),
+            Cd::Failed => ("failure", true),
+            Cd::Succeeded => ("success", true),
+        };
+        let sha = &self.commits[commit];
+        self.replace_line(
+            "cd-runs",
+            version,
+            Some(format!("{version} {sha} {conclusion}")),
+        );
+        self.replace_line("releases", version, release.then(|| version.to_owned()));
         self
     }
 
+    /// Makes the CD run list refuse requests for `version`.
+    fn cd_denied(&self, version: &str) -> &Self {
+        self.replace_line("cd-runs", version, Some(format!("{version} - denied")));
+        self
+    }
+
+    /// Sets the versions on wyrd.foo's toha page.
+    fn site(&self, version: &str, docs_version: &str) -> &Self {
+        fs::write(
+            self.dir.path().join("site"),
+            format!("name: toha\nversion: {version}\ndocs-version: {docs_version}\n"),
+        )
+        .unwrap();
+        self
+    }
+
+    fn site_state(&self, state: Option<&str>) -> &Self {
+        let path = self.dir.path().join("site");
+        match state {
+            Some(state) => fs::write(path, state).unwrap(),
+            None => fs::remove_file(path).unwrap(),
+        }
+        self
+    }
+
+    /// The versions wyrd.foo shows, if any.
+    fn published(&self) -> Option<(String, String)> {
+        let site = fs::read_to_string(self.dir.path().join("site")).ok()?;
+        let value = |key: &str| {
+            site.lines()
+                .find_map(|line| line.strip_prefix(key))
+                .map(str::to_owned)
+        };
+        Some((value("version: ")?, value("docs-version: ")?))
+    }
+
     /// The commit and the versions of `docs/user/docs.yml` at a ref.
-    fn revision(&self, reference: &str) -> (String, String) {
+    fn revision(&self, reference: &str) -> (String, (String, String)) {
         let commit = git(
             &self.repo(),
             &["rev-parse", &format!("{reference}^{{commit}}")],
@@ -199,15 +283,16 @@ impl Fixture {
             &self.repo(),
             &["show", &format!("{reference}:docs/user/docs.yml")],
         );
-        let versions = docs
-            .lines()
-            .filter(|line| {
-                line.starts_with("    version: ") || line.starts_with("    docs-version: ")
-            })
-            .map(str::trim)
-            .collect::<Vec<_>>()
-            .join(", ");
-        (commit, versions)
+        let value = |key: &str| {
+            docs.lines()
+                .find_map(|line| line.strip_prefix(key))
+                .unwrap()
+                .to_owned()
+        };
+        (
+            commit,
+            (value("    version: "), value("    docs-version: ")),
+        )
     }
 
     /// Runs the select step for one event, as the runner runs a bash step.
@@ -275,6 +360,18 @@ impl Fixture {
                 .collect(),
         }
     }
+
+    /// Runs one whole Publish docs run: the select step, then, when it picks a
+    /// ref, the publisher's write of that revision's versions to wyrd.foo.
+    /// The workflow's concurrency group runs these one at a time.
+    fn run(&self, workflow: &Value, event: &[(&str, &str)]) -> Selection {
+        let selection = self.select(workflow, event);
+        if let Ok(Some(reference)) = selection.published() {
+            let (version, docs_version) = self.revision(reference).1;
+            self.site(&version, &docs_version);
+        }
+        selection
+    }
 }
 
 #[derive(Debug)]
@@ -301,6 +398,23 @@ impl Selection {
             Some("false") if !self.outputs.contains_key("ref") => Ok(None),
             other => Err(format!("unexpected outputs: {other:?} {:?}", self.outputs)),
         }
+    }
+
+    /// The run published nothing, and its summary says why with `needle`.
+    fn held(&self, needle: &str) -> Result<(), String> {
+        if let Some(reference) = self.published()? {
+            return Err(format!(
+                "expected no publication, got {reference}: {}",
+                self.log
+            ));
+        }
+        if !self.summary.contains(needle) {
+            return Err(format!(
+                "the summary does not say {needle:?}: {}",
+                self.summary
+            ));
+        }
+        Ok(())
     }
 
     /// The step failed before the publish job, with an error naming `needle`.
@@ -345,161 +459,323 @@ fn cd_completed<'a>(
     ]
 }
 
-/// A mixed release pushes `0.6.0` and `toha-docs@0.2.0` on one commit. The
-/// docs-tag run starts while CD is still building, before the GitHub Release
-/// exists. It publishes nothing and asks for no Release, so it cannot wait for
-/// one; the successful CD run then publishes that same commit, once.
-fn mixed_release(workflow: &Value) -> Result<(), String> {
-    let fixture = Fixture::new();
-    fixture
-        .tag("0.5.1", CURRENT)
-        .tag("toha-docs@0.1.3", CURRENT)
-        .release("0.5.1", "published")
-        .tag("0.6.0", MIXED)
-        .tag("toha-docs@0.2.0", MIXED);
+fn cd_succeeded(tag: &str) -> [(&'static str, &str); 5] {
+    cd_completed(tag, "success", "push", REPOSITORY)
+}
 
-    let early = fixture.select(workflow, &push("toha-docs@0.2.0"));
-    if early.published()?.is_some() {
-        return Err(format!("an early docs tag published: {early:?}"));
-    }
-    if !early.gh_calls.is_empty() {
-        return Err(format!(
-            "an early docs tag looked up a Release: {:?}",
-            early.gh_calls
-        ));
-    }
-    if !early.summary.contains("CD run for 0.6.0 succeeds") {
-        return Err(format!(
-            "the early run does not say who publishes: {}",
-            early.summary
-        ));
-    }
+fn versions(version: &str, docs_version: &str) -> Option<(String, String)> {
+    Some((version.to_owned(), docs_version.to_owned()))
+}
 
-    fixture.release("0.6.0", "published");
-    let cd = fixture.select(
-        workflow,
-        &cd_completed("0.6.0", "success", "push", REPOSITORY),
-    );
-    let Some(reference) = cd.published()? else {
-        return Err("a successful CD run published nothing".into());
-    };
-    if fixture.revision(reference) != fixture.revision("toha-docs@0.2.0") {
+fn expect_site(
+    fixture: &Fixture,
+    want: Option<(String, String)>,
+    context: &str,
+) -> Result<(), String> {
+    let site = fixture.published();
+    if site != want {
         return Err(format!(
-            "CD published {:?}, not the docs tag's revision {:?}",
-            fixture.revision(reference),
-            fixture.revision("toha-docs@0.2.0")
-        ));
-    }
-    if fixture.revision(reference).1 != "version: 0.6.0, docs-version: 0.2.0" {
-        return Err(format!(
-            "unexpected docs at {reference}: {:?}",
-            fixture.revision(reference)
+            "{context}: wyrd.foo shows {site:?}, expected {want:?}"
         ));
     }
     Ok(())
 }
 
-/// A CD run that fails, is cancelled, was started by hand or ran in another
-/// repository releases nothing, so its completion publishes nothing. A
-/// successful re-run of the same release publishes it.
-fn failed_cd(workflow: &Value) -> Result<(), String> {
-    let fixture = Fixture::new();
+/// A mixed release pushes `0.6.0` and `toha-docs@0.2.0` on one commit. The
+/// docs-tag run starts while CD builds and while its channel jobs run after
+/// the Release exists. Neither publishes, and neither waits for a Release.
+/// The successful CD run publishes that commit, once; a late docs-tag run
+/// then finds it published.
+fn mixed_release(workflow: &Value) -> Result<(), String> {
+    let fixture = Fixture::released();
     fixture
         .tag("0.6.0", MIXED)
         .tag("toha-docs@0.2.0", MIXED)
-        .release("0.6.0", "published");
+        .cd("0.6.0", MIXED, Cd::Building);
+    for state in [Cd::Building, Cd::Releasing] {
+        fixture.cd("0.6.0", MIXED, state);
+        fixture
+            .run(workflow, &push("toha-docs@0.2.0"))
+            .held("These docs publish when the CD run for 0.6.0 succeeds")?;
+        expect_site(&fixture, versions("0.5.1", "0.1.3"), "an early docs tag")?;
+    }
+
+    fixture.cd("0.6.0", MIXED, Cd::Succeeded);
+    let cd = fixture.run(workflow, &cd_succeeded("0.6.0"));
+    let Some(reference) = cd.published()? else {
+        return Err(format!("a successful CD run published nothing: {cd:?}"));
+    };
+    if fixture.revision(reference) != fixture.revision("toha-docs@0.2.0") {
+        return Err(format!(
+            "CD published {reference}, not the docs tag's revision: {:?}",
+            fixture.revision(reference)
+        ));
+    }
+    expect_site(&fixture, versions("0.6.0", "0.2.0"), "after CD")?;
+
+    fixture
+        .run(workflow, &push("toha-docs@0.2.0"))
+        .held("wyrd.foo already shows docs 0.2.0 for toha 0.6.0")?;
+    expect_site(&fixture, versions("0.6.0", "0.2.0"), "a late docs tag")
+}
+
+/// A CD run that fails, is cancelled, was started by hand or ran in another
+/// repository releases nothing, so its completion publishes nothing, and the
+/// docs tag on its commit waits. A successful re-run publishes the release.
+fn failed_cd(workflow: &Value) -> Result<(), String> {
+    let fixture = Fixture::released();
+    fixture
+        .tag("0.6.0", MIXED)
+        .tag("toha-docs@0.2.0", MIXED)
+        .cd("0.6.0", MIXED, Cd::Failed);
     for (conclusion, event, repository) in [
         ("failure", "push", REPOSITORY),
         ("cancelled", "push", REPOSITORY),
         ("success", "workflow_dispatch", REPOSITORY),
         ("success", "push", "someone/toha"),
     ] {
-        let run = fixture.select(
-            workflow,
-            &cd_completed("0.6.0", conclusion, event, repository),
-        );
-        if run.published()?.is_some() {
+        fixture
+            .run(
+                workflow,
+                &cd_completed("0.6.0", conclusion, event, repository),
+            )
+            .held("released nothing")
+            .map_err(|error| format!("CD {conclusion} from {event} in {repository}: {error}"))?;
+    }
+    fixture
+        .run(workflow, &push("toha-docs@0.2.0"))
+        .held("These docs publish when the CD run for 0.6.0 succeeds")?;
+    expect_site(
+        &fixture,
+        versions("0.5.1", "0.1.3"),
+        "after a failed CD run",
+    )?;
+
+    fixture.cd("0.6.0", MIXED, Cd::Succeeded);
+    let rerun = fixture.run(workflow, &cd_succeeded("0.6.0"));
+    if rerun.published()?.is_none() {
+        return Err(format!("a successful re-run published nothing: {rerun:?}"));
+    }
+    expect_site(
+        &fixture,
+        versions("0.6.0", "0.2.0"),
+        "after a successful re-run",
+    )
+}
+
+/// A docs-only release tags `toha-docs@0.2.1` on a later commit whose docs
+/// still name toha 0.6.0. Until a CD run for the `0.6.0` tag's commit has
+/// succeeded, the run fails at once: while CD builds, after it has made the
+/// GitHub Release but its channel jobs still run, after it failed, and when
+/// only a run for another commit succeeded. Then a re-run publishes it.
+fn independent_docs_tag(workflow: &Value) -> Result<(), String> {
+    let fixture = Fixture::released();
+    fixture
+        .tag("0.6.0", MIXED)
+        .tag("toha-docs@0.2.0", MIXED)
+        .tag("toha-docs@0.2.1", DOCS_ONLY);
+    for (state, commit, context) in [
+        (Cd::Building, MIXED, "while CD builds"),
+        (
+            Cd::Releasing,
+            MIXED,
+            "after the Release, while CD's channel jobs run",
+        ),
+        (Cd::Failed, MIXED, "after CD failed"),
+        (
+            Cd::Succeeded,
+            CURRENT,
+            "after CD succeeded for another commit",
+        ),
+    ] {
+        fixture.cd("0.6.0", commit, state);
+        fixture
+            .run(workflow, &push("toha-docs@0.2.1"))
+            .refused("after the CD run for 0.6.0 succeeds")
+            .map_err(|error| format!("{context}: {error}"))?;
+        expect_site(&fixture, versions("0.5.1", "0.1.3"), context)?;
+    }
+
+    fixture.cd("0.6.0", MIXED, Cd::Succeeded);
+    let rerun = fixture.run(workflow, &push("toha-docs@0.2.1"));
+    if rerun.published()? != Some("toha-docs@0.2.1") {
+        return Err(format!("the docs tag did not publish itself: {rerun:?}"));
+    }
+    expect_site(&fixture, versions("0.6.0", "0.2.1"), "after the re-run")
+}
+
+/// Once docs 0.2.1 are published, a delayed or re-run CD completion for
+/// 0.6.0 or 0.5.1, and a late run for the older docs tag, publish nothing.
+fn stale_publication(workflow: &Value) -> Result<(), String> {
+    let fixture = Fixture::released();
+    fixture
+        .tag("0.6.0", MIXED)
+        .tag("toha-docs@0.2.0", MIXED)
+        .tag("toha-docs@0.2.1", DOCS_ONLY)
+        .cd("0.6.0", MIXED, Cd::Succeeded)
+        .site("0.6.0", "0.2.1");
+    for (event, context) in [
+        (
+            cd_succeeded("0.6.0").to_vec(),
+            "a delayed CD completion for 0.6.0",
+        ),
+        (cd_succeeded("0.6.0").to_vec(), "a re-run of CD for 0.6.0"),
+        (cd_succeeded("0.5.1").to_vec(), "a re-run of CD for 0.5.1"),
+        (
+            push("toha-docs@0.2.0").to_vec(),
+            "a late run for toha-docs@0.2.0",
+        ),
+    ] {
+        fixture
+            .run(workflow, &event)
+            .held("wyrd.foo already shows docs 0.2.1 for toha 0.6.0")
+            .map_err(|error| format!("{context}: {error}"))?;
+        expect_site(&fixture, versions("0.6.0", "0.2.1"), context)?;
+    }
+    Ok(())
+}
+
+/// Publish docs runs for a mixed release and a docs-only release overlap in
+/// every order. Run one at a time, as the workflow's concurrency group runs
+/// them, the published versions never go back and end at the newest docs. A
+/// queued run that a newer one replaced never runs; any one run alone still
+/// publishes the newest docs.
+fn overlapping_runs(workflow: &Value) -> Result<(), String> {
+    let fixture = Fixture::released();
+    fixture
+        .tag("0.6.0", MIXED)
+        .tag("toha-docs@0.2.0", MIXED)
+        .tag("toha-docs@0.2.1", DOCS_ONLY)
+        .cd("0.6.0", MIXED, Cd::Succeeded);
+    let events: [(&str, Vec<(&str, &str)>); 4] = [
+        ("CD for 0.6.0", cd_succeeded("0.6.0").to_vec()),
+        ("toha-docs@0.2.0", push("toha-docs@0.2.0").to_vec()),
+        ("toha-docs@0.2.1", push("toha-docs@0.2.1").to_vec()),
+        ("CD re-run for 0.6.0", cd_succeeded("0.6.0").to_vec()),
+    ];
+    let newest = versions("0.6.0", "0.2.1");
+    let key = |site: &Option<(String, String)>| {
+        site.as_ref().map(|(version, docs_version)| {
+            let parse = |text: &str| -> Vec<u64> {
+                text.split('.').map(|part| part.parse().unwrap()).collect()
+            };
+            (parse(version), parse(docs_version))
+        })
+    };
+    fn permutations(rest: Vec<usize>) -> Vec<Vec<usize>> {
+        if rest.is_empty() {
+            return vec![vec![]];
+        }
+        let mut orders = Vec::new();
+        for (at, first) in rest.iter().enumerate() {
+            let mut others = rest.clone();
+            others.remove(at);
+            for mut order in permutations(others) {
+                order.insert(0, *first);
+                orders.push(order);
+            }
+        }
+        orders
+    }
+    let mut orders = permutations((0..events.len()).collect());
+    orders.extend((0..events.len()).map(|index| vec![index]));
+    for order in orders {
+        fixture.site("0.5.1", "0.1.3");
+        let names: Vec<&str> = order.iter().map(|index| events[*index].0).collect();
+        for index in &order {
+            let before = key(&fixture.published());
+            fixture
+                .run(workflow, &events[*index].1)
+                .published()
+                .map_err(|error| format!("{names:?}: {error}"))?;
+            if key(&fixture.published()) < before {
+                return Err(format!(
+                    "{names:?}: {} moved wyrd.foo back to {:?}",
+                    events[*index].0,
+                    fixture.published()
+                ));
+            }
+        }
+        if fixture.published() != newest {
             return Err(format!(
-                "CD {conclusion} from {event} in {repository} published"
+                "{names:?}: wyrd.foo ends at {:?}",
+                fixture.published()
             ));
         }
     }
-    let rerun = fixture.select(
-        workflow,
-        &cd_completed("0.6.0", "success", "push", REPOSITORY),
-    );
-    if rerun.published()? != Some("0.6.0") {
+    Ok(())
+}
+
+/// A product release that leaves the docs unchanged publishes its tag: the
+/// docs version stays and the toha version moves.
+fn product_only_release(workflow: &Value) -> Result<(), String> {
+    let fixture = Fixture::released();
+    fixture
+        .tag("0.6.0", MIXED)
+        .tag("toha-docs@0.2.0", MIXED)
+        .tag("toha-docs@0.2.1", DOCS_ONLY)
+        .cd("0.6.0", MIXED, Cd::Succeeded)
+        .site("0.6.0", "0.2.1")
+        .tag("0.6.1", PRODUCT_ONLY)
+        .cd("0.6.1", PRODUCT_ONLY, Cd::Succeeded);
+    let cd = fixture.run(workflow, &cd_succeeded("0.6.1"));
+    if cd.published()? != Some("0.6.1") {
+        return Err(format!("CD for 0.6.1 did not publish 0.6.1: {cd:?}"));
+    }
+    expect_site(&fixture, versions("0.6.1", "0.2.1"), "after CD for 0.6.1")
+}
+
+/// A docs tag pushed before the release tag of its commit has no released
+/// toha version and no release tag on its commit, so it fails rather than
+/// publishing the docs of an unreleased version.
+fn docs_tag_before_release_tag(workflow: &Value) -> Result<(), String> {
+    let fixture = Fixture::released();
+    fixture.tag("toha-docs@0.2.0", MIXED);
+    fixture
+        .run(workflow, &push("toha-docs@0.2.0"))
+        .refused("no successful CD run for release tag 0.6.0")
+}
+
+/// A refused lookup is never read as "not released" or "not published";
+/// before the first publication, wyrd.foo has no toha page.
+fn lookup_errors(workflow: &Value) -> Result<(), String> {
+    let fixture = Fixture::released();
+    fixture
+        .tag("0.6.0", MIXED)
+        .tag("toha-docs@0.2.1", DOCS_ONLY)
+        .cd_denied("0.6.0");
+    let run = fixture.run(workflow, &push("toha-docs@0.2.1"));
+    run.refused("Could not read the CD runs for 0.6.0")?;
+    if !run.log.contains("HTTP 403") {
+        return Err(format!("the refusal hides the lookup error: {}", run.log));
+    }
+
+    fixture
+        .cd("0.6.0", MIXED, Cd::Succeeded)
+        .site_state(Some("denied"));
+    let run = fixture.run(workflow, &push("toha-docs@0.2.1"));
+    run.refused("Could not read the published toha docs")?;
+    if !run.log.contains("HTTP 403") {
+        return Err(format!("the refusal hides the lookup error: {}", run.log));
+    }
+
+    fixture.site_state(None);
+    let first = fixture.run(workflow, &push("toha-docs@0.2.1"));
+    if first.published()? != Some("toha-docs@0.2.1") {
         return Err(format!(
-            "a successful re-run did not publish 0.6.0: {rerun:?}"
+            "the first publication published nothing: {first:?}"
         ));
     }
     Ok(())
 }
 
-/// A docs-only release tags `toha-docs@0.2.1` on a later commit whose docs
-/// still name toha 0.6.0. Pushed before Release 0.6.0 exists, it fails at
-/// once and asks for no wait; once the Release exists, a re-run publishes the
-/// docs tag itself.
-fn independent_docs_tag(workflow: &Value) -> Result<(), String> {
-    let fixture = Fixture::new();
-    fixture
-        .tag("0.6.0", MIXED)
-        .tag("toha-docs@0.2.0", MIXED)
-        .tag("toha-docs@0.2.1", DOCS_ONLY);
-
-    let early = fixture.select(workflow, &push("toha-docs@0.2.1"));
-    early.refused("after the CD run for 0.6.0 succeeds")?;
-    if early.gh_calls.len() != 1 {
-        return Err(format!("expected one Release lookup: {:?}", early.gh_calls));
-    }
-
-    fixture.release("0.6.0", "draft");
-    fixture
-        .select(workflow, &push("toha-docs@0.2.1"))
-        .refused("no published GitHub Release")?;
-
-    fixture.release("0.6.0", "published");
-    let rerun = fixture.select(workflow, &push("toha-docs@0.2.1"));
-    if rerun.published()? != Some("toha-docs@0.2.1") {
-        return Err(format!("the docs tag did not publish itself: {rerun:?}"));
-    }
-    if fixture.revision("toha-docs@0.2.1").1 != "version: 0.6.0, docs-version: 0.2.1" {
-        return Err("unexpected docs at toha-docs@0.2.1".into());
-    }
-    Ok(())
-}
-
-/// A docs tag pushed before the release tag of its commit has neither the
-/// release tag nor the Release, so it fails rather than publishing the docs
-/// of an unreleased version.
-fn docs_tag_before_release_tag(workflow: &Value) -> Result<(), String> {
-    let fixture = Fixture::new();
-    fixture.tag("toha-docs@0.2.0", MIXED);
-    fixture
-        .select(workflow, &push("toha-docs@0.2.0"))
-        .refused("release tag 0.6.0 is not on its commit")
-}
-
-/// A refused or failed lookup is not read as a missing Release.
-fn lookup_error(workflow: &Value) -> Result<(), String> {
-    let fixture = Fixture::new();
-    fixture
-        .tag("0.6.0", MIXED)
-        .tag("toha-docs@0.2.1", DOCS_ONLY)
-        .release("0.6.0", "denied");
-    let run = fixture.select(workflow, &push("toha-docs@0.2.1"));
-    run.refused("Could not read the GitHub Release for toha 0.6.0")?;
-    if !run.log.contains("HTTP 403") {
-        return Err(format!("the refusal hides the lookup error: {}", run.log));
-    }
-    Ok(())
-}
-
-/// A manual run publishes the tag or commit it names, without checks.
+/// A manual run publishes the tag or commit it names, without checks, even
+/// when wyrd.foo shows newer docs.
 fn manual_run(workflow: &Value) -> Result<(), String> {
-    let fixture = Fixture::new();
+    let fixture = Fixture::released();
+    fixture.site("0.6.0", "0.2.1");
     let commit = fixture.commits[DOCS_ONLY].clone();
-    for reference in ["toha-docs@0.2.1", "0.5.1", commit.as_str()] {
+    for reference in ["toha-docs@0.2.1", "0.5.1", "main", commit.as_str()] {
         let run = fixture.select(
             workflow,
             &[
@@ -514,7 +790,8 @@ fn manual_run(workflow: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// The triggers and the wiring between the select job and the publisher.
+/// The triggers, the concurrency group and the wiring between the select job
+/// and the publisher.
 fn wiring(workflow: &Value) -> Result<(), String> {
     let on = &workflow["on"];
     let triggers: Vec<&String> = on.as_object().unwrap().keys().collect();
@@ -554,14 +831,25 @@ fn wiring(workflow: &Value) -> Result<(), String> {
     if workflow["permissions"] != json!({}) {
         return Err("the workflow grants no default permissions".into());
     }
+    // One run at a time, so the select job's comparison with wyrd.foo still
+    // holds when the publish job writes.
+    if workflow["concurrency"] != json!({"group": "publish-toha-docs", "cancel-in-progress": false})
+    {
+        return Err(format!(
+            "runs must wait for each other: {}",
+            workflow["concurrency"]
+        ));
+    }
 
     let jobs: Vec<&String> = workflow["jobs"].as_object().unwrap().keys().collect();
     if jobs != ["publish", "select"] {
         return Err(format!("unexpected jobs: {jobs:?}"));
     }
     let select = &workflow["jobs"]["select"];
-    if select.get("if").is_some() || select["permissions"] != json!({"contents": "read"}) {
-        return Err("select runs for every trigger with read access".into());
+    if select.get("if").is_some()
+        || select["permissions"] != json!({"contents": "read", "actions": "read"})
+    {
+        return Err("select runs for every trigger and reads contents and CD runs".into());
     }
     if select["outputs"]
         != json!({
@@ -578,10 +866,10 @@ fn wiring(workflow: &Value) -> Result<(), String> {
             .as_str()
             .unwrap_or("")
             .starts_with("actions/checkout@")
-        || checkout["if"] != "github.event_name == 'push'"
+        || checkout["if"] != "github.event_name != 'workflow_dispatch'"
         || checkout["with"] != json!({"fetch-depth": 0, "persist-credentials": false})
     {
-        return Err("only a docs tag push checks out the repository, with every tag".into());
+        return Err("automatic runs check out every tag; a manual run checks out nothing".into());
     }
     let step = select_step(workflow);
     if step["id"] != "select"
@@ -636,8 +924,23 @@ fn a_failed_cd_run_publishes_nothing_until_a_rerun_succeeds() {
 }
 
 #[test]
-fn an_independent_docs_tag_publishes_only_after_its_release_exists() {
+fn an_independent_docs_tag_waits_for_a_successful_cd_run_of_its_release() {
     independent_docs_tag(&workflow()).unwrap();
+}
+
+#[test]
+fn a_delayed_or_rerun_cd_publication_never_replaces_newer_docs() {
+    stale_publication(&workflow()).unwrap();
+}
+
+#[test]
+fn overlapping_runs_in_any_order_end_at_the_newest_docs() {
+    overlapping_runs(&workflow()).unwrap();
+}
+
+#[test]
+fn a_product_release_without_docs_changes_publishes_its_tag() {
+    product_only_release(&workflow()).unwrap();
 }
 
 #[test]
@@ -646,8 +949,8 @@ fn a_docs_tag_pushed_before_its_release_tag_fails() {
 }
 
 #[test]
-fn a_release_lookup_error_is_not_a_missing_release() {
-    lookup_error(&workflow()).unwrap();
+fn a_lookup_error_is_neither_unreleased_nor_unpublished() {
+    lookup_errors(&workflow()).unwrap();
 }
 
 #[test]
@@ -668,24 +971,22 @@ fn mutations_expose_each_publication_guard() {
         assert!(error.contains(needle), "{needle:?} not in: {error}");
     };
 
-    // Without the same-commit rule, an early docs tag asks for the Release
-    // CD has not created yet.
+    // Without the same-commit rule, an early docs tag of a mixed release fails.
     let no_deferral = mutate(
         &workflow,
-        r#"if [[ "$release_commit" == "$docs_commit" ]]; then"#,
-        "if false; then",
+        r#"elif [[ "$(git rev-parse -q --verify "refs/tags/$version^{commit}" || true)" == "$docs_commit" ]]; then"#,
+        "elif false; then",
     );
     refused(mixed_release(&no_deferral), "the select step failed");
 
-    // Without the conclusion check, a failed CD run publishes.
-    let any_conclusion = mutate(&workflow, r#""$RUN_CONCLUSION" == success && "#, "");
-    refused(failed_cd(&any_conclusion), "CD failure from push");
-
-    // Without the event check, a dispatched build-only CD run publishes.
-    let any_event = mutate(&workflow, r#""$RUN_EVENT" == push &&"#, "");
-    refused(failed_cd(&any_event), "CD success from workflow_dispatch");
-
-    // Without the repository check, a run elsewhere publishes.
+    // Without the conclusion, event or repository check, a CD run that
+    // released nothing reaches the newest-release selection.
+    for check in [
+        r#""$RUN_CONCLUSION" == success && "#,
+        r#""$RUN_EVENT" == push &&"#,
+    ] {
+        refused(failed_cd(&mutate(&workflow, check, "")), "released nothing");
+    }
     let any_repository = mutate(
         &workflow,
         r#""$RUN_REPOSITORY" == "$GITHUB_REPOSITORY""#,
@@ -693,34 +994,59 @@ fn mutations_expose_each_publication_guard() {
     );
     refused(failed_cd(&any_repository), "someone/toha");
 
-    // Without the Release requirement, an independent docs tag publishes the
-    // docs of a version that has no Release.
-    let no_release = mutate(
+    // A CD run that has not succeeded for the release tag's commit does not
+    // release it: not one still running, not a failed one, not one for
+    // another commit.
+    let any_run = mutate(
         &workflow,
-        r#"lookup="$RUNNER_TEMP/release-lookup""#,
-        r#"publish "$DOCS_TAG" mutated; exit 0"#,
+        r#"grep -qx "$commit" "$RUNNER_TEMP/cd-runs""#,
+        "true",
     );
-    refused(independent_docs_tag(&no_release), "expected a refusal");
-    refused(
-        docs_tag_before_release_tag(&no_release),
-        "expected a refusal",
-    );
-
-    // A draft Release is not a published one.
-    let drafts = mutate(
+    refused(independent_docs_tag(&any_run), "while CD builds");
+    let any_commit = mutate(
         &workflow,
-        r#"[[ "$draft" == false ]]"#,
-        r#"[[ -n "$draft" ]]"#,
+        r#"grep -qx "$commit" "$RUNNER_TEMP/cd-runs""#,
+        r#"grep -q . "$RUNNER_TEMP/cd-runs""#,
     );
-    refused(independent_docs_tag(&drafts), "expected a refusal");
+    refused(independent_docs_tag(&any_commit), "for another commit");
 
-    // A refused lookup must not read as a missing Release.
+    // Without the comparison with wyrd.foo, a delayed CD run republishes.
+    let no_comparison = mutate(
+        &workflow,
+        r#"if [[ -n "$site_version" ]] &&"#,
+        "if false &&",
+    );
+    refused(stale_publication(&no_comparison), "expected no publication");
+
+    // Publishing the trigger's own revision lets a delayed CD run write older docs.
+    let own_revision = mutate(
+        &workflow,
+        r#"publish_newest "The CD run for release tag $RUN_TAG succeeded.""#,
+        r#"publish "$RUN_TAG" "mutated""#,
+    );
+    refused(stale_publication(&own_revision), "a delayed CD completion");
+    refused(overlapping_runs(&own_revision), "moved wyrd.foo back");
+
+    // Picking the oldest released revision publishes stale docs.
+    let oldest = mutate(
+        &workflow,
+        "sort -k1,1Vr -k2,2Vr -k3,3",
+        "sort -k1,1V -k2,2V -k3,3",
+    );
+    refused(product_only_release(&oldest), "did not publish 0.6.1");
+
+    // A refused read of wyrd.foo must not read as "nothing published".
     let errors_as_missing = mutate(
         &workflow,
-        r#"elif ! grep -q 'HTTP 404' "$lookup"; then"#,
+        r#"elif ! grep -q 'HTTP 404' "$RUNNER_TEMP/site-lookup"; then"#,
         "elif false; then",
     );
-    refused(lookup_error(&errors_as_missing), "Could not read");
+    refused(lookup_errors(&errors_as_missing), "expected a refusal");
+
+    // Without the concurrency group, a comparison can go stale before the write.
+    let mut unserialized = workflow.clone();
+    unserialized.as_object_mut().unwrap().remove("concurrency");
+    refused(wiring(&unserialized), "runs must wait for each other");
 
     // The publisher must take the selected ref, not the triggering one.
     let mut trigger_ref = workflow.clone();
