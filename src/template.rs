@@ -1971,7 +1971,7 @@ impl Template {
                 stopped: false,
             });
         }
-        let (environment_need, context_references, previous_paths) = compute_environment_need(
+        let (environment_need, context_references, version_reads) = compute_environment_need(
             &interview,
             &files,
             &directories,
@@ -1980,7 +1980,7 @@ impl Template {
             &messages,
             &render_program,
         );
-        let builtin_reads = builtin_reads(&b.builtins, &context_references, &previous_paths);
+        let builtin_reads = builtin_reads(&b.builtins, version_reads);
         Ok(Self {
             name: raw.name,
             description: raw.description,
@@ -2043,31 +2043,16 @@ fn each_bindings(raw: &RawTemplate, names: &mut HashSet<String>) {
     }
 }
 
-/// Classifies the version built-in reads from the compiled surfaces' root
-/// references and the nested reference paths rooted at `toha_previous`. A bare,
-/// aliased or subscripted read of `toha_previous` yields the root alone and can
-/// observe both members.
-fn builtin_reads(
-    builtins: &HashSet<String>,
-    references: &HashSet<String>,
-    previous_paths: &HashSet<String>,
-) -> BuiltinReads {
-    let available = |name: &str| builtins.contains(name) && references.contains(name);
-    let previous = available("toha_previous");
-    let member = |name: &str| {
-        previous_paths.iter().any(|path| {
-            path == "toha_previous"
-                || path
-                    .strip_prefix("toha_previous.")
-                    .is_some_and(|rest| rest == name || rest.starts_with(&format!("{name}.")))
-        })
-    };
+/// The version built-in reads of the compiled surfaces, limited to the names
+/// this template does not own.
+fn builtin_reads(builtins: &HashSet<String>, reads: crate::jinja::VersionReads) -> BuiltinReads {
+    let previous = builtins.contains("toha_previous") && reads.previous;
     BuiltinReads {
-        template_version: available("toha_template_version"),
+        template_version: builtins.contains("toha_template_version") && reads.template_version,
         previous,
-        previous_version: previous && member("version"),
-        previous_answers: previous && member("answers"),
-        previous_exists: previous && member("exists"),
+        previous_version: previous && reads.previous_version,
+        previous_answers: previous && reads.previous_answers,
+        previous_exists: previous && reads.previous_exists,
     }
 }
 
@@ -2219,7 +2204,7 @@ fn compute_environment_need(
     hooks: &[HookNode],
     messages: &ApplyMessages,
     render_program: &[SourceEntry],
-) -> (EnvironmentNeed, HashSet<String>, HashSet<String>) {
+) -> (EnvironmentNeed, HashSet<String>, crate::jinja::VersionReads) {
     let mut find = NeedScan::default();
     find.nodes(interview, "interview");
     for (i, rule) in inject.iter().enumerate() {
@@ -2264,7 +2249,7 @@ fn compute_environment_need(
         Some(origin) => EnvironmentNeed::Needed(origin),
         None => EnvironmentNeed::None,
     };
-    (need, find.references, find.previous_paths)
+    (need, find.references, find.versions)
 }
 
 /// Accumulates the first environment-need location across the render program.
@@ -2272,21 +2257,12 @@ fn compute_environment_need(
 struct NeedScan {
     found: Option<RenderOrigin>,
     references: HashSet<String>,
-    /// Nested reference paths rooted at `toha_previous`, such as
-    /// `toha_previous.version`, across every surface.
-    previous_paths: HashSet<String>,
+    /// The version built-in reads across every surface.
+    versions: crate::jinja::VersionReads,
 }
 impl NeedScan {
-    /// Keeps the nested paths rooted at `toha_previous`. Computed only when a
-    /// surface's root references name it.
-    fn previous(&mut self, references: &HashSet<String>, nested: impl FnOnce() -> HashSet<String>) {
-        if references.contains("toha_previous") {
-            self.previous_paths.extend(
-                nested()
-                    .into_iter()
-                    .filter(|path| path == "toha_previous" || path.starts_with("toha_previous.")),
-            );
-        }
+    fn versions(&mut self, reads: crate::jinja::VersionReads) {
+        self.versions = self.versions.union(reads);
     }
     fn mark(&mut self, label: &str, needed: bool) {
         if needed && self.found.is_none() {
@@ -2295,7 +2271,7 @@ impl NeedScan {
     }
     fn tmpl(&mut self, tmpl: &Tmpl, label: &str) {
         self.references.extend(tmpl.references().iter().cloned());
-        self.previous(tmpl.references(), || tmpl.nested_references());
+        self.versions(tmpl.version_reads());
         self.mark(label, tmpl.needs_environment());
     }
     /// A file body's need is transitive: it is true when the body or any partial
@@ -2303,7 +2279,7 @@ impl NeedScan {
     /// through a nested include still marks the load.
     fn file_tmpl(&mut self, body: &FileTmpl, label: &str) {
         self.references.extend(body.references().iter().cloned());
-        self.previous(body.references(), || body.nested_references());
+        self.versions(body.version_reads());
         self.mark(label, body.needs_environment());
     }
     fn opt_tmpl(&mut self, tmpl: Option<&Tmpl>, label: &str) {
@@ -2313,7 +2289,7 @@ impl NeedScan {
     }
     fn expr(&mut self, expr: &Expr, label: &str) {
         self.references.extend(expr.references().iter().cloned());
-        self.previous(expr.references(), || expr.nested_references());
+        self.versions(expr.version_reads());
         self.mark(label, expr.needs_environment());
     }
     fn opt_expr(&mut self, expr: Option<&Expr>, label: &str) {
@@ -2324,7 +2300,7 @@ impl NeedScan {
     fn typed<T: Clone + serde::de::DeserializeOwned>(&mut self, typed: &Typed<T>, label: &str) {
         self.references.extend(typed.references().iter().cloned());
         if let Typed::Expr(expr) = typed {
-            self.previous(expr.references(), || expr.nested_references());
+            self.versions(expr.version_reads());
         }
         self.mark(label, typed.needs_environment());
     }
@@ -3190,6 +3166,54 @@ mod version_tests {
             &[],
         );
         assert!(found.previous && found.previous_answers && !found.previous_version);
+    }
+
+    #[test]
+    fn an_assignment_value_is_read_before_its_target_binds() {
+        let version = reads(
+            BARE,
+            &[(
+                "template/a.txt",
+                "{% set toha_previous = toha_previous.version %}{{ toha_previous }}",
+            )],
+        );
+        assert!(version.previous_version && !version.previous_exists && !version.previous_answers);
+        let exists = reads(
+            BARE,
+            &[(
+                "template/a.txt",
+                "{% set toha_previous = toha_previous.exists %}{{ toha_previous }}",
+            )],
+        );
+        assert!(exists.previous_exists && !exists.previous_version && !exists.previous_answers);
+        let template_version = reads(
+            BARE,
+            &[(
+                "template/a.txt",
+                "{% set toha_template_version = toha_template_version %}{{ toha_template_version }}",
+            )],
+        );
+        assert!(template_version.template_version);
+        let shadowed = reads(
+            BARE,
+            &[(
+                "template/a.txt",
+                "{% set toha_previous = 1 %}{{ toha_previous }}",
+            )],
+        );
+        assert_eq!(
+            shadowed,
+            BuiltinReads::default(),
+            "a local binding is not a read"
+        );
+        let in_macro = reads(
+            BARE,
+            &[(
+                "template/a.txt",
+                "{% macro m(toha_previous) %}{{ toha_previous }}{% endmacro %}{{ m(toha_previous.exists) }}",
+            )],
+        );
+        assert!(in_macro.previous_exists && !in_macro.previous_version);
     }
 
     #[test]

@@ -1965,3 +1965,69 @@ fn an_exists_only_read_saves_presence_alone_and_requires_it_on_replay() {
         "{output:?}"
     );
 }
+
+/// Bodies that read a version built-in only on the right-hand side of an
+/// assignment to the same name, then use the local value: the migrated file
+/// after the 1.0.0 to 2.0.0 update, and the repeat's status and file once an
+/// operator line is added. The version read drops its line on the repeat; the
+/// presence read keeps it, so that repeat is already current.
+const SHADOWED: [(&str, &str, &str, &str); 2] = [
+    (
+        "{% set toha_previous = toha_previous.version %}{% if toha_previous | version_before('2.0.0') %}upgraded from {{ toha_previous }}\n{% endif %}Hello {{ name }}\n",
+        "upgraded from 1.0.0\nHello sample\n",
+        "applied",
+        "Hello sample\noperator line\n",
+    ),
+    (
+        "{% set toha_previous = toha_previous.exists %}{% if toha_previous %}upgraded\n{% endif %}Hello {{ name }}\n",
+        "upgraded\nHello sample\n",
+        "already-current",
+        "upgraded\nHello sample\noperator line\n",
+    ),
+];
+
+#[test]
+fn an_assignment_from_a_built_in_is_saved_for_the_next_merge() {
+    for (body, migrated, repeat, repeated) in SHADOWED {
+        let iso = tempfile::tempdir().unwrap();
+        let (template, target, formal, answers) = installed(iso.path(), Some("1.0.0"), body);
+        revise(template.path(), &formal, Some("2.0.0"), body);
+        let output = replace(
+            iso.path(),
+            &formal,
+            target.path(),
+            "--update",
+            &answers,
+            &[],
+        );
+        assert_eq!(status(&output), "applied", "{body}");
+        assert_eq!(notes(target.path()), migrated, "{body}");
+        let previous = &entry(target.path())["render_inputs"]["previous"];
+        assert!(
+            previous.is_object() && previous.get("answers").is_none(),
+            "{body}: the read member is saved and no answers are: {previous}"
+        );
+        // Keep the recorded blob out of history, then repeat from a clone that
+        // must rebuild the merge base from the saved input.
+        std::fs::write(
+            target.path().join("notes.txt"),
+            format!("{migrated}operator line\n"),
+        )
+        .unwrap();
+        commit_all(target.path(), "2.0.0 with an operator line");
+        let (_clone, project) = clone_without_recorded_blob(target.path());
+        let output = replace(iso.path(), &formal, &project, "--update", &answers, &[]);
+        // The repeat must rebuild its merge base from the saved input: the
+        // recorded blob is unreachable here and a missing input fails.
+        let document = result_document(&output);
+        assert_eq!(document["status"], repeat, "{body}: {document}");
+        if repeat == "applied" {
+            assert_eq!(
+                document["merge"]["conflicted"],
+                json!([]),
+                "{body}: {document}"
+            );
+        }
+        assert_eq!(notes(&project), repeated, "{body}");
+    }
+}

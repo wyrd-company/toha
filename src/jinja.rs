@@ -270,9 +270,9 @@ pub(crate) fn template_needs_environment(source: &str) -> bool {
     match minijinja::machinery::parse(source, "<analysis>", Default::default(), Default::default())
     {
         Ok(stmt) => {
-            let mut walk = NeedWalk::new();
-            walk.stmt(&stmt);
-            walk.needed
+            let mut need = NeedVisit::default();
+            ScopeWalk::new(&mut need).stmt(&stmt);
+            need.needed
         }
         // A source that compiled through the real environment should parse
         // here too; an unexpected failure is treated conservatively as a need.
@@ -284,11 +284,114 @@ pub(crate) fn template_needs_environment(source: &str) -> bool {
 pub(crate) fn expr_needs_environment(source: &str) -> bool {
     match minijinja::machinery::parse_expr(source) {
         Ok(expr) => {
-            let mut walk = NeedWalk::new();
-            walk.expr(&expr);
-            walk.needed
+            let mut need = NeedVisit::default();
+            ScopeWalk::new(&mut need).expr(&expr);
+            need.needed
         }
         Err(_) => true,
+    }
+}
+
+/// Which version built-ins one source can read, by the same scope-aware walk
+/// as the environment need: an assignment's value is read before its target
+/// binds, so `{% set toha_previous = toha_previous.version %}` reads the
+/// built-in's version. An attribute read of `toha_previous` names its member;
+/// any other read of the object, such as a bare, aliased, subscripted or
+/// iterated read, can observe every member.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct VersionReads {
+    pub(crate) template_version: bool,
+    pub(crate) previous: bool,
+    pub(crate) previous_version: bool,
+    pub(crate) previous_exists: bool,
+    pub(crate) previous_answers: bool,
+}
+
+impl VersionReads {
+    /// Every read, for a source that cannot be analyzed.
+    fn all() -> Self {
+        Self {
+            template_version: true,
+            previous: true,
+            previous_version: true,
+            previous_exists: true,
+            previous_answers: true,
+        }
+    }
+
+    pub(crate) fn union(self, other: Self) -> Self {
+        Self {
+            template_version: self.template_version || other.template_version,
+            previous: self.previous || other.previous,
+            previous_version: self.previous_version || other.previous_version,
+            previous_exists: self.previous_exists || other.previous_exists,
+            previous_answers: self.previous_answers || other.previous_answers,
+        }
+    }
+}
+
+impl ReadVisit for VersionReads {
+    fn var(&mut self, name: &str) {
+        match name {
+            "toha_template_version" => self.template_version = true,
+            "toha_previous" => {
+                self.previous = true;
+                self.previous_version = true;
+                self.previous_exists = true;
+                self.previous_answers = true;
+            }
+            _ => {}
+        }
+    }
+    fn member(&mut self, name: &str, attr: &str) -> bool {
+        if name != "toha_previous" {
+            return false;
+        }
+        self.previous = true;
+        match attr {
+            "version" => self.previous_version = true,
+            "exists" => self.previous_exists = true,
+            "answers" => self.previous_answers = true,
+            _ => {}
+        }
+        true
+    }
+}
+
+/// Whether `source` spells either version built-in. Jinja has no lookup of a
+/// variable by a computed name, so a source without either name reads neither.
+fn mentions_version_builtins(source: &str) -> bool {
+    source.contains("toha_previous") || source.contains("toha_template_version")
+}
+
+/// The version built-in reads of a template-mode source.
+pub(crate) fn template_version_reads(source: &str) -> VersionReads {
+    if !mentions_version_builtins(source) {
+        return VersionReads::default();
+    }
+    match minijinja::machinery::parse(source, "<analysis>", Default::default(), Default::default())
+    {
+        Ok(stmt) => {
+            let mut reads = VersionReads::default();
+            ScopeWalk::new(&mut reads).stmt(&stmt);
+            reads
+        }
+        Err(_) => VersionReads::all(),
+    }
+}
+
+/// The version built-in reads of an expression-mode source.
+pub(crate) fn expr_version_reads(source: &str) -> VersionReads {
+    if !mentions_version_builtins(source) {
+        return VersionReads::default();
+    }
+    match minijinja::machinery::parse_expr(source) {
+        Ok(expr) => {
+            let mut reads = VersionReads::default();
+            ScopeWalk::new(&mut reads).expr(&expr);
+            reads
+        }
+        Err(_) => VersionReads::all(),
     }
 }
 
@@ -296,10 +399,16 @@ impl Tmpl {
     pub(crate) fn needs_environment(&self) -> bool {
         template_needs_environment(&self.source)
     }
+    pub(crate) fn version_reads(&self) -> VersionReads {
+        template_version_reads(&self.source)
+    }
 }
 impl Expr {
     pub(crate) fn needs_environment(&self) -> bool {
         expr_needs_environment(&self.source)
+    }
+    pub(crate) fn version_reads(&self) -> VersionReads {
+        expr_version_reads(&self.source)
     }
 }
 impl<T: Clone + DeserializeOwned> Typed<T> {
@@ -311,9 +420,43 @@ impl<T: Clone + DeserializeOwned> Typed<T> {
     }
 }
 
+/// What a [`ScopeWalk`] reports: each read of a name no enclosing scope binds.
+trait ReadVisit {
+    /// An unbound read of `name`.
+    fn var(&mut self, name: &str);
+    /// An unbound attribute read `name.attr`. Returns true when the visitor
+    /// consumed it, so the root is not also reported as a bare read.
+    fn member(&mut self, _name: &str, _attr: &str) -> bool {
+        false
+    }
+    /// Whether the walk can stop early.
+    fn done(&self) -> bool {
+        false
+    }
+}
+
+/// The environment need: any unbound read of a fixed environment value or of
+/// the built-in `debug` callable.
+#[derive(Default)]
+struct NeedVisit {
+    needed: bool,
+}
+impl ReadVisit for NeedVisit {
+    fn var(&mut self, name: &str) {
+        if crate::context::ENVIRONMENT_NAMES.contains(&name) || name == "debug" {
+            self.needed = true;
+        }
+    }
+    fn done(&self) -> bool {
+        self.needed
+    }
+}
+
 /// A control-flow-insensitive, read-accurate walk over a parsed Jinja AST that
-/// marks whether the program can observe any of the five fixed environment
-/// values or the built-in `debug` callable.
+/// reports every read of a name no enclosing scope binds. The environment need
+/// uses it to mark whether the program can observe any of the five fixed
+/// environment values or the built-in `debug` callable, and the version
+/// built-in analysis uses it to classify reads of `toha_previous`.
 ///
 /// Soundness rules (design "Complete pre-interview analysis"): assignment
 /// right-hand sides are visited before their targets bind; lexical shadowing is
@@ -325,14 +468,14 @@ impl<T: Clone + DeserializeOwned> Typed<T> {
 /// need. When the include runtime (task 1061) lands, each included body's need
 /// unions into its containing body through this same walk; the real transitive
 /// include proof is that task's obligation, not a seam unit test here.
-struct NeedWalk {
-    needed: bool,
+struct ScopeWalk<'v, V: ReadVisit> {
+    visit: &'v mut V,
     scopes: Vec<std::collections::HashSet<String>>,
 }
-impl NeedWalk {
-    fn new() -> Self {
+impl<'v, V: ReadVisit> ScopeWalk<'v, V> {
+    fn new(visit: &'v mut V) -> Self {
         Self {
-            needed: false,
+            visit,
             scopes: vec![std::collections::HashSet::new()],
         }
     }
@@ -398,7 +541,7 @@ impl NeedWalk {
     }
     fn stmt(&mut self, stmt: &minijinja::machinery::ast::Stmt) {
         use minijinja::machinery::ast::Stmt;
-        if self.needed {
+        if self.visit.done() {
             return;
         }
         match stmt {
@@ -494,15 +637,13 @@ impl NeedWalk {
     }
     fn expr(&mut self, expr: &minijinja::machinery::ast::Expr) {
         use minijinja::machinery::ast::Expr;
-        if self.needed {
+        if self.visit.done() {
             return;
         }
         match expr {
             Expr::Var(var) => {
-                let id = var.id;
-                let sensitive = crate::context::ENVIRONMENT_NAMES.contains(&id) || id == "debug";
-                if sensitive && !self.bound(id) {
-                    self.needed = true;
+                if !self.bound(var.id) {
+                    self.visit.var(var.id);
                 }
             }
             Expr::Const(_) => {}
@@ -544,8 +685,17 @@ impl NeedWalk {
                     self.call_arg(arg);
                 }
             }
-            // An attribute name is a literal, not a root read.
-            Expr::GetAttr(g) => self.expr(&g.expr),
+            // An attribute name is a literal, not a root read. An attribute of
+            // an unbound name is offered to the visitor as a member read.
+            Expr::GetAttr(g) => {
+                if let Expr::Var(var) = &g.expr
+                    && !self.bound(var.id)
+                    && self.visit.member(var.id, g.name)
+                {
+                    return;
+                }
+                self.expr(&g.expr)
+            }
             // A dynamic subscript is a read; a literal string subscript is a
             // constant and contributes nothing.
             Expr::GetItem(g) => {
@@ -1097,13 +1247,12 @@ impl FileTmpl {
     pub fn references(&self) -> &HashSet<String> {
         &self.referenced_ids
     }
-    /// The undeclared references of the body and every partial it reaches,
-    /// with nested attribute chains preserved (see [`Tmpl::nested_references`]).
-    pub(crate) fn nested_references(&self) -> HashSet<String> {
+    /// The version built-in reads of the body and every partial it reaches.
+    pub(crate) fn version_reads(&self) -> VersionReads {
         self.env
             .templates()
-            .flat_map(|(_, template)| template.undeclared_variables(true))
-            .collect()
+            .map(|(_, template)| template_version_reads(template.source()))
+            .fold(VersionReads::default(), VersionReads::union)
     }
     pub fn render<S: Serialize>(&self, ctx: S) -> Result<String, RenderError> {
         self.env.get_template(&self.label)?.render(ctx)
