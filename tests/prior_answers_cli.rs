@@ -1213,3 +1213,27 @@ fn an_undeclared_git_template_saves_skipped_inputs_and_keeps_local_edits() {
         );
     }
 }
+
+#[test]
+fn a_skipped_answer_no_surface_reads_is_not_saved() {
+    let installed = install(
+        "",
+        &format!("{NAME}{LEVEL}"),
+        "",
+        "Hello {{ name }}\n",
+        json!({ "name": "sample", "level": "tracked" }),
+    );
+    let target = installed.target.path();
+    let document = installed.update("", &format!("{NAME}{LEVEL_SKIPPED}"), "", "Hi {{ name }}\n");
+    assert_eq!(document["status"], "applied", "{document}");
+    assert_eq!(notes(target), "Hi sample\n");
+    let saved = record(target);
+    assert_eq!(
+        saved["$schema"],
+        toha::applied::SCHEMA_ID,
+        "nothing needs line 2"
+    );
+    let application = &saved["applications"][0];
+    assert_eq!(application["answers"], json!({ "name": "sample" }));
+    assert!(application.get("render_inputs").is_none(), "{application}");
+}
