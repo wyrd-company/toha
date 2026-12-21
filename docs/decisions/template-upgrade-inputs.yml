@@ -17,5 +17,5 @@ expected-outcomes:
     - Ordinary upgrades can reuse valid choices. A template can give one-time instructions even after removing a question.
     - A maintainer can intentionally select an older version and acknowledge the downgrade before applying it.
   negative:
-    - A committed record can contain a second copy of answer data for one generation. Removing an active answer does not erase it from the recorded render inputs or Git history.
+    - A possible read of previous answers can retain a copy of the map, including document answers, until the next replacement. A version-only read saves no previous answers. A skipped value persists separately only if a compiled surface can observe it and the template cannot reconstruct it from its own defaults.
     - Maintainers must update the template declaration themselves. A missing declaration leaves the release order unknown.
