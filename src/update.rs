@@ -342,10 +342,9 @@ fn cli_context(
     crate::cli::resolve::load_context(dirs, cwd).map_err(crate::resolve_error)
 }
 
-/// Map a merge result to the caller's result document. An update reports the
-/// canonical `applied`/`planned`/`already-current` document with its `merge`
-/// member (the changed paths and any conflicts) and, when it saved one, a
-/// `record` member and the messages from that apply.
+/// Map a merge result to the caller's result document. Planned and written
+/// results carry reached messages and merge details. Written results also
+/// name the saved record.
 fn merged_outcome(merged: Merged, ctx: &Context, messages: &[String]) -> Outcome {
     match merged {
         Merged::AlreadyCurrent => {
@@ -356,7 +355,7 @@ fn merged_outcome(merged: Merged, ctx: &Context, messages: &[String]) -> Outcome
         Merged::NeedsTrust => {
             let mut document = toha::protocol::shell("planned", ctx);
             document["files"] = json!([]);
-            document["messages"] = json!([]);
+            document["messages"] = json!(messages);
             document["hooks"] = json!([]);
             document["trusted"] = json!(false);
             document["merge"] = json!({ "changes": [], "conflicted": [] });
@@ -365,7 +364,7 @@ fn merged_outcome(merged: Merged, ctx: &Context, messages: &[String]) -> Outcome
         Merged::Planned { changes } => {
             let mut document = toha::protocol::shell("planned", ctx);
             document["files"] = json!([]);
-            document["messages"] = json!([]);
+            document["messages"] = json!(messages);
             document["hooks"] = json!([]);
             document["trusted"] = json!(true);
             document["merge"] = merge_member(&changes, &[]);

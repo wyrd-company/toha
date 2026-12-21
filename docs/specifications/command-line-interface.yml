@@ -359,6 +359,8 @@ description: >-
   Person and completed staged-agent updates print template, target, changes,
   conflicts, messages and the record path. Previews say no changes were written.
 
+  A scripted update preview includes the interview messages and the rendered `before-apply` message when present.
+
   An `applied` update includes the rendered `after-apply` message in `messages` when the template supplies it.
 
   Parts. --with PART and --without PART are repeatable on apply and stage.

@@ -347,6 +347,7 @@ commands:
             document carries a `record` member; an update (`--update` or
             `--baseline`) carries a `record` and a `merge` member, and reports
             `already-current` when the re-render equals the base.
+            A `planned` update includes interview and rendered `before-apply` messages in `messages`.
             An `applied` update includes the template's rendered `after-apply` message in `messages` when present.
           machine-readable: true
       exit-codes:

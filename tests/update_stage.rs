@@ -741,6 +741,19 @@ fn assert_preview_messages(text: &str) {
     );
 }
 
+fn assert_scripted_messages(document: &Value, expected: &[&str]) {
+    assert_eq!(
+        document["messages"],
+        serde_json::json!(expected),
+        "{document}"
+    );
+    let validator = jsonschema::options()
+        .with_draft(jsonschema::Draft::Draft202012)
+        .build(toha::protocol::protocol_schema())
+        .unwrap();
+    assert!(validator.is_valid(document), "{document}");
+}
+
 /// A completed staged update (`apply --from ID` staged and completed) previews
 /// under `apply PATH --dry-run`: the document reports `planned`, the hook does
 /// not run, and the target, index, refs, and staged record are byte-identical
@@ -787,6 +800,33 @@ fn apply_dry_run_on_a_completed_staged_update_previews_and_preserves_everything(
     )
     .unwrap();
 
+    let env_color = envelope(
+        iso.path(),
+        "color.json",
+        &formal,
+        serde_json::json!({ "color": "blue" }),
+    );
+    let before = capture_state(iso.path(), target.path());
+    let untrusted = support::isolated_command(iso.path())
+        .arg("apply")
+        .arg(support::refresh_template(&address))
+        .arg(target.path())
+        .arg("--update")
+        .arg("--answers")
+        .arg(&env_color)
+        .output()
+        .unwrap();
+    assert_eq!(untrusted.status.code(), Some(0), "{untrusted:?}");
+    let document: Value = serde_json::from_slice(&untrusted.stdout).unwrap();
+    assert_eq!(document["status"], "planned", "{document}");
+    assert_eq!(document["trusted"], false, "{document}");
+    assert_scripted_messages(&document, &["Interview message", "Before message"]);
+    assert_eq!(before, capture_state(iso.path(), target.path()));
+    assert!(
+        !marker.exists(),
+        "the untrusted preview must never run hooks"
+    );
+
     // Stage with --trust so the hook is trusted; the replay asks only `color`.
     let mut stage = support::isolated_command(iso.path());
     stage
@@ -800,12 +840,6 @@ fn apply_dry_run_on_a_completed_staged_update_previews_and_preserves_everything(
 
     // Answer the new question through the agent continue route, completing the
     // staged update.
-    let env_color = envelope(
-        iso.path(),
-        "color.json",
-        &formal,
-        serde_json::json!({ "color": "blue" }),
-    );
     let mut cont = support::isolated_command(iso.path());
     cont.arg("continue").arg(target.path()).arg(&env_color);
     assert_eq!(cont.output().unwrap().status.code(), Some(0), "continue");
@@ -1201,7 +1235,7 @@ fn hook_free_staged_update_previews_suppress_after_apply_but_real_apply_retains_
 }
 
 #[test]
-fn scripted_update_reports_messages_only_on_written_results() {
+fn scripted_update_reports_messages_for_previews_and_written_results() {
     hook_free_update_messages(true);
 }
 
@@ -1274,17 +1308,12 @@ fn hook_free_update_messages(scripted: bool) {
                 if preview { "planned" } else { "applied" },
                 "{document}"
             );
-            let messages = if preview {
-                serde_json::json!([])
+            let messages: &[&str] = if preview {
+                &["Interview message", "Before message"]
             } else {
-                serde_json::json!(["Interview message", "Before message", "After message"])
+                &["Interview message", "Before message", "After message"]
             };
-            assert_eq!(document["messages"], messages, "{document}");
-            let validator = jsonschema::options()
-                .with_draft(jsonschema::Draft::Draft202012)
-                .build(toha::protocol::protocol_schema())
-                .unwrap();
-            assert!(validator.is_valid(&document), "{document}");
+            assert_scripted_messages(&document, messages);
         } else {
             let text = String::from_utf8(output.stdout).unwrap();
             if preview {
