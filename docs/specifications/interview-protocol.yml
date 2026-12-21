@@ -243,6 +243,8 @@ description: >-
 
   Both dry-run and untrusted update previews report interview and rendered `before-apply` messages in `messages`.
 
+  An already-current update omits the `after-apply` instructions.
+
   Completion results have an application member with prior_revision and
   resolved_revision (null, {commit: SHA}, or {content_digest: SHA256}), and
   parts_added and parts_removed arrays. A fresh apply has no prior revision

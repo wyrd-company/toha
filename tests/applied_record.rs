@@ -482,6 +482,106 @@ fn update_replays_the_record_and_never_creates_refs_or_rewrites_an_already_curre
 
 #[cfg(unix)]
 #[test]
+fn already_current_updates_keep_reached_messages_but_omit_after_apply() {
+    let iso = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    template(
+        source.path(),
+        &format!(
+            "{QUESTION}{}",
+            "  - message: Interview note\n\
+             messages:\n  before-apply: Before update\n  after-apply: Update finished\n\
+             hooks:\n  - id: setup\n    run: [sh, '-c', 'exit 7']\n    allow-failure: true\n  - run: [sh, '-c', 'exit 0']\n    when: setup.exit_code == 7\n"
+        ),
+        "first {{ label }}\n",
+    );
+    repository(source.path());
+    repository(root.path());
+    let address = support::file_url(source.path());
+    document(&run(
+        iso.path(),
+        &address,
+        root.path(),
+        json!({"label":"sample"}),
+        &["--trust"],
+    ));
+    commit(root.path());
+    std::fs::write(
+        source.path().join("template/result.txt"),
+        "second {{ label }}\n",
+    )
+    .unwrap();
+    commit(source.path());
+    let next = format!("{address}@{}", git(source.path(), &["rev-parse", "HEAD"]));
+    let written = document(&run(
+        iso.path(),
+        &next,
+        root.path(),
+        json!({}),
+        &["--update", "--trust"],
+    ));
+    assert_eq!(written["status"], "applied", "{written}");
+    assert_eq!(
+        written["messages"],
+        json!(["Interview note", "Before update", "Update finished"])
+    );
+    commit(root.path());
+    let record_path = root.path().join(".toha.json");
+    let before = std::fs::read(&record_path).unwrap();
+
+    let person = support::isolated_command(iso.path())
+        .args(["apply", &next])
+        .arg(root.path())
+        .args(["--update", "--trust"])
+        .output()
+        .unwrap();
+    assert_eq!(std::fs::read(&record_path).unwrap(), before);
+    let stage = support::isolated_command(iso.path())
+        .args(["stage", &next])
+        .arg(root.path())
+        .args(["--update", "--trust", "--async"])
+        .output()
+        .unwrap();
+    assert!(stage.status.success(), "{stage:?}");
+    let staged = support::isolated_command(iso.path())
+        .arg("apply")
+        .arg(root.path())
+        .arg("--trust")
+        .output()
+        .unwrap();
+    assert_eq!(std::fs::read(&record_path).unwrap(), before);
+    for output in [person, staged] {
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        for message in [
+            "Already current.",
+            "Interview note",
+            "Before update",
+            "Hook setup failed (exit 7); failure was allowed.",
+        ] {
+            assert_eq!(text.matches(message).count(), 1, "{text}");
+        }
+        assert!(!text.contains("Update finished"), "{text}");
+    }
+
+    let current = document(&run(
+        iso.path(),
+        &next,
+        root.path(),
+        json!({}),
+        &["--update", "--trust"],
+    ));
+    assert_eq!(current["status"], "already-current", "{current}");
+    for member in ["messages", "hooks", "record"] {
+        assert!(current.get(member).is_none(), "{current}");
+    }
+    assert_eq!(std::fs::read(&record_path).unwrap(), before);
+    assert!(git(root.path(), &["status", "--porcelain"]).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
 fn failed_scripted_update_emits_no_after_apply_message() {
     let iso = tempfile::tempdir().unwrap();
     let source = tempfile::tempdir().unwrap();

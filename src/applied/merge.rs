@@ -223,7 +223,6 @@ pub(crate) fn merge_apply_reported_with_force(
         }
     })?;
 
-    report.messages.extend(candidate_report.messages);
     report.hooks = candidate_report.hooks;
     if missing_directories.is_empty()
         && let Base::Application(base_application) = &base
@@ -233,6 +232,9 @@ pub(crate) fn merge_apply_reported_with_force(
     }
     crate::plan::check_directories(&directories, &target_path).map_err(MergeError::Io)?;
     let mut merged = merge_inner(project, &base, &new, &options, &directories)?;
+    if matches!(merged, Merged::Written { .. }) {
+        report.messages.extend(candidate_report.messages);
+    }
     if let Merged::Planned { changes } | Merged::Written { changes, .. } = &mut merged {
         for directory in &missing_directories {
             changes.push(Change {
