@@ -704,8 +704,9 @@ fn restore_merge_base(
     )
     .map_err(|e| failure(e.to_string()))?
     .with_recorded(application.context.clone());
-    // An entry that read a version built-in restores the previous version it
-    // saved; any other entry renders with its original namespace.
+    // An entry that read a version built-in restores the previous members it
+    // saved; any other entry renders with its original namespace. A member a
+    // compiled surface can read must have been saved.
     let context = match &application.render_inputs {
         Some(inputs) if inputs.projection => {
             let reads = template.builtin_reads();
@@ -728,7 +729,16 @@ fn restore_merge_base(
                 }
                 None => false,
             };
-            context.with_previous(PreviousApplication::new(exists, version))
+            let answers = match previous.and_then(|previous| previous.answers.clone()) {
+                Some(answers) => answers,
+                None if reads.previous_answers => {
+                    return Err(failure(
+                        "referenced previous answers are missing from the record".into(),
+                    ));
+                }
+                None => Default::default(),
+            };
+            context.with_previous(PreviousApplication::new(exists, version, answers))
         }
         _ => context.with_original_namespace(),
     };

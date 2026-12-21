@@ -243,7 +243,7 @@ impl PathOwnership {
 
 /// Inputs a historical render reads that the rest of the entry does not hold.
 /// Recorded only for a reproducible revision (a Git commit or content digest).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct RenderInputs {
     /// `projection: 2`: the entry rendered with the version built-ins
     /// projected. An entry without it is restored with its original namespace.
@@ -255,17 +255,50 @@ pub(crate) struct RenderInputs {
     pub(crate) skipped: Option<BTreeMap<String, Value>>,
 }
 
+/// Answer values stay out of diagnostics: only their ids are shown.
+impl std::fmt::Debug for RenderInputs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RenderInputs")
+            .field("projection", &self.projection)
+            .field("previous", &self.previous)
+            .field(
+                "skipped_ids",
+                &self
+                    .skipped
+                    .as_ref()
+                    .map(|skipped| skipped.keys().collect::<Vec<_>>()),
+            )
+            .finish()
+    }
+}
+
 /// The `toha_previous` members a render read.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct PreviousInputs {
     /// Whether a previous application existed, when the render could read it.
     pub(crate) exists: Option<bool>,
     /// `Some(None)` records an explicit null: the previous application declared
     /// no version, or there was none.
     pub(crate) version: Option<Option<crate::TemplateVersion>>,
-    /// The raw previous answers. Reserved for the prior-answer support; read
-    /// and written back unchanged here.
+    /// The previous application's raw recorded answers, saved when a render
+    /// could read the map.
     pub(crate) answers: Option<BTreeMap<String, Value>>,
+}
+
+impl std::fmt::Debug for PreviousInputs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreviousInputs")
+            .field("exists", &self.exists)
+            .field("version", &self.version)
+            .field(
+                "answer_ids",
+                &self
+                    .answers
+                    .as_ref()
+                    .map(|answers| answers.keys().collect::<Vec<_>>()),
+            )
+            .finish()
+    }
 }
 
 impl RenderInputs {

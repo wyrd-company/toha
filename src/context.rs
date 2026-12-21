@@ -126,26 +126,52 @@ enum VersionProjection {
 
 /// The application an update or baseline replaces, as the template reads it
 /// through `toha_previous`. A fresh apply, a new target seeded by `--like` and
-/// a first adoption have none: `toha_previous.exists` is false and
-/// `toha_previous.version` is `none`.
-///
-/// `toha_previous.answers`, the raw recorded answers, is reserved for the
-/// prior-answer support; this carrier projects presence and the version only.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// a first adoption have none: `toha_previous.exists` is false,
+/// `toha_previous.version` is `none` and `toha_previous.answers` is empty.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct PreviousApplication {
     exists: bool,
     version: Option<crate::TemplateVersion>,
+    /// The raw answers the entry recorded, before overrides, formatting,
+    /// configuration or re-answering. A missing key stays absent and an
+    /// explicit null stays present.
+    answers: BTreeMap<String, Value>,
+}
+
+/// Answer values stay out of diagnostics: only their ids are shown.
+impl std::fmt::Debug for PreviousApplication {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreviousApplication")
+            .field("exists", &self.exists)
+            .field("version", &self.version)
+            .field("answer_ids", &self.answers.keys().collect::<Vec<_>>())
+            .finish()
+    }
 }
 
 impl PreviousApplication {
-    pub(crate) fn new(exists: bool, version: Option<crate::TemplateVersion>) -> Self {
-        Self { exists, version }
+    pub(crate) fn new(
+        exists: bool,
+        version: Option<crate::TemplateVersion>,
+        answers: BTreeMap<String, Value>,
+    ) -> Self {
+        Self {
+            exists,
+            version,
+            answers,
+        }
     }
 
     /// The previous application recorded by `application`: it exists, even
-    /// when it declared no version and recorded no answers.
+    /// when it declared no version and recorded no answers. Its answers are
+    /// the entry's recorded map, document values and retired ids included;
+    /// parts, context and the entry's own render inputs stay outside.
     pub(crate) fn of(application: &crate::applied::Application) -> Self {
-        Self::new(true, application.template_version().cloned())
+        Self::new(
+            true,
+            application.template_version().cloned(),
+            application.answers.clone(),
+        )
     }
 
     /// Whether a previous application exists for this source and target.
@@ -159,10 +185,17 @@ impl PreviousApplication {
         self.version.as_ref()
     }
 
+    /// The previous application's raw recorded answers, empty when there is
+    /// no previous application.
+    pub(crate) fn answers(&self) -> &BTreeMap<String, Value> {
+        &self.answers
+    }
+
     fn project(&self) -> Value {
         serde_json::json!({
             "exists": self.exists,
             "version": self.version.as_ref().map(ToString::to_string),
+            "answers": self.answers,
         })
     }
 }
@@ -1120,21 +1153,36 @@ ID_LIKE=\"debian ubuntu\"
             context.project_versions(&template, &mut out);
             out
         };
-        let previous =
-            PreviousApplication::new(true, Some(crate::TemplateVersion::parse("1.0.0").unwrap()));
-        let current = project(&current_context().with_previous(previous));
+        let previous = PreviousApplication::new(
+            true,
+            Some(crate::TemplateVersion::parse("1.0.0").unwrap()),
+            BTreeMap::from([
+                ("level".to_owned(), Value::String("tracked".into())),
+                ("retired".to_owned(), Value::Null),
+            ]),
+        );
+        let current = project(&current_context().with_previous(previous.clone()));
         assert_eq!(
             current["toha_template_version"],
             Value::String("2.0.0".into())
         );
         assert_eq!(
             current["toha_previous"],
-            serde_json::json!({ "exists": true, "version": "1.0.0" })
+            serde_json::json!({
+                "exists": true,
+                "version": "1.0.0",
+                "answers": { "level": "tracked", "retired": null }
+            })
+        );
+        let debug = format!("{previous:?}");
+        assert!(
+            debug.contains("level") && !debug.contains("tracked"),
+            "answer values stay out of Debug: {debug}"
         );
         let fresh = project(&current_context());
         assert_eq!(
             fresh["toha_previous"],
-            serde_json::json!({ "exists": false, "version": null })
+            serde_json::json!({ "exists": false, "version": null, "answers": {} })
         );
         assert!(
             project(&current_context().with_original_namespace()).is_empty(),

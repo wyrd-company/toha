@@ -74,18 +74,20 @@ impl VersionInputs {
         let reads = template.builtin_reads();
         let previous = context.and_then(|context| context.previous());
         // Save only the members a compiled surface can read: presence for an
-        // exists-only read, the version for a version read, both for a read of
-        // the whole object. Never the answers here.
+        // exists-only read, the version for a version read, the answers map for
+        // an answers read (empty for a fresh application), every member for a
+        // read of the whole object.
         let render_inputs = match previous {
             Some(previous) if reads.any() => Some(RenderInputs {
                 projection: true,
-                previous: (reads.previous_exists || reads.previous_version).then(|| {
-                    PreviousInputs {
+                previous: (reads.previous_exists
+                    || reads.previous_version
+                    || reads.previous_answers)
+                    .then(|| PreviousInputs {
                         exists: reads.previous_exists.then(|| previous.exists()),
                         version: reads.previous_version.then(|| previous.version().cloned()),
-                        answers: None,
-                    }
-                }),
+                        answers: reads.previous_answers.then(|| previous.answers().clone()),
+                    }),
                 skipped: None,
             }),
             _ => None,
