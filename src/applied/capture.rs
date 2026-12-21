@@ -881,6 +881,53 @@ mod render_input_tests {
         }
     }
 
+    /// A skipped `git` answer the bank supplied is saved as the record keeps
+    /// answers: without URL user information. Debug output shows ids only.
+    #[test]
+    fn a_saved_skipped_git_answer_loses_its_user_information() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("template")).unwrap();
+        std::fs::write(
+            dir.path().join("template.yml"),
+            "name: w\ninterview:\n  - { id: remote, type: git, prompt: Remote?, when: \"false\" }\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("template/a.txt"), "{{ remote }}").unwrap();
+        let template = crate::Template::load(dir.path()).unwrap();
+        let seed = crate::interview::Seed {
+            now: "2026-01-01T00:00:00+00:00[UTC]".parse().unwrap(),
+            defaults: indexmap::IndexMap::from([(
+                crate::template::Id::parse("remote").unwrap(),
+                crate::interview::RawAnswer(serde_json::json!(
+                    "https://someone@example.invalid/repo.git"
+                )),
+            )]),
+            context: crate::context::InvocationContext::for_target(
+                crate::staging::canonical_target(dir.path()).unwrap(),
+            ),
+        };
+        let crate::Interview::Complete(completed) =
+            crate::Interview::start(&template, seed).unwrap()
+        else {
+            panic!("a skipped-only interview completes at start");
+        };
+        let versions = VersionInputs::derive(&template, &completed);
+        let inputs = versions.render_inputs.expect("the skipped answer is saved");
+        assert!(!inputs.projection);
+        assert_eq!(
+            inputs.skipped,
+            Some(BTreeMap::from([(
+                "remote".to_owned(),
+                serde_json::json!("https://example.invalid/repo.git")
+            )]))
+        );
+        let debug = format!("{inputs:?}");
+        assert!(
+            debug.contains("remote") && !debug.contains("example.invalid"),
+            "{debug}"
+        );
+    }
+
     /// A Git commit and a content digest keep the saved inputs of an
     /// undeclared template; a folder revision, which has no reproducible merge
     /// base, records none.
