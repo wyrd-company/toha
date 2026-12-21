@@ -115,9 +115,10 @@ acceptance. Each step names the tool that owns it; see
    ```
 
 2. Apply the release and refresh both lockfiles. `intentional apply` writes
-   `Cargo.toml`, `CHANGELOG.md` and the versions in `docs/user/docs.yml`, and
-   consumes the intents. Refresh the `toha` path-package entry in both the
-   root and independent consumer lockfiles that Intentional does not project:
+   `Cargo.toml`, `CHANGELOG.md` and the versions in `docs/user/docs.yml`, writes
+   `docs/user/CHANGELOG.md` when the plan releases `toha-docs`, and consumes the
+   intents. Refresh the `toha` path-package entry in both the root and
+   independent consumer lockfiles that Intentional does not project:
 
    ```sh
    intentional apply --dry-run
@@ -131,8 +132,12 @@ acceptance. Each step names the tool that owns it; see
    bookkeeping. Investigate dependency graph changes before continuing.
 
 3. Commit the applied release as one commit: `Cargo.toml`, `Cargo.lock`,
-   `tests/consumer/Cargo.lock`, `CHANGELOG.md`, `docs/user/docs.yml`, and the
-   consumed intent deletions.
+   `tests/consumer/Cargo.lock`, `CHANGELOG.md`, `docs/user/docs.yml`,
+   `docs/user/CHANGELOG.md` when the plan releases `toha-docs`, and the consumed
+   intent deletions. `git status` then shows only the sealed
+   `release-plan.json`. When a docs release leaves its docs changelog out of the
+   commit, the tag dry run on that commit fails with `applied release does not
+   match recovered release plan`.
 
 4. Validate the applied commit. `intentional status` reports no pending intents,
    tag authority at the previous version, and manifest drift at the new version;
