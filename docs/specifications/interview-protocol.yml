@@ -245,6 +245,8 @@ description: >-
 
   An already-current update omits the `after-apply` instructions.
 
+  A written scripted update reports executed hooks in order using the same `hooks` entries as a fresh apply.
+
   Completion results have an application member with prior_revision and
   resolved_revision (null, {commit: SHA}, or {content_digest: SHA256}), and
   parts_added and parts_removed arrays. A fresh apply has no prior revision

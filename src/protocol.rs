@@ -210,6 +210,15 @@ pub struct AppliedHook {
     pub exit_code: Option<i32>,
     pub success: bool,
 }
+impl From<&crate::apply::HookReport> for AppliedHook {
+    fn from(hook: &crate::apply::HookReport) -> Self {
+        Self {
+            id: hook.id.as_ref().map(ToString::to_string),
+            exit_code: hook.exit_code,
+            success: hook.success,
+        }
+    }
+}
 /// The record of a completed apply, built by the CLI from the plan, the written
 /// paths, the completed interview's messages, and the hooks that ran. The
 /// scripted route serializes it as the `applied` result document.

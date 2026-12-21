@@ -21,8 +21,8 @@ use serde_json::{Value, json};
 use std::io::IsTerminal;
 use toha::hook::ProcessRunner;
 
-use toha::applied::{Action, Change, ConflictKind, Merged, RepoPath, UpdateDrive};
-use toha::protocol::Context;
+use toha::applied::{Action, Change, ConflictKind, Merged, RepoPath, UpdateDrive, UpdateReport};
+use toha::protocol::{self, AppliedHook, ApplyReport, Context};
 
 use crate::{Dirs, Outcome, read_answers_text, requirement_error, setup};
 
@@ -300,7 +300,7 @@ pub(crate) fn finish_merge(
     };
     match session.apply_with_options(&completed, options, runner, store) {
         Ok((merged, report)) => {
-            let outcome = match merged_outcome(merged, &ctx, &report.messages) {
+            let outcome = match merged_outcome(merged, &ctx, &report) {
                 Outcome::Document(document, code) => {
                     Outcome::Document(crate::with_application(document, &metadata), code)
                 }
@@ -344,27 +344,27 @@ fn cli_context(
 
 /// Map a merge result to the caller's result document. Planned and written
 /// results carry reached messages and merge details. Written results also
-/// name the saved record.
-fn merged_outcome(merged: Merged, ctx: &Context, messages: &[String]) -> Outcome {
+/// name the saved record and report the hooks that ran.
+fn merged_outcome(merged: Merged, ctx: &Context, report: &UpdateReport) -> Outcome {
     match merged {
         Merged::AlreadyCurrent => {
-            let document = toha::protocol::shell("already-current", ctx);
+            let document = protocol::shell("already-current", ctx);
             Outcome::Document(document, 0)
         }
         // An untrusted update previews the plan and writes nothing, like a dry run.
         Merged::NeedsTrust => {
-            let mut document = toha::protocol::shell("planned", ctx);
+            let mut document = protocol::shell("planned", ctx);
             document["files"] = json!([]);
-            document["messages"] = json!(messages);
+            document["messages"] = json!(report.messages);
             document["hooks"] = json!([]);
             document["trusted"] = json!(false);
             document["merge"] = json!({ "changes": [], "conflicted": [] });
             Outcome::Document(document, 0)
         }
         Merged::Planned { changes } => {
-            let mut document = toha::protocol::shell("planned", ctx);
+            let mut document = protocol::shell("planned", ctx);
             document["files"] = json!([]);
-            document["messages"] = json!(messages);
+            document["messages"] = json!(report.messages);
             document["hooks"] = json!([]);
             document["trusted"] = json!(true);
             document["merge"] = merge_member(&changes, &[]);
@@ -375,10 +375,15 @@ fn merged_outcome(merged: Merged, ctx: &Context, messages: &[String]) -> Outcome
             changes,
             conflicted,
         } => {
-            let mut document = toha::protocol::shell("applied", ctx);
-            document["files"] = json!([]);
-            document["messages"] = json!(messages);
-            document["hooks"] = json!([]);
+            let mut document = protocol::applied_document(
+                &ApplyReport {
+                    files: vec![],
+                    messages: report.messages.clone(),
+                    hooks: report.hooks.iter().map(AppliedHook::from).collect(),
+                    git: None,
+                },
+                ctx,
+            );
             document["record"] = json!({ "path": record });
             document["merge"] = merge_member(&changes, &conflicted);
             Outcome::Document(document, 0)

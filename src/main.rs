@@ -1801,14 +1801,7 @@ fn scripted_completed(
                     })
                     .collect(),
                 messages,
-                hooks: hooks
-                    .iter()
-                    .map(|hook| AppliedHook {
-                        id: hook.id.as_ref().map(ToString::to_string),
-                        exit_code: hook.exit_code,
-                        success: hook.success,
-                    })
-                    .collect(),
+                hooks: hooks.iter().map(AppliedHook::from).collect(),
                 git: git.as_ref().map(|g| g.setup.clone()),
             };
             let mut document = with_application(

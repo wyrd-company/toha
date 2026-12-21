@@ -349,6 +349,7 @@ commands:
             `already-current` when the re-render equals the base.
             A `planned` update includes interview and rendered `before-apply` messages in `messages`.
             An `applied` update includes the template's rendered `after-apply` message in `messages` when present.
+            The `hooks` array in an `applied` update reports executed hook outcomes in order.
           machine-readable: true
       exit-codes:
         - code: 0

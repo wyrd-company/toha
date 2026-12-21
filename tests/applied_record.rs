@@ -468,6 +468,7 @@ fn update_replays_the_record_and_never_creates_refs_or_rewrites_an_already_curre
     ));
     assert_eq!(result["status"], "applied");
     assert_eq!(result["messages"], json!([]), "{result}");
+    assert_eq!(result["hooks"], json!([]), "{result}");
     assert_eq!(
         std::fs::read_to_string(root.path().join("result.txt")).unwrap(),
         "second sample\n"
@@ -578,6 +579,76 @@ fn already_current_updates_keep_reached_messages_but_omit_after_apply() {
     }
     assert_eq!(std::fs::read(&record_path).unwrap(), before);
     assert!(git(root.path(), &["status", "--porcelain"]).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn scripted_update_reports_the_same_ordered_hook_outcomes_as_fresh_apply() {
+    let iso = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let hook_config = r#"hooks:
+  - id: setup
+    run: [sh, '-c', 'printf private-hook-stdout; printf private-hook-stderr >&2']
+    capture: [stdout, stderr]
+  - id: fallback
+    run: [sh, '-c', 'printf visible-hook-output; exit 7']
+    allow-failure: true
+  - run: [sh, '-c', 'exit 0']
+    when: fallback.exit_code == 7
+messages:
+  after-apply: 'Captured {{ setup.stdout | length }} and {{ setup.stderr | length }} bytes'
+"#;
+    template(
+        source.path(),
+        &format!("{QUESTION}{hook_config}"),
+        "first {{ label }}\n",
+    );
+    repository(source.path());
+    repository(root.path());
+    let address = support::file_url(source.path());
+    let fresh = run(
+        iso.path(),
+        &address,
+        root.path(),
+        json!({"label":"sample"}),
+        &["--trust"],
+    );
+    assert!(fresh.status.success(), "{fresh:?}");
+    commit(root.path());
+    std::fs::write(
+        source.path().join("template/result.txt"),
+        "second {{ label }}\n",
+    )
+    .unwrap();
+    commit(source.path());
+    let next = format!("{address}@{}", git(source.path(), &["rev-parse", "HEAD"]));
+    let update = run(
+        iso.path(),
+        &next,
+        root.path(),
+        json!({}),
+        &["--update", "--trust"],
+    );
+
+    let validator = jsonschema::options()
+        .with_draft(jsonschema::Draft::Draft202012)
+        .build(toha::protocol::protocol_schema())
+        .unwrap();
+    let expected = json!([
+        {"id": "setup", "exit_code": 0, "success": true},
+        {"id": "fallback", "exit_code": 7, "success": false},
+        {"id": null, "exit_code": 0, "success": true}
+    ]);
+    for output in [fresh, update] {
+        assert!(output.status.success(), "{output:?}");
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["status"], "applied", "{result}");
+        assert_eq!(result["hooks"], expected, "{result}");
+        assert!(validator.is_valid(&result), "{result}");
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("private-hook-"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("visible-hook-output"));
+    }
 }
 
 #[cfg(unix)]
