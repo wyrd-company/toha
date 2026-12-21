@@ -1,6 +1,6 @@
 $schema: https://refinery.systems/ontology/decision-record
 description: >-
-  A docs tag pushed with its release tag started Publish docs while CD was still building the GitHub Release that the wyrd.foo publisher reads. The publisher waited its 10 minutes and failed for the 0.4.2 and 0.5.1 docs tags, which each needed a re-run. An independent docs tag describes an existing toha version but has no CD run of its own. Review then showed that a GitHub Release appears minutes before CD's channel jobs finish, and that the publisher writes whatever revision it is given, so a delayed or re-run CD publication could replace newer docs. GitHub also keeps one queued run per concurrency group and cancels it when another queues, so a run that publishes nothing can replace the queued run that would have published.
+  A docs tag pushed with its release tag started Publish docs while CD was still building the GitHub Release that the wyrd.foo publisher reads. The publisher waited its 10 minutes and failed for the 0.4.2 and 0.5.1 docs tags, which each needed a re-run. An independent docs tag describes an existing toha version but has no CD run of its own. Review then showed that a GitHub Release appears minutes before CD's channel jobs finish, and that the publisher writes whatever revision it is given, so a delayed or re-run CD publication could replace newer docs. GitHub also keeps one queued run per concurrency group and cancels it when another queues, so a run that publishes nothing can replace the queued run that would have published. The wyrd.foo publisher has such a group of its own per calling repository, so manual and automatic publish jobs share it whatever the calling workflow does.
 considered-options:
   "1": >-
     Let a docs-tag run wait for the CD run of its release by polling the Actions API, then publish the docs tag. Both runs would publish the same commit, the wait holds a runner for the whole CD run, and a delayed CD publication could still replace newer docs.
@@ -11,21 +11,27 @@ considered-options:
   "4": >-
     Count a toha version as released once a CD run from a push of its release tag has succeeded for the tag's commit. Publish only the revisions selected by the triggers that released something, serialized so the comparison with wyrd.foo holds at the write. A failed CD completion or an early docs tag that replaces the queued run of a successful CD loses that publication.
   "5": >-
-    As option 4, but every automatic run reconciles: whatever triggered it, it publishes the newest released revision when that is newer than the versions wyrd.foo shows, then reports its own outcome. A docs tag of an unreleased version on another commit is refused by a job that fails the run after the publish job. Manual runs keep a concurrency group of their own.
+    As option 4, but every automatic run reconciles: whatever triggered it, it publishes the newest released revision when that is newer than the versions wyrd.foo shows, then reports its own outcome. A docs tag of an unreleased version on another commit is refused by a job that fails the run after the publish job. Manual runs keep a concurrency group of their own, so their publish jobs meet automatic ones in the publisher's queue, where a manual one can cancel a queued automatic one or land between an automatic run's comparison and its write.
+  "6": >-
+    As option 5, but manual runs share the one group with automatic runs and reconcile first, then publish the ref they name with its feature settings. The group is held from the comparison through every publish job, so the publisher's queue never holds two toha publications. A queued manual run that another run replaces is cancelled.
+  "7": >-
+    Queue runs first in, first out instead of relying on GitHub's concurrency group: each run polls the Actions API and waits for every run that started before it, so nothing is ever cancelled. It replaces a documented GitHub behaviour with polling, holds a runner while waiting, and depends on the run list showing a run as soon as it starts.
 decision-outcome:
-  chosen-option: 5
+  chosen-option: 6
   justification: >-
-    Only a successful CD run shows that every channel of a release shipped, so it is the precondition for publishing docs that name that release. Choosing the newest released revision makes every automatic run converge on the same docs whatever order runs finish in, and comparing with wyrd.foo inside a serialized run means no run writes older docs than the site shows. Because every run in the shared group reconciles, a run replaced in the queue loses nothing: the run that replaces it makes the same choice.
+    Only a successful CD run shows that every channel of a release shipped, so it is the precondition for publishing docs that name that release. Choosing the newest released revision makes every automatic run converge on the same docs whatever order runs finish in, and comparing with wyrd.foo inside a serialized run means no run writes older docs than the site shows. Because every run in the shared group reconciles, a run replaced in the queue loses no automatic publication: the run that replaces it makes the same choice. Holding that group through every publish job keeps the publisher's own queue to one toha publication at a time, using only GitHub's documented concurrency instead of a polled queue.
 expected-outcomes:
   positive:
     - Both tags of a product release are pushed together. The docs publish once, after CD succeeds, and a failed CD run publishes nothing of its own.
     - An independent docs tag pushed before its release's CD run succeeds fails its run within seconds and names that CD run.
     - A delayed or re-run CD completion, or a late run for an older docs tag, publishes nothing once newer docs are out.
-    - A queued publication survives being replaced by any other automatic run, and a refused docs tag publishes with the first run after its version's CD run succeeds.
+    - A queued automatic publication survives being replaced by any other run, manual or automatic, and a refused docs tag publishes with the first run after its version's CD run succeeds.
+    - A manual run publishes the ref it names, with its feature settings, as the run's last write.
   negative:
     - A docs tag pushed alone before its release tag fails, although the release's CD run still publishes the same docs.
     - A product release's docs publish only after its CD run succeeds, or through a manual Publish docs run.
     - Every automatic run reads the CD run list and wyrd.foo's toha page; when either cannot be read, the run fails instead of publishing.
     - After a manual run publishes older docs on purpose, the next automatic run publishes the newest released revision again.
     - Reconciling runs wait for each other, and every CD completion, including the hand-started build runs, starts one that reads the CD run list and wyrd.foo.
-    - Manual runs do not wait for reconciling runs, so a manual publication and an automatic one that overlap finish in either order.
+    - A queued manual run that another run replaces is cancelled, shows as cancelled, and must be dispatched again.
+    - A manual run also publishes the newest released revision first when wyrd.foo is behind it, before the ref it names.
