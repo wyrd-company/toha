@@ -1274,3 +1274,98 @@ fn a_skipped_answer_no_surface_reads_is_not_saved() {
     assert_eq!(application["answers"], json!({ "name": "sample" }));
     assert!(application.get("render_inputs").is_none(), "{application}");
 }
+
+/// `apply SOURCE TARGET --update --answers FILE` with `answers`, unparsed.
+fn update_output(installed: &Installed, target: &Path, answers: Value) -> std::process::Output {
+    let answers = envelope(installed.iso.path(), "u.json", &installed.formal, answers);
+    support::isolated_command(installed.iso.path())
+        .arg("apply")
+        .arg(support::refresh_template(&installed.formal))
+        .arg(target)
+        .arg("--update")
+        .arg("--answers")
+        .arg(&answers)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn a_recorded_answer_that_no_longer_fits_a_skipped_question_names_its_source() {
+    let mode_text = "  - { id: mode, type: text, prompt: Mode }\n";
+    let gone = "  - { id: gone, type: text, prompt: Gone }\n";
+    let installed = install(
+        "1.0.0",
+        &format!("{NAME}{mode_text}{LEVEL}{gone}"),
+        "",
+        "Hello {{ name }}\n",
+        json!({ "name": "sample", "mode": "recorded-secret", "level": "tracked", "gone": "bye" }),
+    );
+    let target = installed.target.path();
+    // 2.0.0 skips `mode` as a confirm, keeps `level` as a compatible skip and
+    // removes `gone`.
+    let mode_confirm = "  - { id: mode, type: confirm, prompt: Mode?, when: \"false\" }\n";
+    write(
+        installed.template.path(),
+        "2.0.0",
+        &format!("{NAME}{mode_confirm}{LEVEL_SKIPPED}"),
+        "",
+        "{{ level }} {{ mode }}\nHello {{ name }}\n",
+    );
+    let before = snapshot(target);
+    let refused = |answers: Value, expected: &str, secret: &str| {
+        let output = update_output(&installed, target, answers);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert_eq!(stderr.trim_end(), expected);
+        assert!(!stderr.contains(secret), "the value stays out: {stderr}");
+        assert_eq!(snapshot(target), before, "{expected}");
+    };
+    refused(
+        json!({}),
+        "recorded answer for question \"mode\": must be true or false for a confirm question",
+        "recorded-secret",
+    );
+    refused(
+        json!({ "mode": "supplied-secret" }),
+        "supplied answer for question \"mode\": must be true or false for a confirm question",
+        "supplied-secret",
+    );
+
+    // A configured default is still refused where it is configured.
+    let config = installed.iso.path().join("config/toha/config.yml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(
+        &config,
+        format!(
+            "template-defaults:\n  {:?}:\n    mode: configured-secret\n",
+            installed.formal
+        ),
+    )
+    .unwrap();
+    let output = update_output(&installed, target, json!({}));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stderr.contains("template-defaults.")
+            && stderr.contains(".mode: must be true or false")
+            && !stderr.contains("recorded answer")
+            && !stderr.contains("configured-secret"),
+        "{stderr}"
+    );
+    assert_eq!(snapshot(target), before);
+    std::fs::remove_file(&config).unwrap();
+
+    // A value that fits settles the skipped question, and the compatible skip
+    // and the removed question update normally.
+    let output = update_output(&installed, target, json!({ "mode": true }));
+    let document = result_document(&output);
+    assert_eq!(document["status"], "applied", "{document}");
+    assert_eq!(notes(target), "tracked True\nHello sample\n");
+    let application = entry(target);
+    assert_eq!(application["answers"], json!({ "name": "sample" }));
+    assert_eq!(
+        application["render_inputs"],
+        json!({ "skipped": { "level": "tracked", "mode": true } })
+    );
+}

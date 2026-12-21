@@ -53,6 +53,18 @@ struct InterviewSeed {
     /// A historical merge-base render's saved skipped answers. Read only at the
     /// skip branch, ahead of the default bank; empty for every other render.
     historical: IndexMap<Id, Value>,
+    /// Which bank values an update took from the record or from the caller,
+    /// so a value that does not fit its question names its real source. An id
+    /// not listed keeps the generic configured-default attribution.
+    sources: IndexMap<Id, BankSource>,
+}
+/// Where an update's default bank value came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BankSource {
+    /// The answer the replaced application recorded.
+    Recorded,
+    /// An answer the caller supplied to the update.
+    Supplied,
 }
 #[derive(Debug, Clone)]
 enum DefaultBankEntry {
@@ -425,6 +437,13 @@ pub struct EvalError {
 }
 /// The `field` of an [`EvalError`] in a configured default.
 pub const CONFIGURED_DEFAULT: &str = "configured default";
+/// The `field` of an [`EvalError`] in an answer the applied record holds: a
+/// recorded answer an update offers, or a saved skipped answer a merge base
+/// restores.
+pub const RECORDED_ANSWER: &str = "recorded answer";
+/// The `field` of an [`EvalError`] in an answer the caller supplied to an
+/// update, which the update offers ahead of the recorded one.
+pub const SUPPLIED_ANSWER: &str = "supplied answer";
 /// Generic attribution retained after the flat configured value enters the engine.
 fn configured_default_source(id: &Id) -> String {
     format!("configured default for question \"{id}\"")
@@ -437,6 +456,13 @@ impl fmt::Display for EvalError {
                 .clone()
                 .unwrap_or_else(|| configured_default_source(&self.id));
             return write!(f, "{key}: {}", self.message);
+        }
+        if self.field == RECORDED_ANSWER || self.field == SUPPLIED_ANSWER {
+            return write!(
+                f,
+                "{} for question \"{}\": {}",
+                self.field, self.id, self.message
+            );
         }
         match (&self.expression, self.field) {
             (Some(source), _) => write!(
@@ -603,15 +629,43 @@ fn default_ready(q: &Question, a: &Answers, t: &Template, seed: &InterviewSeed) 
         }
     }
 }
-/// A raw default with answer semantics: an explicit null is the empty answer,
-/// any other value parses as the question's kind.
+/// A saved skipped answer with answer semantics: an explicit null is the
+/// empty answer, any other value parses as the question's kind.
 fn raw_default(id: &Id, kind: PromptKind, raw: Value) -> Result<Answer, EvalError> {
     if raw.is_null() {
         Ok(empty_answer(kind))
     } else {
         parse_kind(id, kind, raw)
     }
-    .map_err(|e| eval_error(id, CONFIGURED_DEFAULT, e.message))
+    .map_err(|e| bank_error(id, kind, Some(BankSource::Recorded), e.message))
+}
+/// A bank value that does not fit its question, attributed to its source and
+/// naming the expected answer; the value itself is never shown.
+fn bank_error(id: &Id, kind: PromptKind, source: Option<BankSource>, message: String) -> EvalError {
+    match source {
+        None => eval_error(id, CONFIGURED_DEFAULT, message),
+        Some(source) => eval_error(
+            id,
+            match source {
+                BankSource::Recorded => RECORDED_ANSWER,
+                BankSource::Supplied => SUPPLIED_ANSWER,
+            },
+            format!("{message} for a {} question", kind_name(kind)),
+        ),
+    }
+}
+/// The template `type` a question kind is declared with.
+fn kind_name(kind: PromptKind) -> &'static str {
+    match kind {
+        PromptKind::Document => "document",
+        PromptKind::Text => "text",
+        PromptKind::Multiline => "multiline",
+        PromptKind::Git => "git",
+        PromptKind::Confirm => "confirm",
+        PromptKind::Select => "select",
+        PromptKind::MultiSelect => "multiselect",
+        PromptKind::TextLoop => "looped text",
+    }
 }
 /// The raw value the default bank supplies to a skipped `q`, in the same
 /// precedence as [`render_default`]: none for a document question or for a
@@ -667,7 +721,7 @@ fn render_default(
         };
         return answer
             .map(|answer| Some(PreparedDefault { answer, source }))
-            .map_err(|e| eval_error(id, CONFIGURED_DEFAULT, e.message));
+            .map_err(|e| bank_error(id, kind, seed.sources.get(id).copied(), e.message));
     }
     let ctx = context(t, a, seed);
     match &q.kind {
@@ -1137,6 +1191,7 @@ impl Resolution {
                     .collect(),
                 context: None,
                 historical: IndexMap::new(),
+                sources: IndexMap::new(),
             },
         )
     }
@@ -1163,6 +1218,7 @@ impl Resolution {
                     .collect(),
                 context: Some(context),
                 historical: IndexMap::new(),
+                sources: IndexMap::new(),
             },
         )
     }
@@ -1224,6 +1280,7 @@ impl Resolution {
                     context: Some(context),
                     part_selection,
                     historical: IndexMap::new(),
+                    sources: IndexMap::new(),
                 },
             )
             .map(|interview| (interview, Vec::new()));
@@ -1267,6 +1324,7 @@ impl Resolution {
                 defaults,
                 context: Some(context),
                 historical: IndexMap::new(),
+                sources: IndexMap::new(),
             },
         )
         .map(|interview| (interview, warnings))
@@ -2121,6 +2179,30 @@ impl<'a> Interview<'a> {
         Self::start_with_selection(template, seed, template.part_selection.clone())
     }
 
+    /// Start an update's candidate interview with `seed`'s default bank and
+    /// the source of each value that came from the record or the caller.
+    pub(crate) fn start_update(
+        template: &'a Template,
+        seed: Seed,
+        sources: IndexMap<Id, BankSource>,
+    ) -> Result<Self, EvalError> {
+        Self::start_with_bank(
+            template,
+            InterviewSeed {
+                part_selection: template.part_selection.clone(),
+                now: seed.now,
+                defaults: seed
+                    .defaults
+                    .into_iter()
+                    .map(|(id, value)| (id, DefaultBankEntry::Seed(value)))
+                    .collect(),
+                context: Some(seed.context),
+                historical: IndexMap::new(),
+                sources,
+            },
+        )
+    }
+
     /// Start the historical render of a merge base: the recorded seed, with
     /// `skipped` taken at the skip branch ahead of any default. A missing id
     /// renders the template's own default; an explicit null is the empty
@@ -2142,6 +2224,7 @@ impl<'a> Interview<'a> {
                     .collect(),
                 context: Some(seed.context),
                 historical: skipped,
+                sources: IndexMap::new(),
             },
         )
     }
@@ -2163,6 +2246,7 @@ impl<'a> Interview<'a> {
                     .collect(),
                 context: Some(seed.context),
                 historical: IndexMap::new(),
+                sources: IndexMap::new(),
             },
         )
     }
@@ -2521,6 +2605,44 @@ mod skipped_input_tests {
         let fresh = complete(Interview::start(&template, seed(dir.path(), &[])).unwrap());
         assert_eq!(answer(&fresh, "level"), Answer::Text("fresh".into()));
         assert_eq!(fresh.banked_skips().count(), 0);
+    }
+
+    #[test]
+    fn a_bank_value_that_does_not_fit_names_its_source_without_the_value() {
+        let (dir, template) = template();
+        let level = Id::parse("level").unwrap();
+        let wrong = || seed(dir.path(), &[("level", Value::Bool(true))]);
+        let message = |result: Result<Interview<'_>, EvalError>| match result {
+            Err(error) => error.to_string(),
+            Ok(_) => panic!("a boolean cannot answer a text question"),
+        };
+        assert_eq!(
+            message(Interview::start(&template, wrong())),
+            "configured default for question \"level\": must be a string",
+            "a public seed keeps the generic attribution"
+        );
+        for (source, label) in [
+            (BankSource::Recorded, "recorded answer"),
+            (BankSource::Supplied, "supplied answer"),
+        ] {
+            assert_eq!(
+                message(Interview::start_update(
+                    &template,
+                    wrong(),
+                    IndexMap::from([(level.clone(), source)]),
+                )),
+                format!("{label} for question \"level\": must be a string for a text question")
+            );
+        }
+        assert_eq!(
+            message(Interview::start_historical(
+                &template,
+                seed(dir.path(), &[]),
+                IndexMap::from([(level.clone(), Value::Bool(true))]),
+            )),
+            "recorded answer for question \"level\": must be a string for a text question",
+            "a saved skipped answer is recorded data"
+        );
     }
 
     #[test]

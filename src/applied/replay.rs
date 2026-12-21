@@ -21,8 +21,8 @@ use std::collections::{HashMap, VecDeque};
 use indexmap::IndexMap;
 
 use crate::interview::{
-    AnswerError, CheckError, Completed, Ended, EvalError, Interview, Item, Pending, RawAnswer,
-    RawAnswers, Rejections, Seed,
+    AnswerError, BankSource, CheckError, Completed, Ended, EvalError, Interview, Item, Pending,
+    RawAnswer, RawAnswers, Rejections, Seed,
 };
 use crate::template::{Id, Template};
 
@@ -141,13 +141,26 @@ fn replay_resume_with_overrides<'a>(
     reanswer: bool,
 ) -> Result<Replay<'a>, EvalError> {
     let mut queue = update_queue(recorded, overrides, &seed.defaults);
-    // Keep the same precedence in prompt defaults as in the replay queue.
+    // Keep the same precedence in prompt defaults as in the replay queue, and
+    // remember which values came from the record or the caller so a value
+    // that does not fit its question names its source.
+    let mut sources = IndexMap::new();
     for submission in recorded {
         seed.defaults.extend(submission.clone());
+        sources.extend(
+            submission
+                .keys()
+                .map(|id| (id.clone(), BankSource::Recorded)),
+        );
     }
     seed.defaults.extend(overrides.clone());
+    sources.extend(
+        overrides
+            .keys()
+            .map(|id| (id.clone(), BankSource::Supplied)),
+    );
 
-    let mut interview = Interview::start(template, seed)?;
+    let mut interview = Interview::start_update(template, seed, sources)?;
     let mut submissions = Vec::new();
     // Replay the staged submissions already accepted, consuming the queue so a
     // recorded value a staged batch already used is not offered again when
