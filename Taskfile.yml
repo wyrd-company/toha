@@ -51,6 +51,7 @@ tasks:
         ryl check -c .ryl.yml .github/workflows/*.yml Taskfile.yml
         .intentional/config.yml docs/user/docs.yml scripts/release/nfpm.yml
       - intentional check
+      - scripts/release/check-docs-intent.sh
       - cargo test --locked --test release_contract
       - cargo test --locked --test docs_publication
       - cargo publish --dry-run --locked --allow-dirty --target-dir target/publish-check

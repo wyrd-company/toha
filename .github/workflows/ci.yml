@@ -108,3 +108,5 @@ jobs:
           ryl check -c .ryl.yml .github/workflows/*.yml Taskfile.yml
           .intentional/config.yml docs/user/docs.yml scripts/release/nfpm.yml
       - run: intentional check
+      - name: Require a toha-docs intent for changed public docs
+        run: scripts/release/check-docs-intent.sh
