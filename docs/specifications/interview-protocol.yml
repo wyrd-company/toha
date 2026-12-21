@@ -241,7 +241,12 @@ description: >-
   stores its selected target in seed and copies the entry in seed_entry;
   resume validates that copy as a one-entry applied record at line 2, rejecting
   malformed template_version or render_inputs members and a mismatched source
-  or target, and uses only its answers and parts.
+  or target, and uses only its answers and parts. A stage confirmed with
+  --allow-downgrade carries downgrade, {"installed": <version>, "incoming":
+  <version>}; resume admits a downgrade only when both exact strings match the
+  recomputed comparison. A scripted downgrade without the flag returns the
+  existing error document with kind input, exit 1, both versions in message and
+  the retry command in commands.
 
   Update result. Scripted updates report applied, planned or already-current.
   merge lists changed paths, actions and conflicts. A written result's record

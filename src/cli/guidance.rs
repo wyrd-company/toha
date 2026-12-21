@@ -281,9 +281,17 @@ impl<'a> Invocation<'a> {
                     // `--async` takes an optional value, so it follows the
                     // operands unless they need `--`.
                     Some(option) if !needs_separator(&operands) => {
-                        format!("{} {option}", toha("stage", &[], &operands))
+                        format!("{} {option}", toha("stage", extra_options, &operands))
                     }
-                    option => toha("stage", &option.into_iter().collect::<Vec<_>>(), &operands),
+                    option => toha(
+                        "stage",
+                        &extra_options
+                            .iter()
+                            .cloned()
+                            .chain(option)
+                            .collect::<Vec<_>>(),
+                        &operands,
+                    ),
                 }
             }
             Self::Apply {
@@ -854,6 +862,74 @@ pub fn update_drift(
     format!(
         "to overwrite them: {}",
         forced.command_with_options(&options)
+    )
+}
+
+/// The same update or baseline request with `--allow-downgrade`, the command
+/// that confirms a lower template version without prompting.
+pub fn update_downgrade(
+    invocation: &Invocation,
+    baseline: bool,
+    reanswer: bool,
+    trust_stage: bool,
+    input: &[std::path::PathBuf],
+    parts: &toha::parts::Selection,
+) -> String {
+    let mut options = vec![if baseline { "--baseline" } else { "--update" }.into()];
+    if reanswer {
+        options.push("--reanswer".into());
+    }
+    if trust_stage {
+        options.push("--trust".into());
+    }
+    for path in input {
+        options.push(option_value("--input", Arg::Given(&path.to_string_lossy())));
+    }
+    for (flag, values) in [("--with", &parts.with), ("--without", &parts.without)] {
+        for value in values {
+            options.push(format!("{flag} {}", word(value)));
+        }
+    }
+    options.push("--allow-downgrade".into());
+    invocation.command_with_options(&options)
+}
+
+/// A downgrade refused without consent: both versions and the command that
+/// confirms it.
+pub fn downgrade_refused(change: &toha::VersionChange, retry: &str) -> String {
+    format!(
+        "{}; to confirm the downgrade, run: {retry}",
+        downgrade_summary(change)
+    )
+}
+
+/// Both versions of a downgrade, for a refusal or a prompt.
+pub fn downgrade_summary(change: &toha::VersionChange) -> String {
+    let show = |version: Option<&toha::TemplateVersion>| {
+        version.map_or_else(|| "none".to_owned(), ToString::to_string)
+    };
+    format!(
+        "the installed entry records template version {} and the template declares {}, a downgrade",
+        show(change.installed()),
+        show(change.incoming())
+    )
+}
+
+/// A staged update or baseline that now compares as a downgrade it did not
+/// acknowledge.
+pub fn staged_downgrade(change: &toha::VersionChange, path: &Path, baseline: bool) -> String {
+    format!(
+        "{}, which this stage did not confirm; abort it with {} and stage it again with {}",
+        downgrade_summary(change),
+        abort(path),
+        toha(
+            "stage",
+            &[
+                if baseline { "--baseline" } else { "--update" }.to_owned(),
+                "--allow-downgrade".to_owned(),
+            ],
+            &[placeholder("<TEMPLATE>"), path_operand(path)],
+        )
     )
 }
 

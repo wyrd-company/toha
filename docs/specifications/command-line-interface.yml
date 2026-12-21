@@ -363,6 +363,31 @@ description: >-
 
   An `applied` update includes the rendered `after-apply` message in `messages` when the template supplies it.
 
+  Template downgrades. --update and --baseline compare the installed entry's
+  recorded template version with the incoming declaration by SemVer precedence.
+  A lower incoming version is a downgrade; an upgrade, equal precedence or a
+  missing version on either side proceeds under the existing rules. The check
+  follows entry selection and precedes the interview, hooks, planning, trust
+  and any staged write, so --dry-run, a flow preview and an untrusted preview
+  check it too. --allow-downgrade, accepted only with --update or --baseline and
+  a usage error otherwise, confirms it. Without the flag a direct terminal apply
+  without --answers writes both versions to standard error and asks with no as
+  the default; declining exits 1, writes "Template downgrade declined." to
+  standard error and leaves standard output empty. With --answers, even on a
+  terminal, refusal is one error document of kind input on standard output,
+  exit 1, naming both versions with the retry command in commands. A
+  nonterminal apply and every stage refuse with exit 1 and the same guidance on
+  standard error. stage records the acknowledgement with both exact versions;
+  the staged target, source, pinned entry and incoming revision bind it. continue
+  and apply PATH recompute the comparison on every resume, never prompt, and
+  refuse a downgrade the stage did not acknowledge, including a stage written
+  before acknowledgements existed, naming abort and stage with
+  --allow-downgrade. A folder baseline re-reads its live declaration on resume:
+  edits that keep the selection and both versions keep the consent. Refusal
+  leaves the project, index, applied record and stage unchanged, and consent
+  preserves every trust, ownership and merge check. Force, trust and
+  re-answering confer no consent. Evidence: tests/template_version_cli.rs.
+
   Parts. --with PART and --without PART are repeatable on apply and stage.
   They settle the one parts: true multiselect question from its default, the
   --like seed's parts, or the update's recorded parts, in option order. They

@@ -22,10 +22,30 @@ pub fn stage(
     output: Option<Option<String>>,
     reanswer: bool,
     trust: bool,
+    allow_downgrade: bool,
     input: &[PathBuf],
     parts: toha::parts::Selection,
     dirs: &Dirs,
 ) -> Outcome {
+    // Every staged downgrade requires --allow-downgrade; staging never prompts
+    // for it, and continue and apply never ask again.
+    let retry = guidance::update_downgrade(
+        &guidance::Invocation::Stage {
+            template: guidance::Arg::Given(template.as_deref().unwrap_or("<TEMPLATE>")),
+            path,
+            output: output.as_ref().map(|file| file.as_deref()),
+        },
+        matches!(base, UpdateBase::Baseline),
+        reanswer,
+        trust,
+        input,
+        &parts,
+    );
+    let downgrade = if allow_downgrade {
+        update::Downgrade::Allowed
+    } else {
+        update::Downgrade::Refuse { retry: &retry }
+    };
     let (target, store) = match setup(path, dirs) {
         Ok(v) => v,
         Err(e) => return Outcome::Error(e),
@@ -56,10 +76,12 @@ pub fn stage(
         PrepareMode::Stage,
         interactive,
         false,
+        downgrade,
     ) {
         Ok(v) => v,
         Err(e) => return e,
     };
+    let change = prep.version_change();
     let mut session = match UpdateSession::start(
         prep,
         target,
@@ -72,6 +94,8 @@ pub fn stage(
         Ok(v) => v,
         Err(e) => return session_error(e),
     };
+    // The acknowledgement binds both exact versions to this stage's selection.
+    session.record.acknowledge_downgrade(&change);
     if interactive {
         return person(&mut session, &store, path);
     }
@@ -175,11 +199,22 @@ fn report_with_questions(
 fn resume(
     saved: StagedRecord,
     target: CanonicalTarget,
+    path: &Path,
     dirs: &Dirs,
     trust: bool,
 ) -> Result<UpdateSession, Outcome> {
     let base = toha::updates::base_of(&saved).map_err(Outcome::Error)?;
     let prep = update::resume_prepared(&saved, &base, &target, dirs, trust)?;
+    // Recompute the comparison from the pinned entry and the live declaration on
+    // every resume; only this stage's matching acknowledgement admits it.
+    let change = prep.version_change();
+    if !saved.allows(&change) {
+        return Err(Outcome::Error(guidance::staged_downgrade(
+            &change,
+            path,
+            matches!(base, UpdateBase::Baseline),
+        )));
+    }
     UpdateSession::from_prepared(prep, saved, target).map_err(session_error)
 }
 pub fn continue_staged(
@@ -193,7 +228,7 @@ pub fn continue_staged(
         Ok(v) => v,
         Err(e) => return Outcome::Error(e),
     };
-    let mut session = match resume(saved, target, dirs, false) {
+    let mut session = match resume(saved, target, path, dirs, false) {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -341,7 +376,7 @@ pub fn apply_staged(
         Ok(v) => v,
         Err(e) => return Outcome::Error(e),
     };
-    let mut session = match resume(saved, target, dirs, trust) {
+    let mut session = match resume(saved, target, path, dirs, trust) {
         Ok(v) => v,
         Err(e) => return e,
     };

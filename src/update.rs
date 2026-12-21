@@ -40,24 +40,35 @@ pub fn run_update(
     force: bool,
     dry_run: bool,
     trust: bool,
+    allow_downgrade: bool,
     input: &[PathBuf],
     parts: toha::parts::Selection,
     dirs: &Dirs,
 ) -> Outcome {
-    let drift_guidance = crate::guidance::update_drift(
-        &crate::guidance::Invocation::Apply {
-            template: template_arg.as_deref().map(crate::guidance::Arg::Given),
-            path,
-            answers: answers.as_deref().map(crate::guidance::Arg::Given),
-            force,
-            dry_run,
-            trust,
-        },
-        matches!(base, UpdateBase::Baseline),
-        reanswer,
-        input,
-        &parts,
-    );
+    let invocation = crate::guidance::Invocation::Apply {
+        template: template_arg.as_deref().map(crate::guidance::Arg::Given),
+        path,
+        answers: answers.as_deref().map(crate::guidance::Arg::Given),
+        force,
+        dry_run,
+        trust,
+    };
+    let baseline = matches!(base, UpdateBase::Baseline);
+    let drift_guidance =
+        crate::guidance::update_drift(&invocation, baseline, reanswer, input, &parts);
+    let retry =
+        crate::guidance::update_downgrade(&invocation, baseline, reanswer, false, input, &parts);
+    // The downgrade choice precedes the interview, planning and trust, so a
+    // dry run and an untrusted preview ask for it too.
+    let downgrade = if allow_downgrade {
+        Downgrade::Allowed
+    } else if answers.is_some() {
+        Downgrade::Document { retry: &retry }
+    } else if std::io::stdin().is_terminal() {
+        Downgrade::Ask
+    } else {
+        Downgrade::Refuse { retry: &retry }
+    };
     let (target, _store) = match setup(path, dirs) {
         Ok(value) => value,
         Err(error) => return Outcome::Error(error),
@@ -71,6 +82,7 @@ pub fn run_update(
         PrepareMode::Apply,
         false,
         answers.is_some(),
+        downgrade,
     ) {
         Ok(value) => value,
         Err(outcome) => return outcome,
@@ -180,6 +192,19 @@ fn update_error(error: toha::updates::UpdateError, scripted: bool) -> Outcome {
         other => Outcome::Error(other.to_string()),
     }
 }
+/// How a route settles a downgrade after the installed entry is selected and
+/// before the interview, hooks, planning or a staged write.
+pub(crate) enum Downgrade<'a> {
+    /// `--allow-downgrade` was given.
+    Allowed,
+    /// A direct terminal apply: ask, defaulting to no.
+    Ask,
+    /// A scripted apply: one `input` error document naming `retry`.
+    Document { retry: &'a str },
+    /// A nonterminal apply or any stage: guidance naming `retry`.
+    Refuse { retry: &'a str },
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare(
     base: &UpdateBase,
@@ -190,6 +215,7 @@ pub(crate) fn prepare(
     mode: PrepareMode,
     interactive: bool,
     scripted: bool,
+    downgrade: Downgrade,
 ) -> Result<Prepared, Outcome> {
     toha::updates::open_project(target).map_err(|e| update_error(e, false))?;
     let cwd = std::env::current_dir().map_err(|e| Outcome::Error(e.to_string()))?;
@@ -210,6 +236,35 @@ pub(crate) fn prepare(
         &cwd,
     )
     .map_err(|e| update_error(e, scripted))?;
+    let change = preparation.version_change();
+    if change.is_downgrade() {
+        match downgrade {
+            Downgrade::Allowed => {}
+            Downgrade::Ask => {
+                if !crate::terminal::confirm_downgrade(&change) {
+                    return Err(Outcome::Error("Template downgrade declined.".into()));
+                }
+            }
+            Downgrade::Document { retry } => {
+                return Err(Outcome::Document(
+                    toha::protocol::error_document(
+                        &toha::protocol::ResultError {
+                            kind: toha::protocol::ErrorKind::Input,
+                            message: crate::guidance::downgrade_refused(&change, retry),
+                            commands: vec![retry.to_owned()],
+                        },
+                        None,
+                    ),
+                    1,
+                ));
+            }
+            Downgrade::Refuse { retry } => {
+                return Err(Outcome::Error(crate::guidance::downgrade_refused(
+                    &change, retry,
+                )));
+            }
+        }
+    }
     let now = crate::runtime_now().map_err(Outcome::Error)?;
     let mut source = crate::HostEnvironmentSource;
     let mut environment = toha::updates::Environment {

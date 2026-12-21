@@ -164,6 +164,7 @@ enum Command {
     /// `apply PATH`.
     ///
     /// Multiline input uses an editor, or lines ending with . when no editor is available.
+    #[command(group(clap::ArgGroup::new("replacement").args(["update", "baseline"])))]
     Stage {
         /// Read a JSON contract document, routed by its exact $schema URI. Repeatable.
         #[arg(long, value_name = "FILE")]
@@ -202,6 +203,10 @@ enum Command {
         /// Re-ask every recorded answer instead of replaying it.
         #[arg(long, requires = "update")]
         reanswer: bool,
+        /// Confirm replacing the installed entry with a lower template version.
+        /// Requires --update or --baseline.
+        #[arg(long, requires = "replacement")]
+        allow_downgrade: bool,
         /// Seed answer defaults from an application of the same source at TARGET.
         /// Omit the value to choose an application in a terminal.
         #[arg(long, value_name = "SELECTOR", num_args = 0..=1, conflicts_with_all = ["update", "baseline"])]
@@ -245,7 +250,8 @@ enum Command {
     /// Multiline input uses an editor, or lines ending with . when no editor is available.
     #[command(
         override_usage = "toha apply [OPTIONS] [TEMPLATE] <PATH>",
-        help_template = APPLY_HELP
+        help_template = APPLY_HELP,
+        group(clap::ArgGroup::new("replacement").args(["update", "baseline"]))
     )]
     Apply {
         /// Read a JSON contract document, routed by its exact $schema URI. Repeatable.
@@ -284,6 +290,10 @@ enum Command {
         /// Re-ask every recorded answer instead of replaying it.
         #[arg(long, requires = "update")]
         reanswer: bool,
+        /// Confirm replacing the installed entry with a lower template version.
+        /// Requires --update or --baseline.
+        #[arg(long, requires = "replacement")]
+        allow_downgrade: bool,
         /// Seed answer defaults from an application of the same source at TARGET.
         /// Omit the value to choose an application in a terminal.
         #[arg(long, value_name = "SELECTOR", num_args = 0..=1, conflicts_with_all = ["update", "baseline"])]
@@ -2295,6 +2305,7 @@ fn main() -> ExitCode {
             update,
             baseline,
             reanswer,
+            allow_downgrade,
             like,
         } => {
             let parts = toha::parts::Selection {
@@ -2317,6 +2328,7 @@ fn main() -> ExitCode {
                     r#async,
                     reanswer,
                     trust,
+                    allow_downgrade,
                     &input,
                     parts,
                     &dirs,
@@ -2383,6 +2395,7 @@ fn main() -> ExitCode {
             update,
             baseline,
             reanswer,
+            allow_downgrade,
             like,
         } => {
             let parts = toha::parts::Selection {
@@ -2402,7 +2415,17 @@ fn main() -> ExitCode {
                     update::UpdateBase::Baseline
                 };
                 return update::run_update(
-                    base, template, &path, answers, reanswer, force, dry_run, trust, &input, parts,
+                    base,
+                    template,
+                    &path,
+                    answers,
+                    reanswer,
+                    force,
+                    dry_run,
+                    trust,
+                    allow_downgrade,
+                    &input,
+                    parts,
                     &dirs,
                 )
                 .finish();

@@ -451,6 +451,165 @@ fn snapshot(target: &Path) -> Vec<(String, Vec<u8>)> {
 }
 
 #[test]
+fn a_scripted_downgrade_is_refused_without_allow_downgrade() {
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, answers) =
+        installed(iso.path(), Some("2.0.0"), "v2 Hello {{ name }}\n");
+    revise(
+        template.path(),
+        &formal,
+        Some("1.4.0"),
+        "v1 Hello {{ name }}\n",
+    );
+    let before = snapshot(target.path());
+    for extra in [&[][..], &["--dry-run"][..], &["--force", "--trust"][..]] {
+        let output = replace(
+            iso.path(),
+            &formal,
+            target.path(),
+            "--update",
+            &answers,
+            extra,
+        );
+        assert_eq!(output.status.code(), Some(1), "{extra:?}: {output:?}");
+        let document = support::first_document(&output.stdout);
+        assert_eq!(document["status"], "error");
+        assert_eq!(document["kind"], "input", "{document}");
+        let message = document["message"].as_str().unwrap();
+        assert!(
+            message.contains("2.0.0") && message.contains("1.4.0"),
+            "{message}"
+        );
+        let retry = document["commands"][0].as_str().unwrap();
+        assert!(
+            retry.contains("--update") && retry.contains("--allow-downgrade"),
+            "{retry}"
+        );
+        assert_eq!(
+            snapshot(target.path()),
+            before,
+            "{extra:?}: refusal changes nothing"
+        );
+        assert!(
+            !support::staged_dir(iso.path()).exists()
+                || std::fs::read_dir(support::staged_dir(iso.path()))
+                    .unwrap()
+                    .next()
+                    .is_none(),
+            "refusal stages nothing"
+        );
+    }
+    // With consent the downgrade applies and records the lower version.
+    let output = replace(
+        iso.path(),
+        &formal,
+        target.path(),
+        "--update",
+        &answers,
+        &["--allow-downgrade"],
+    );
+    assert_eq!(status(&output), "applied");
+    assert_eq!(notes(target.path()), "v1 Hello sample\n");
+    assert_eq!(entry(target.path())["template_version"], "1.4.0");
+}
+
+#[test]
+fn consent_keeps_the_ordinary_merge_protections() {
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, answers) =
+        installed(iso.path(), Some("2.0.0"), "v2 Hello {{ name }}\n");
+    std::fs::write(target.path().join("notes.txt"), "operator Hello sample\n").unwrap();
+    commit_all(target.path(), "operator edit");
+    revise(
+        template.path(),
+        &formal,
+        Some("1.4.0"),
+        "v1 Hello {{ name }}\n",
+    );
+    let consented = |extra: &[&str]| {
+        let mut args = vec!["--allow-downgrade"];
+        args.extend_from_slice(extra);
+        replace(
+            iso.path(),
+            &formal,
+            target.path(),
+            "--update",
+            &answers,
+            &args,
+        )
+    };
+    // A dirty target is still refused.
+    std::fs::write(target.path().join("README.md"), "dirty\n").unwrap();
+    let output = consented(&[]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("uncommitted changes"),
+        "{output:?}"
+    );
+    git(target.path(), &["checkout", "--", "README.md"]);
+    // An operator edit to the changed line still conflicts.
+    let document = support::first_document(&consented(&[]).stdout);
+    assert_eq!(
+        document["merge"]["conflicted"],
+        json!(["notes.txt"]),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_nonterminal_downgrade_names_the_flag_on_standard_error() {
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, _answers) =
+        installed(iso.path(), Some("2.0.0"), "v2 Hello {{ name }}\n");
+    revise(
+        template.path(),
+        &formal,
+        Some("1.4.0"),
+        "v1 Hello {{ name }}\n",
+    );
+    let before = snapshot(target.path());
+    let mut command = support::isolated_command(iso.path());
+    command
+        .arg("apply")
+        .arg(&formal)
+        .arg(target.path())
+        .arg("--update")
+        .stdin(std::process::Stdio::null());
+    let output = command.output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("2.0.0")
+            && stderr.contains("1.4.0")
+            && stderr.contains("--allow-downgrade"),
+        "{stderr}"
+    );
+    assert_eq!(snapshot(target.path()), before);
+}
+
+#[test]
+fn other_modes_reject_allow_downgrade_as_a_usage_error() {
+    let iso = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    for args in [
+        vec!["apply", "template", "target", "--allow-downgrade"],
+        vec!["apply", "target", "--allow-downgrade"],
+        vec!["stage", "template", "target", "--allow-downgrade"],
+    ] {
+        let mut command = support::isolated_command(iso.path());
+        command.args(&args).current_dir(target.path());
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("--update") && stderr.contains("--baseline"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
 fn upgrades_equal_and_unknown_versions_need_no_consent() {
     let iso = tempfile::tempdir().unwrap();
     // (installed, incoming): upgrade, equal precedence, unknown either side.
@@ -529,8 +688,237 @@ fn staged(iso: &Path) -> Option<(PathBuf, Value)> {
     Some((path, value))
 }
 
+#[test]
+fn a_staged_update_downgrade_needs_the_flag_at_stage_and_never_asks_again() {
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, _answers) =
+        installed(iso.path(), Some("2.0.0"), "v2 Hello {{ name }}\n");
+    revise(
+        template.path(),
+        &formal,
+        Some("1.4.0"),
+        "v1 Hello {{ name }}\n",
+    );
+    let stage = |extra: &[&str]| {
+        let mut args = vec![
+            os("stage"),
+            os(&formal),
+            target.path().as_os_str(),
+            os("--update"),
+            os("--async"),
+        ];
+        args.extend(extra.iter().map(os));
+        toha(iso.path(), &args)
+    };
+    let output = stage(&[]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("2.0.0")
+            && stderr.contains("1.4.0")
+            && stderr.contains("toha stage --update --allow-downgrade"),
+        "{stderr}"
+    );
+    assert!(staged(iso.path()).is_none(), "refusal stages nothing");
+
+    let output = stage(&["--allow-downgrade"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let (_, saved) = staged(iso.path()).expect("a stage");
+    assert_eq!(
+        saved["downgrade"],
+        json!({ "installed": "2.0.0", "incoming": "1.4.0" })
+    );
+    let output = toha(iso.path(), &[os("apply"), target.path().as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(notes(target.path()), "v1 Hello sample\n");
+    assert_eq!(entry(target.path())["template_version"], "1.4.0");
+    assert!(
+        staged(iso.path()).is_none(),
+        "the applied stage is consumed"
+    );
+}
+
 /// A folder template at `version` whose body reports the previous version.
 const PREVIOUS: &str = "{{ toha_previous.version }} {{ name }}\n";
+
+#[test]
+fn a_staged_folder_baseline_binds_consent_to_both_versions_and_its_entry() {
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    write_template(template.path(), Some("2.0.0"), "Hello {{ name }}\n");
+    target_repo(target.path());
+    let folder = support::formal_name(template.path());
+    let answers = envelope(iso.path(), "a.json", &folder, json!({ "name": "sample" }));
+    let output = apply(
+        iso.path(),
+        &[
+            os(&folder),
+            target.path().as_os_str(),
+            os("--answers"),
+            answers.as_os_str(),
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    commit_all(target.path(), "fresh");
+    let installed_entry = entry(target.path());
+
+    write_template(template.path(), Some("1.4.0"), "Hello {{ name }}\n");
+    std::fs::write(template.path().join("template/previous.txt"), PREVIOUS).unwrap();
+    let stage = || {
+        toha(
+            iso.path(),
+            &[
+                os("stage"),
+                os(&folder),
+                target.path().as_os_str(),
+                os("--baseline"),
+                os("--async"),
+                os("--allow-downgrade"),
+            ],
+        )
+    };
+    // A baseline never submits the installed answers, so the stage asks.
+    let output = stage();
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    let (stage_path, saved) = staged(iso.path()).expect("a stage");
+    assert_eq!(saved["base"], "@baseline");
+    assert_eq!(saved["baseline_entry"], json!({ "entry": installed_entry }));
+    assert_eq!(
+        saved["downgrade"],
+        json!({ "installed": "2.0.0", "incoming": "1.4.0" })
+    );
+
+    // An edit that keeps both versions keeps the consent.
+    std::fs::write(template.path().join("template/extra.txt"), "extra\n").unwrap();
+    let output = toha(
+        iso.path(),
+        &[
+            os("continue"),
+            target.path().as_os_str(),
+            answers.as_os_str(),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+
+    // A changed incoming version needs a new stage.
+    write_template(template.path(), Some("1.3.0"), "Hello {{ name }}\n");
+    let before = snapshot(target.path());
+    let output = toha(iso.path(), &[os("apply"), target.path().as_os_str()]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("1.3.0")
+            && stderr.contains("did not confirm")
+            && stderr.contains("toha stage --baseline --allow-downgrade"),
+        "{stderr}"
+    );
+    assert_eq!(snapshot(target.path()), before);
+    assert!(stage_path.exists(), "a refused resume keeps the stage");
+
+    // Back at the acknowledged versions the stage applies, and the template
+    // sees the replaced entry's version.
+    write_template(template.path(), Some("1.4.0"), "Hello {{ name }}\n");
+    let output = toha(iso.path(), &[os("apply"), target.path().as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        std::fs::read_to_string(target.path().join("previous.txt")).unwrap(),
+        "2.0.0 sample\n"
+    );
+    let replaced = entry(target.path());
+    assert_eq!(replaced["template_version"], "1.4.0");
+    assert!(
+        replaced.get("render_inputs").is_none(),
+        "a folder keeps no render inputs"
+    );
+}
+
+#[test]
+fn a_stale_or_unpinned_baseline_stage_requires_restaging() {
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    write_template(template.path(), Some("2.0.0"), PREVIOUS);
+    target_repo(target.path());
+    let folder = support::formal_name(template.path());
+    let answers = envelope(iso.path(), "a.json", &folder, json!({ "name": "sample" }));
+    assert!(
+        apply(
+            iso.path(),
+            &[
+                os(&folder),
+                target.path().as_os_str(),
+                os("--answers"),
+                answers.as_os_str()
+            ],
+        )
+        .status
+        .success()
+    );
+    commit_all(target.path(), "fresh");
+    write_template(template.path(), Some("1.0.0"), PREVIOUS);
+    let stage = || {
+        toha(
+            iso.path(),
+            &[
+                os("stage"),
+                os(&folder),
+                target.path().as_os_str(),
+                os("--baseline"),
+                os("--async"),
+                os("--allow-downgrade"),
+            ],
+        )
+    };
+    let resume = || {
+        toha(
+            iso.path(),
+            &[
+                os("continue"),
+                target.path().as_os_str(),
+                answers.as_os_str(),
+            ],
+        )
+    };
+    let abort = || toha(iso.path(), &[os("abort"), target.path().as_os_str()]);
+
+    // A stage written before the consent existed refuses the downgrade.
+    assert_eq!(stage().status.code(), Some(4));
+    let (path, mut saved) = staged(iso.path()).unwrap();
+    saved.as_object_mut().unwrap().remove("downgrade");
+    std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let output = resume();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("did not confirm"));
+
+    // A stage written before the pin existed refuses when an entry exists.
+    saved.as_object_mut().unwrap().remove("baseline_entry");
+    std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let output = resume();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("run stage TEMPLATE PATH --baseline"),
+        "{output:?}"
+    );
+    assert!(abort().status.success());
+
+    // A changed entry after staging refuses too.
+    assert_eq!(stage().status.code(), Some(4));
+    let mut record_value = record(target.path());
+    record_value["applications"][0]["answers"]["name"] = json!("changed");
+    std::fs::write(
+        target.path().join(".toha.json"),
+        format!("{}\n", serde_json::to_string_pretty(&record_value).unwrap()),
+    )
+    .unwrap();
+    commit_all(target.path(), "changed entry");
+    let output = resume();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("changed since the baseline was staged"),
+        "{output:?}"
+    );
+}
 
 #[test]
 fn a_baseline_projects_the_entry_it_replaces_without_replaying_answers() {
@@ -694,6 +1082,50 @@ fn separate_targets_keep_separate_previous_versions() {
     let output = replace(iso.path(), &formal, &second, "--update", &answers, &[]);
     assert_eq!(status(&output), "applied");
     assert_eq!(notes(&second), "upgraded from 1.0.0\nHello sample\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_person_downgrade_asks_and_declining_changes_nothing() {
+    use expectrl::{Expect, Session, process::unix::WaitStatus};
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, _answers) =
+        installed(iso.path(), Some("2.0.0"), "v2 Hello {{ name }}\n");
+    revise(
+        template.path(),
+        &formal,
+        Some("1.4.0"),
+        "v1 Hello {{ name }}\n",
+    );
+    let before = snapshot(target.path());
+    let person = || {
+        let mut command = support::isolated_command(iso.path());
+        command
+            .arg("apply")
+            .arg(&formal)
+            .arg(target.path())
+            .arg("--update");
+        Session::spawn(command).unwrap()
+    };
+
+    let mut session = person();
+    session.expect("template version 2.0.0").unwrap();
+    session.expect("declares 1.4.0").unwrap();
+    session.expect("Apply the template downgrade?").unwrap();
+    session.send_line("").unwrap();
+    session.expect("Template downgrade declined.").unwrap();
+    assert_eq!(
+        session.get_process().wait().unwrap(),
+        WaitStatus::Exited(session.get_process().pid(), 1)
+    );
+    assert_eq!(snapshot(target.path()), before, "declining changes nothing");
+
+    let mut session = person();
+    session.expect("Apply the template downgrade?").unwrap();
+    session.send_line("y").unwrap();
+    session.expect(expectrl::Eof).unwrap();
+    assert_eq!(notes(target.path()), "v1 Hello sample\n");
+    assert_eq!(entry(target.path())["template_version"], "1.4.0");
 }
 
 #[test]

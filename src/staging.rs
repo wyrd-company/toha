@@ -53,6 +53,11 @@ pub struct StagedRecord {
     /// staged before this pin existed refuses when the target has an entry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) baseline_entry: Option<BaselinePin>,
+    /// The CLI acknowledgement of a downgrade, bound to both exact versions.
+    /// The other selection fields bind it to the target, source, installed
+    /// entry and incoming revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) downgrade: Option<DowngradeConsent>,
     /// The versioned invocation context. A record written by [`StagedRecord::new`]
     /// carries the legacy projection; [`StagedRecord::new_with_context`] carries
     /// the current context. A pre-context record on disk has no field and
@@ -66,6 +71,41 @@ pub struct StagedRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct BaselinePin {
     pub(crate) entry: Option<Value>,
+}
+
+/// A staged acknowledgement of one downgrade: the installed and incoming
+/// version strings exactly as recorded and declared.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DowngradeConsent {
+    installed: String,
+    incoming: String,
+}
+
+impl StagedRecord {
+    /// Records consent to `change` when it is a downgrade; an upgrade, equal or
+    /// unknown change needs none and clears any earlier acknowledgement.
+    pub fn acknowledge_downgrade(&mut self, change: &crate::VersionChange) {
+        self.downgrade = match (change.is_downgrade(), change.installed(), change.incoming()) {
+            (true, Some(installed), Some(incoming)) => Some(DowngradeConsent {
+                installed: installed.to_string(),
+                incoming: incoming.to_string(),
+            }),
+            _ => None,
+        };
+    }
+
+    /// Whether this stage may proceed with `change`: it is not a downgrade, or
+    /// the stage acknowledged exactly these two versions.
+    pub fn allows(&self, change: &crate::VersionChange) -> bool {
+        if !change.is_downgrade() {
+            return true;
+        }
+        let versions = (change.installed(), change.incoming());
+        self.downgrade.as_ref().is_some_and(|consent| {
+            versions.0.map(ToString::to_string).as_deref() == Some(consent.installed.as_str())
+                && versions.1.map(ToString::to_string).as_deref() == Some(consent.incoming.as_str())
+        })
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -371,6 +411,7 @@ impl StagedRecord {
             seed: None,
             seed_entry: None,
             baseline_entry: None,
+            downgrade: None,
             context: InvocationContextWire::Legacy,
         }
     }
@@ -400,6 +441,7 @@ impl StagedRecord {
             seed: None,
             seed_entry: None,
             baseline_entry: None,
+            downgrade: None,
             context: wire,
         }
     }

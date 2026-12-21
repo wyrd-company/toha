@@ -239,6 +239,16 @@ fn ask_value(ask: &mut impl Ask, prompt: &Prompt) -> Result<Value, String> {
     Ok(value)
 }
 
+/// Asks whether to apply a downgrade, defaulting to no. Both versions are
+/// written to standard error first; an interrupted or failed prompt declines.
+pub(crate) fn confirm_downgrade(change: &toha::VersionChange) -> bool {
+    eprintln!("{}.", crate::guidance::downgrade_summary(change));
+    Confirm::new("Apply the template downgrade?")
+        .with_default(false)
+        .prompt()
+        .unwrap_or(false)
+}
+
 #[cfg(test)]
 pub(crate) fn drive<'a>(
     interview: Interview<'a>,

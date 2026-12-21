@@ -97,6 +97,15 @@ commands:
         kind: flag
         requires: [ update ]
         description: Re-ask every recorded answer instead of replaying it.
+      - name: allow-downgrade
+        flags: [ --allow-downgrade ]
+        kind: flag
+        description: >-
+          Confirm replacing the installed entry with a template that declares a
+          lower SemVer version. Requires --update or --baseline; any other mode
+          is a usage error. Without it a downgrade refuses, or asks on a direct
+          terminal apply without --answers. A stage records the confirmation for
+          its continue and apply.
       - name: like
         flags: [ --like ]
         kind: option
@@ -307,6 +316,15 @@ commands:
         kind: flag
         requires: [ update ]
         description: Re-ask every recorded answer instead of replaying it.
+      - name: allow-downgrade
+        flags: [ --allow-downgrade ]
+        kind: flag
+        description: >-
+          Confirm replacing the installed entry with a template that declares a
+          lower SemVer version. Requires --update or --baseline; any other mode
+          is a usage error. Without it a downgrade refuses, or asks on a direct
+          terminal apply without --answers. A stage records the confirmation for
+          its continue and apply.
       - name: like
         flags: [ --like ]
         kind: option
