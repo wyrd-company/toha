@@ -180,6 +180,52 @@ A staged interview created before these values existed keeps the earlier
 behavior: none of the seventeen names are injected, reserved, or shown by
 `debug()`.
 
+## Template versions
+
+Two more variables describe the template's release and the application an
+update replaces. They reach the same render surfaces as the context values,
+including partials.
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `toha_template_version` | string or none | The `version` this template declares; `none` when it declares none. |
+| `toha_previous` | object | The application this run replaces. `toha_previous.version` is its recorded version, or `none`. |
+
+A fresh apply, a new target seeded by `--like`, and a first `--baseline` with no
+existing entry have no previous application, so `toha_previous.version` is
+`none`. An update reads the entry it merges from. A `--baseline` that replaces
+an entry reads that entry, although it does not reuse its answers. An entry
+recorded without a version also gives `none`.
+
+Compare versions with the `version_before` filter. It is true only when the
+value has lower SemVer precedence than the threshold, and false for `none`:
+
+```jinja
+{% if toha_previous.version | version_before("2.0.0") %}
+Run `task migrate` to move settings from the 1.x layout.
+{% endif %}
+```
+
+This condition matches `1.4.0` and `2.0.0-rc.1`, but not `2.0.0+local`,
+`2.0.0` or `10.0.0`. An invalid version string, an undefined value or an invalid
+threshold is a template error. Ordinary comparison such as `"10.0.0" <
+"9.0.0"` compares text, not versions.
+
+`version_before` cannot tell an installation from before you declared a
+version from a fresh apply: both have no previous version. Check the
+templates you know were installed before your first versioned release, or
+write the migration so it is safe on a fresh project.
+
+Plan how long migration output lives. The next update, even at the same
+version, sees this release as the previous one, so the condition becomes false.
+A file or line rendered only by such a condition disappears or changes on that
+update, and an edit to it conflicts. Use an `after-apply` message for one-time
+instructions, and an interview answer for output the project keeps.
+
+Once a template declares `version`, these two names are reserved: a `data` key,
+question id, computed id, `each` binding or hook result may not reuse them. A
+template without `version` that already uses either name keeps its own value.
+
 ## Hook results
 
 A hook with an `id` adds a variable — its result — to a narrow set of later

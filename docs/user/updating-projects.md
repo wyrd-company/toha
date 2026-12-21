@@ -10,8 +10,8 @@ relationships:
 ---
 
 Toha writes `.toha.json` at your repository root when an apply writes files.
-Commit it with the generated files. It records the template source and revision,
-answers, selected parts, render context and path ownership. Each application has
+Commit it with the generated files. It records the template source, revision and
+declared version, answers, selected parts, render context and path ownership. Each application has
 one entry, identified by its source and repository-relative target. Applying into
 `src/example` keeps the record at the repository root.
 
@@ -103,6 +103,59 @@ Staging keeps a copy of the entry. If the entry changes, stage the update again.
 When two branches update one application, both change the same record entry.
 Resolve a merge conflict by keeping one entry that describes the applied result.
 
+## Move to an older template version
+
+When the template declares a lower version than the entry records, the update
+or baseline is a downgrade. Toha checks this before it asks questions, renders,
+runs hooks or stages anything, so `--dry-run` checks it too. An upgrade, the
+same version or a template without a version proceeds as usual.
+
+In a terminal, Toha shows both versions and asks you to confirm; the default
+is no:
+
+```sh
+toha apply https://example.invalid/templates/note ./project --update
+```
+
+Declining prints `Template downgrade declined.` and changes nothing.
+
+Scripts and stages never prompt. Confirm the downgrade with
+`--allow-downgrade`:
+
+```sh
+toha apply https://example.invalid/templates/note ./project --update --answers answers.json --allow-downgrade
+```
+
+Without the flag, `--answers` returns an `error` document of kind `input` that
+names both versions and the command to retry. A stage records the confirmation
+with both versions:
+
+```sh
+toha stage https://example.invalid/templates/note ./project --update --async --allow-downgrade
+toha continue ./project answers.json
+toha apply ./project
+```
+
+`continue` and `apply` never ask again. If either version changes after you
+stage, for example because you edited a folder template's `version`, they
+refuse; abort and stage again with `--allow-downgrade`. Confirming a downgrade
+does not skip trust, conflict or drift checks.
+
+## Keep every reader on Toha 0.6.0 or later
+
+When any entry records a version, or its template reads `toha_template_version`
+or `toha_previous`, Toha writes `.toha.json` with the line 2 schema, which
+adds `template_version` and `render_inputs`. The line applies to the whole
+file, so every target in the repository then needs Toha 0.6.0 or later, even
+targets whose templates declare no version. Toha 0.5.x reports
+`applied record fails its schema at /$schema` for such a file; upgrade Toha and
+retry with the record unchanged.
+
+`render_inputs` keeps what an update needs to render the previous result again,
+such as the previous version the template read. Toha replaces it on each update.
+A folder template has no revision to render again, so its entries keep no
+`render_inputs`.
+
 ## Add or remove parts
 
 A template can mark one `multiselect` question with `parts: true`. Its options
@@ -158,6 +211,10 @@ toha apply ./note-template ./project --baseline --answers answers.json
 
 Use this command when there is no applied record, when the recorded revision is
 unavailable, or when an unversioned folder template cannot be rendered again.
+A baseline that replaces an entry does not reuse its answers, but the template
+sees that entry's version as `toha_previous.version`, and a lower incoming
+version needs confirmation as described above. Replace a folder template's
+entry this way.
 A repository with old snapshot refs also re-baselines this way. Toha does not
 read or migrate those refs. Resolve any conflicts, commit the re-baselined files
 and record, and check the result before removing old refs.
@@ -187,6 +244,7 @@ toha apply ./note-template ./project/src/second --like src/first --answers answe
 
 A bare `--like` in a terminal lists applications to choose from. The result
 names the selected target. Read or edit `.toha.json` directly to inspect or remove
-entries. The [applied record schema](https://github.com/wyrd-company/toha/blob/main/docs/specifications/applied-record-1.schema.yml)
-is included in the Toha package; readers can vendor it without a Toha library or
-Git plumbing.
+entries. The applied record schemas, [line 1](https://github.com/wyrd-company/toha/blob/main/docs/specifications/applied-record-1.schema.yml)
+and [line 2](https://github.com/wyrd-company/toha/blob/main/docs/specifications/applied-record-2.schema.yml),
+are included in the Toha package; readers can vendor them without a Toha library
+or Git plumbing. Validate a record against the line its `$schema` names.

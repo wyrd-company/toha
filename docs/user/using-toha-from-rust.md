@@ -112,6 +112,14 @@ and return data. They do not parse arguments, prompt or print command reports.
   project writes. The refusal includes removed and whole-file-covered prior
   regions. An edit-to-whole transition reports a conflict for differing outside
   bytes even with region force. Persisted trust and answers do not retain force authorization.
+- `updates::Preparation::version_change` and `Prepared::version_change` return a
+  `VersionChange` with the installed entry's recorded version and the
+  template's declared version. `comparison` classifies the pair as
+  `VersionComparison::{Unknown, Equal, Upgrade, Downgrade}`; a missing version
+  on either side is unknown. The library never asks: inspect the change before
+  `finish` and drop the preparation to decline. A staged record keeps a
+  confirmation with `StagedRecord::acknowledge_downgrade`, and
+  `StagedRecord::allows` checks it against the change recomputed on resume.
 - `bundled` exposes the offline demo; `assets` lists, reads and exports the
   embedded agent guidance without enabling the CLI feature.
 

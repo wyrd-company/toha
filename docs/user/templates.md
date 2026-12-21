@@ -81,6 +81,32 @@ Toha uses the folder's location as its source address, separately from this
 short name. See [Managing templates](/docs/toha/templates-management) for
 formal names and aliases.
 
+## Declare a version
+
+Add `version` to record which release of the template a project uses. Write
+one full [SemVer 2.0.0](https://semver.org/spec/v2.0.0.html) version, with no
+leading `v`, range or wildcard:
+
+```yaml
+name: meeting-note
+version: 2.1.0
+```
+
+Prerelease and build labels, such as `2.1.0-rc.1` or `2.1.0+build.5`, are kept
+exactly. Toha never reads a version from a Git tag or commit, so a template
+without `version` has an unknown version even at a tagged commit. Raise the
+version yourself when you publish a change.
+
+The applied record keeps the version of each application. An update or
+baseline that would replace it with a lower version asks you to confirm the
+downgrade first; see [Updating projects](/docs/toha/updating-projects). Your
+template can read the installed and incoming versions to show migration
+instructions; see [Template versions](/docs/toha/template-jinja#template-versions).
+
+Toha 0.5.1 and earlier reject `version` as an unknown field. Upgrade every
+Toha command line and every program that embeds Toha to 0.6.0 or later before
+you add it.
+
 ## Choose which files to render
 
 By default, Toha reads files from the `template/` subdirectory. This is the
