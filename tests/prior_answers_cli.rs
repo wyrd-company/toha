@@ -1032,6 +1032,12 @@ fn indirect_reads() -> Vec<IndirectRead> {
             "{% set key = 'answers' %}{{ toha_previous[key].level or 'fresh' }} level\nHello {{ name }}\n",
         ),
         (
+            "read inside a call block",
+            "",
+            vec![],
+            "{% macro section(caller) %}{{ caller() }}{% endmacro %}{% call section() %}{{ level }} level\n{% endcall %}Hello {{ name }}\n",
+        ),
+        (
             "previous answers through a partial",
             "",
             vec![(
@@ -1456,4 +1462,59 @@ fn an_omitted_optional_answer_is_recorded_so_its_key_is_present() {
             .contains(&"level=True tags=True notes=True missing=False ".to_owned()),
         "{document}"
     );
+}
+
+/// The review's call-block case: the synthetic `caller` of a call block must
+/// not hide a later read of a skipped question named `caller`.
+#[test]
+fn a_call_block_does_not_hide_a_later_read_of_a_skipped_caller() {
+    let body = "{% macro section(caller) %}{{ caller() }}{% endmacro %}{% call section() %}heading{% endcall %}\ncaller={{ caller }}\nstable\n";
+    let asked = "  - { id: caller, type: text, prompt: Caller }\n";
+    let skipped =
+        "  - { id: caller, type: text, prompt: Caller, default: fresh, when: \"false\" }\n";
+    let installed = install(
+        "1.0.0",
+        &format!("{NAME}{asked}"),
+        "",
+        "Hello {{ name }}\n",
+        json!({ "name": "sample", "caller": "tracked" }),
+    );
+    let target = installed.target.path();
+    let document = installed.update("2.0.0", &format!("{NAME}{skipped}"), "", body);
+    assert_eq!(document["status"], "applied", "{document}");
+    assert_eq!(notes(target), "heading\ncaller=tracked\nstable\n");
+    assert_eq!(
+        entry(target)["render_inputs"],
+        json!({ "skipped": { "caller": "tracked" } })
+    );
+    // Commit only the edited file and the record, so the recorded blob never
+    // enters history.
+    std::fs::write(
+        target.join("notes.txt"),
+        "heading\ncaller=tracked\nstable\noperator line\n",
+    )
+    .unwrap();
+    git(target, &["add", "notes.txt", ".toha.json"]);
+    git(
+        target,
+        &["commit", "--quiet", "-m", "2.0.0 with an operator line"],
+    );
+    let (_clone, project) = clone_without_recorded_blob(target);
+    write(
+        installed.template.path(),
+        "3.0.0",
+        &format!("{NAME}{skipped}"),
+        "",
+        body,
+    );
+    for checkout in [project.as_path(), target] {
+        let document = installed.update_at(checkout);
+        assert_eq!(document["status"], "applied", "{document}");
+        assert_eq!(document["merge"]["conflicted"], json!([]), "{document}");
+        assert_eq!(
+            notes(checkout),
+            "heading\ncaller=fresh\nstable\noperator line\n",
+            "the 3.0.0 candidate takes the default and keeps the operator line"
+        );
+    }
 }

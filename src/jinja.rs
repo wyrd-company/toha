@@ -586,6 +586,14 @@ impl<'v, V: ReadVisit> ScopeWalk<'v, V> {
         }
     }
     fn macro_decl(&mut self, decl: &minijinja::machinery::ast::Macro) {
+        self.macro_body(decl, true);
+        // The macro name is visible to later siblings after its declaration.
+        self.bind(decl.name);
+    }
+    /// A macro's defaults and body, with its arguments bound inside. A call
+    /// block's macro is only passed to the call as `caller`, so MiniJinja
+    /// stores its name nowhere: it binds neither inside nor after the block.
+    fn macro_body(&mut self, decl: &minijinja::machinery::ast::Macro, named: bool) {
         for default in &decl.defaults {
             self.expr(default);
         }
@@ -593,11 +601,11 @@ impl<'v, V: ReadVisit> ScopeWalk<'v, V> {
         for arg in &decl.args {
             self.bind_target(arg);
         }
-        self.bind(decl.name);
+        if named {
+            self.bind(decl.name);
+        }
         self.block(&decl.body);
         self.pop();
-        // The macro name is visible to later siblings after its declaration.
-        self.bind(decl.name);
     }
     fn call(&mut self, call: &minijinja::machinery::ast::Call) {
         self.expr(&call.expr);
@@ -686,7 +694,7 @@ impl<'v, V: ReadVisit> ScopeWalk<'v, V> {
             Stmt::Macro(m) => self.macro_decl(m),
             Stmt::CallBlock(cb) => {
                 self.call(&cb.call);
-                self.macro_decl(&cb.macro_decl);
+                self.macro_body(&cb.macro_decl, false);
             }
             Stmt::Continue(_) | Stmt::Break(_) => {}
             Stmt::Do(d) => self.call(&d.call),
@@ -1377,6 +1385,94 @@ pub fn context_from_answers(
 #[cfg(test)]
 mod scope_tests {
     use super::*;
+
+    /// Renders `source` with every name in `names` bound to a marker in the
+    /// context and reports which markers reached the output: the names the
+    /// render really read from the context.
+    fn rendered_reads(source: &str, names: &[&str]) -> Vec<String> {
+        let context: serde_json::Map<String, serde_json::Value> = names
+            .iter()
+            .map(|name| {
+                (
+                    (*name).to_owned(),
+                    serde_json::json!(format!("<ctx:{name}>")),
+                )
+            })
+            .collect();
+        let output = Tmpl::compile(source.to_owned())
+            .and_then(|t| t.render(serde_json::Value::Object(context)))
+            .unwrap_or_else(|e| panic!("{source}: {e}"));
+        names
+            .iter()
+            .filter(|name| output.contains(&format!("<ctx:{name}>")))
+            .map(|name| (*name).to_owned())
+            .collect()
+    }
+
+    /// Every name MiniJinja reads from the context in these macro and call
+    /// block shapes is a read for the walk, so a saved input cannot be missed.
+    #[test]
+    fn the_walk_reports_every_name_minijinja_reads_around_macros_and_call_blocks() {
+        // (case, source, names checked, names MiniJinja reads from context)
+        let cases: &[(&str, &str, &[&str], &[&str])] = &[
+            (
+                "after a call block",
+                "{% macro s(caller) %}{{ caller() }}{% endmacro %}{% call s() %}x{% endcall %}{{ caller }}",
+                &["caller"],
+                &["caller"],
+            ),
+            (
+                "inside a call block body",
+                "{% macro s(caller) %}{{ caller() }}{% endmacro %}{% call s() %}{{ level }}{% endcall %}",
+                &["level"],
+                &["level"],
+            ),
+            (
+                "after a call block with its own arguments",
+                "{% macro s(caller) %}{{ caller(1) }}{% endmacro %}{% call(level) s() %}{{ level }}{% endcall %}{{ level }}",
+                &["level"],
+                &["level"],
+            ),
+            (
+                "an outer name in an ordinary macro",
+                "{% macro m() %}{{ level }}{% endmacro %}{{ m() }}",
+                &["level"],
+                &["level"],
+            ),
+            (
+                "after an ordinary macro of the same name",
+                "{% macro level() %}m{% endmacro %}{{ level() }}",
+                &["level"],
+                &[],
+            ),
+            (
+                "a macro body naming its own macro",
+                "{% macro level() %}[{{ level }}]{% endmacro %}{{ level() }}",
+                &["level"],
+                &[],
+            ),
+            (
+                "an ordinary macro named caller, then a read of caller",
+                "{% macro caller() %}m{% endmacro %}{{ caller() }}",
+                &["caller"],
+                &[],
+            ),
+            (
+                "a macro argument",
+                "{% macro m(level) %}{{ level }}{% endmacro %}{{ m(1) }}",
+                &["level"],
+                &[],
+            ),
+        ];
+        for (case, source, names, read) in cases {
+            let rendered = rendered_reads(source, names);
+            assert_eq!(&rendered, read, "{case}: what MiniJinja reads");
+            let walked = template_name_reads(source);
+            for name in *read {
+                assert!(walked.contains(name), "{case}: the walk misses {name}");
+            }
+        }
+    }
 
     /// A literal string key names its member as an attribute does; a dynamic
     /// key can observe every member.
