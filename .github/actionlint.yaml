@@ -1,0 +1,7 @@
+# Remove this entry once the actionlint that CI installs accepts `queue` in a
+# workflow's concurrency section. GitHub documents `queue: max` for keeping up
+# to 100 pending runs in a concurrency group; actionlint 1.7.12 rejects the key.
+paths:
+  .github/workflows/publish-docs.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
