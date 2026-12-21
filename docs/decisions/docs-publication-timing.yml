@@ -1,6 +1,6 @@
 $schema: https://refinery.systems/ontology/decision-record
 description: >-
-  A docs tag pushed with its release tag started Publish docs while CD was still building the GitHub Release that the wyrd.foo publisher reads. The publisher waited its 10 minutes and failed for the 0.4.2 and 0.5.1 docs tags, which each needed a re-run. An independent docs tag describes an existing toha version but has no CD run of its own. Review then showed that a GitHub Release appears minutes before CD's channel jobs finish, and that the publisher writes whatever revision it is given, so a delayed or re-run CD publication could replace newer docs.
+  A docs tag pushed with its release tag started Publish docs while CD was still building the GitHub Release that the wyrd.foo publisher reads. The publisher waited its 10 minutes and failed for the 0.4.2 and 0.5.1 docs tags, which each needed a re-run. An independent docs tag describes an existing toha version but has no CD run of its own. Review then showed that a GitHub Release appears minutes before CD's channel jobs finish, and that the publisher writes whatever revision it is given, so a delayed or re-run CD publication could replace newer docs. GitHub also keeps one queued run per concurrency group and cancels it when another queues, so a run that publishes nothing can replace the queued run that would have published.
 considered-options:
   "1": >-
     Let a docs-tag run wait for the CD run of its release by polling the Actions API, then publish the docs tag. Both runs would publish the same commit, the wait holds a runner for the whole CD run, and a delayed CD publication could still replace newer docs.
@@ -9,19 +9,23 @@ considered-options:
   "3": >-
     Gate each trigger on its own revision: a docs tag on its release tag's commit publishes through the successful CD run, and any other docs tag needs the GitHub Release. A Release can exist while CD fails, and a delayed CD completion still publishes its own, older revision.
   "4": >-
-    Count a toha version as released once a CD run from a push of its release tag has succeeded for the tag's commit. Every automatic run publishes the newest released revision, and only when it is newer than the versions wyrd.foo shows, with Publish docs runs serialized so the comparison holds at the write. A docs tag on an unreleased release tag's commit waits for that CD run, and any other docs tag of an unreleased version fails at once.
+    Count a toha version as released once a CD run from a push of its release tag has succeeded for the tag's commit. Publish only the revisions selected by the triggers that released something, serialized so the comparison with wyrd.foo holds at the write. A failed CD completion or an early docs tag that replaces the queued run of a successful CD loses that publication.
+  "5": >-
+    As option 4, but every automatic run reconciles: whatever triggered it, it publishes the newest released revision when that is newer than the versions wyrd.foo shows, then reports its own outcome. A docs tag of an unreleased version on another commit is refused by a job that fails the run after the publish job. Manual runs keep a concurrency group of their own.
 decision-outcome:
-  chosen-option: 4
+  chosen-option: 5
   justification: >-
-    Only a successful CD run shows that every channel of a release shipped, so it is the precondition for publishing docs that name that release. Choosing the newest released revision makes every automatic run converge on the same docs whatever order runs finish in, and comparing with wyrd.foo inside a serialized run means no run writes older docs than the site shows. A run replaced in the queue loses nothing, because the run that replaces it makes the same choice.
+    Only a successful CD run shows that every channel of a release shipped, so it is the precondition for publishing docs that name that release. Choosing the newest released revision makes every automatic run converge on the same docs whatever order runs finish in, and comparing with wyrd.foo inside a serialized run means no run writes older docs than the site shows. Because every run in the shared group reconciles, a run replaced in the queue loses nothing: the run that replaces it makes the same choice.
 expected-outcomes:
   positive:
-    - Both tags of a product release are pushed together. The docs publish once, after CD succeeds, and a failed CD run publishes nothing.
-    - An independent docs tag pushed before its release's CD run succeeds fails within seconds and names that run.
+    - Both tags of a product release are pushed together. The docs publish once, after CD succeeds, and a failed CD run publishes nothing of its own.
+    - An independent docs tag pushed before its release's CD run succeeds fails its run within seconds and names that CD run.
     - A delayed or re-run CD completion, or a late run for an older docs tag, publishes nothing once newer docs are out.
+    - A queued publication survives being replaced by any other automatic run, and a refused docs tag publishes with the first run after its version's CD run succeeds.
   negative:
     - A docs tag pushed alone before its release tag fails, although the release's CD run still publishes the same docs.
-    - A product release's docs publish only through a successful CD run or a manual Publish docs run.
+    - A product release's docs publish only after its CD run succeeds, or through a manual Publish docs run.
     - Every automatic run reads the CD run list and wyrd.foo's toha page; when either cannot be read, the run fails instead of publishing.
     - After a manual run publishes older docs on purpose, the next automatic run publishes the newest released revision again.
-    - Publish docs runs wait for each other, and GitHub cancels an older queued run when a newer one queues, manual runs included.
+    - Reconciling runs wait for each other, and every CD completion, including the hand-started build runs, starts one that reads the CD run list and wyrd.foo.
+    - Manual runs do not wait for reconciling runs, so a manual publication and an automatic one that overlap finish in either order.

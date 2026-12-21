@@ -58,18 +58,19 @@ A run started by hand builds the binaries and publishes nothing.
 
 The Publish docs workflow publishes `docs/user/` to `wyrd.foo/docs/toha`. The wyrd.foo publisher reads the toha `version` in `docs/user/docs.yml` at the ref it publishes and needs that version's GitHub Release, which the CD workflow creates. A toha version counts as released once a CD run from a push of its release tag has succeeded for the tag's commit. The GitHub Release alone is not enough: CD makes it before its crates.io, Homebrew and package jobs finish.
 
-The workflow's select job decides what each trigger publishes:
+A manual run publishes the tag or commit it names, without checks. Every other run reconciles: it publishes the newest released revision when that is newer than the toha and docs versions on wyrd.foo's toha page, and publishes nothing otherwise. The newest released revision is the release or docs tag whose `docs.yml` names the highest toha version and then the highest docs version, among the tags whose toha version is released. What each trigger adds:
 
-| Trigger | Publishes |
+| Trigger | Its own revision |
 | --- | --- |
-| A manual run | The tag or commit it names, without checks |
-| The CD workflow fails, is cancelled, or was started by hand | Nothing |
-| A pushed `toha-docs@<docs-version>` tag on the commit of a release tag that is not released yet | Nothing; that commit's docs publish when its CD run succeeds |
-| A pushed `toha-docs@<docs-version>` tag whose toha version is not released, on any other commit | Nothing; the run fails at once |
-| Any other CD success or pushed docs tag | The newest released revision, when it is newer than what wyrd.foo shows |
-| A push to `main` | Nothing |
+| A manual run | Published, without checks |
+| The CD workflow succeeds for a pushed release tag | Released, so it is a candidate for the newest released revision |
+| The CD workflow fails, is cancelled, or was started by hand | Not released |
+| A pushed `toha-docs@<docs-version>` tag whose toha version is released | A candidate for the newest released revision |
+| A pushed `toha-docs@<docs-version>` tag on the commit of a release tag that is not released yet | Not released; that commit publishes when its CD run succeeds |
+| A pushed `toha-docs@<docs-version>` tag whose toha version is not released, on any other commit | Refused: the run fails after reconciling, and the tag's docs publish with the first run after its version's CD run succeeds |
+| A push to `main` | No run |
 
-The newest released revision is the release or docs tag whose `docs.yml` names the highest toha version and then the highest docs version, among the tags whose toha version is released. The run compares it with the toha and docs versions on wyrd.foo's toha page and publishes nothing unless it is newer, so a delayed or re-run CD run never replaces newer docs. Publish docs runs one at a time, so no other toha docs publication writes between that comparison and the publish job. GitHub keeps one queued run and cancels an older queued one; the run that replaces it still publishes the newest released revision.
+So a delayed or re-run CD run never replaces newer docs. Reconciling runs wait for each other, so no other of them writes between the comparison and the publish job. GitHub keeps one queued run and cancels it when another run queues; the run that replaces it reconciles too, so a queued publication is never lost. Manual runs have a concurrency group of their own, so they neither wait for nor replace a reconciling run.
 
 The run's summary names the ref it published, or why it published nothing. Check what wyrd.foo shows once the site has deployed; the docs footer names both versions:
 
@@ -100,7 +101,7 @@ gh release view <version> --repo wyrd-company/toha --json tagName,isDraft,publis
 git push origin toha-docs@<docs-version>
 ```
 
-`gh run list` shows a `completed` run with conclusion `success` whose `headSha` is the commit of the `<version>` tag (`git rev-parse '<version>^{commit}'`), and `gh release view` shows the Release with `"isDraft":false`. Before CD has succeeded, the docs run fails at once instead of waiting; re-run it after CD for `<version>` succeeds. A manual run of Publish docs for `toha-docs@<docs-version>` publishes the same docs without these checks.
+`gh run list` shows a `completed` run with conclusion `success` whose `headSha` is the commit of the `<version>` tag (`git rev-parse '<version>^{commit}'`), and `gh release view` shows the Release with `"isDraft":false`. Before CD has succeeded, the docs run fails at once instead of waiting, and the first Publish docs run after CD for `<version>` succeeds publishes the docs tag. A manual run of Publish docs for `toha-docs@<docs-version>` publishes the same docs without these checks.
 
 ### Preparing a release
 
