@@ -1327,7 +1327,8 @@ fn a_fresh_clone_reproduces_the_previous_render_from_saved_inputs() {
         "applied"
     );
     // The operator edits the rendered file before committing, so the recorded
-    // blob never enters history and a clone cannot fall back to it.
+    // blob never enters history. A transport clone copies only reachable
+    // objects, so it cannot fall back to that blob.
     std::fs::write(
         target.path().join("notes.txt"),
         "upgraded from 1.0.0\nHello sample\noperator line\n",
@@ -1340,6 +1341,7 @@ fn a_fresh_clone_reproduces_the_previous_render_from_saved_inputs() {
         &[
             "clone",
             "--quiet",
+            "--no-local",
             &target.path().to_string_lossy(),
             "project",
         ],
