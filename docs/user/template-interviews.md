@@ -258,11 +258,7 @@ mapping can use an inline value or refer to a named preset. Toha reads the live
 mapping and preset again when a staged interview resumes. See
 [Configuration](/docs/toha/configuration).
 
-A template default must satisfy the same options and constraints as an entered
-answer. If it does not, Toha reports a template error and stops. It does not ask
-the person to repair the template's value. When a question is skipped, Toha
-checks the default against constraints whose inputs are already available. It
-does not render the skipped question's prompt, description, or placeholder.
+For an asked question, a template default must satisfy the same options and constraints as an entered answer. An invalid template default stops the interview with a template error.
 
 A configured default belongs to the caller. If its answer type is correct but
 a constraint rejects it, the question has no preselected value, the error names
@@ -352,11 +348,30 @@ only when it is true:
   when: include_summary
 ```
 
-If `include_summary` is false, Toha skips `summary`. A skipped question uses
-its `default` when it has one. Without a default, Toha records an empty list
-for a repeated `text` or `multiselect` question, and `none` for the other
-types. Generated files can use that value to decide what to render. A question
-skipped by a flow `{ skip: rest }` or `{ skip: group }` takes the same value.
+If `include_summary` is false, Toha skips `summary`. A skipped question uses its `default` when it has one. Without a default, Toha records an empty list for a repeated `text` or `multiselect` question, and `none` for the other types. Generated files can use that value to decide what to render. The same rule covers questions in skipped groups and questions skipped by `{ skip: rest }` or `{ skip: group }`.
+
+On apply and update, Toha evaluates a skipped default as the question's answer type and uses it without checking answer constraints such as `required` or `loop.min`. For example, a release model with no npm packages can supply an empty list to the conditional question:
+
+```yaml
+name: release-chain
+data:
+  release_model:
+    npm_packages: []
+interview:
+  - id: publish_npm
+    type: confirm
+    prompt: Publish to npm?
+  - id: npm_packages
+    type: text
+    prompt: Name an npm package (empty to finish)
+    when: publish_npm
+    default: release_model.npm_packages
+    required: true
+    loop:
+      min: 1
+```
+
+With `publish_npm` set to `false`, `{{ npm_packages | tojson }}` renders `[]`. If `publish_npm` is `true`, Toha raises a template error for the empty default. Supply a default with at least one package, or omit `default` to require the caller to answer.
 
 For groups, calculated values, and flow control, continue with
 [Controlling the interview](/docs/toha/template-flow). For the expression

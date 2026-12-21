@@ -1,0 +1,16 @@
+name: release-chain
+data:
+  release_model:
+    npm_packages: []
+interview:
+  - id: publish_npm
+    type: confirm
+    prompt: Publish to npm?
+  - id: npm_packages
+    type: text
+    prompt: Name an npm package (empty to finish)
+    when: publish_npm
+    default: release_model.npm_packages
+    required: true
+    loop:
+      min: 1

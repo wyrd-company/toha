@@ -909,85 +909,6 @@ impl<'q> Rules<'q> {
             regex: q.validate.regex.as_ref(),
         }
     }
-
-    fn ready(
-        q: &'q Question,
-        answers: &Answers,
-        template: &Template,
-        seed: &InterviewSeed,
-    ) -> Result<Self, EvalError> {
-        let ctx = context(template, answers, seed);
-        let number = |field: &'static str,
-                      value: &'q Option<Typed<u32>>|
-         -> Result<Option<u32>, EvalError> {
-            value
-                .as_ref()
-                .filter(|value| typed_ready(value, answers, template))
-                .map(|value| eval_typed(value, &ctx, &q.id, field))
-                .transpose()
-        };
-        let required = typed_ready(&q.required, answers, template)
-            .then(|| eval_typed(&q.required, &ctx, &q.id, "required"))
-            .transpose()?;
-        let (options, loop_min, loop_max) = match &q.kind {
-            QuestionKind::Select { options, .. } | QuestionKind::MultiSelect { options, .. } => {
-                let options = typed_ready(options, answers, template)
-                    .then(|| eval_typed(options, &ctx, &q.id, "options"))
-                    .transpose()?;
-                (options, None, None)
-            }
-            QuestionKind::TextLoop { min, max, .. } => {
-                (None, number("loop.min", min)?, number("loop.max", max)?)
-            }
-            _ => (None, None, None),
-        };
-        Ok(Self {
-            kind: prompt_kind(q),
-            document: match &q.kind {
-                QuestionKind::Document { contract } => Some(contract),
-                _ => None,
-            },
-            required,
-            min: number("validate.min", &q.validate.min)?,
-            max: number("validate.max", &q.validate.max)?,
-            loop_min,
-            loop_max,
-            options,
-            regex: q.validate.regex.as_ref(),
-        })
-    }
-}
-
-fn skipped_default(
-    q: &Question,
-    prepared: Option<PreparedDefault>,
-    answers: &Answers,
-    template: &Template,
-    seed: &InterviewSeed,
-) -> Result<Option<Answer>, EvalError> {
-    let Some(prepared) = prepared else {
-        return Ok(None);
-    };
-    if let PreparedDefaultSource::Template { expression } = &prepared.source
-        && let Err(rejected) = validate(
-            &q.id,
-            &Rules::ready(q, answers, template, seed)?,
-            prepared.answer.to_json(),
-        )
-    {
-        return Err(EvalError {
-            id: q.id.clone(),
-            field: "default",
-            message: format!(
-                "default {} is not allowed: {}",
-                prepared.answer.to_json(),
-                rejected.message
-            ),
-            expression: expression.clone(),
-            config_key: None,
-        });
-    }
-    Ok(Some(prepared.answer))
 }
 fn prompt_kind(q: &Question) -> PromptKind {
     match q.kind {
@@ -1716,15 +1637,25 @@ impl<'a> Advance<'a> {
         self.batch.items.push(Item::Message(message.clone()));
         self.messages.push(message);
     }
-    /// Records the question `q` as skipped with `default`. An answer held for
-    /// it is not used.
-    fn skip(&mut self, q: &Question, default: Option<Answer>) {
-        self.answers.insert(
-            q.id.clone(),
-            default.unwrap_or_else(|| empty_answer(prompt_kind(q))),
-        );
+    /// Records the question's default or empty answer without applying prompt rules.
+    fn skip(&mut self, q: &Question) -> Result<(), EvalError> {
+        let kind = prompt_kind(q);
+        let answer = render_default(q, self.template, &self.answers, &self.seed)?
+            .map_or_else(|| empty_answer(kind), |value| value.answer);
+        if kind == PromptKind::Git
+            && let Answer::Text(url) = &answer
+            && crate::source::has_password(url)
+        {
+            return Err(eval_error(
+                &q.id,
+                "default",
+                crate::source::PASSWORD_REFUSED,
+            ));
+        }
+        self.answers.insert(q.id.clone(), answer);
         self.skipped.insert(q.id.clone(), self.messages.len());
         self.warn_if_held(&q.id);
+        Ok(())
     }
     /// Reaches the warning for an answer held for the skipped question `id`,
     /// which is not used.
@@ -1760,14 +1691,7 @@ impl<'a> Advance<'a> {
                         if !default_ready(q, &self.answers, self.template, &self.seed) {
                             return self.block(node);
                         }
-                        let default = skipped_default(
-                            q,
-                            render_default(q, self.template, &self.answers, &self.seed)?,
-                            &self.answers,
-                            self.template,
-                            &self.seed,
-                        )?;
-                        self.skip(q, default);
+                        self.skip(q)?;
                         continue;
                     }
                     if !question_ready(q, &self.answers, self.template, &self.seed) {
@@ -1834,14 +1758,7 @@ impl<'a> Advance<'a> {
                         if !default_ready(q, &self.answers, self.template, &self.seed) {
                             return self.block(node);
                         }
-                        let default = skipped_default(
-                            q,
-                            render_default(q, self.template, &self.answers, &self.seed)?,
-                            &self.answers,
-                            self.template,
-                            &self.seed,
-                        )?;
-                        self.skip(q, default);
+                        self.skip(q)?;
                     }
                 }
                 Node::Computed(c) => {

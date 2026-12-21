@@ -50,6 +50,86 @@ fn install_version(from: &Path, dir: &Path) {
 }
 
 #[test]
+fn skipped_npm_default_renders_on_apply_and_update() {
+    let fixture = Path::new("tests/fixtures/skip-npm-packages");
+    let root = tempfile::tempdir().unwrap();
+    let template = root.path().join("template");
+    install_version(&fixture.join("template"), &template);
+    let address = support::versioned_template(&template);
+    let target = root.path().join("target");
+    std::fs::create_dir(&target).unwrap();
+    git(&target, &["init", "--quiet"]);
+
+    let envelope = root.path().join("answers.json");
+    let run = |target: &Path, update, answers: serde_json::Value| {
+        std::fs::write(
+            &envelope,
+            serde_json::json!({"template": address, "answers": answers}).to_string(),
+        )
+        .unwrap();
+        let mut command = support::isolated_command(root.path());
+        command.arg("apply").arg(&address).arg(target);
+        if update {
+            command.arg("--update");
+        }
+        command.arg("--answers").arg(&envelope).output().unwrap()
+    };
+    let applied = run(&target, false, serde_json::json!({"publish_npm": false}));
+    assert!(applied.status.success(), "apply: {applied:?}");
+    assert_eq!(
+        std::fs::read(target.join("packages.json")).unwrap(),
+        b"[]\n"
+    );
+    git(&target, &["add", "."]);
+    git(
+        &target,
+        &["commit", "--quiet", "-m", "Apply release template"],
+    );
+
+    // A new revision renders the skipped default again while replaying publish_npm.
+    std::fs::write(
+        template.join("template/packages.json"),
+        "{\"packages\": {{ npm_packages | tojson }}}\n",
+    )
+    .unwrap();
+    support::refresh_template(&address);
+    let updated = run(&target, true, serde_json::json!({}));
+    assert!(updated.status.success(), "update: {updated:?}");
+    let updated_packages = b"{\"packages\": []}\n";
+    assert_eq!(
+        std::fs::read(target.join("packages.json")).unwrap(),
+        updated_packages
+    );
+    git(&target, &["add", "."]);
+    git(
+        &target,
+        &["commit", "--quiet", "-m", "Update release template"],
+    );
+
+    // When npm is selected, the same empty default is a template error.
+    let active = serde_json::json!({"publish_npm": true});
+    let fresh = root.path().join("fresh");
+    for refused in [
+        run(&fresh, false, active.clone()),
+        run(&target, true, active),
+    ] {
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        let stdout = String::from_utf8_lossy(&refused.stdout);
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        let message = "npm_packages.default `release_model.npm_packages`: default [] is not allowed: is required";
+        assert!(
+            stdout.contains(message) || stderr.contains(message),
+            "{refused:?}"
+        );
+    }
+    assert!(!fresh.join("packages.json").exists());
+    assert_eq!(
+        std::fs::read(target.join("packages.json")).unwrap(),
+        updated_packages
+    );
+}
+
+#[test]
 fn the_update_conflict_fixture_merges_as_expect_yml_states() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/update-conflict");
     let expect: serde_json::Value =

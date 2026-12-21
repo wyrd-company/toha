@@ -597,6 +597,22 @@ fn a_configured_preset_with_a_password_is_refused_without_showing_it() {
 }
 
 #[test]
+fn a_skipped_git_question_refuses_a_password_in_its_template_default() {
+    let scene = Scene::new(
+        &format!(
+            "name: sample\ninterview:\n  - {{ id: remote, type: git, prompt: Remote?, when: 'false', default: {PASSWORD_URL:?} }}\n"
+        ),
+        false,
+    );
+    let (code, document) = scene.apply(json!({}), &[]);
+    assert_eq!(code, Some(1), "{document}");
+    let text = document.to_string();
+    assert!(text.contains("with a password is not accepted"), "{text}");
+    assert!(!text.contains("review-secret"), "{text}");
+    assert!(!scene.target().exists());
+}
+
+#[test]
 fn a_git_answer_with_a_password_is_refused_even_when_its_question_is_skipped() {
     let scene = Scene::new(TEMPLATE, false);
     let target = scene.target();

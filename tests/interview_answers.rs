@@ -1399,14 +1399,16 @@ fn every_template_default_form_fails_constraints_as_a_template_fault() {
 }
 
 #[test]
-fn skipped_template_default_checks_ready_rules_without_rendering_presentation() {
+fn skipped_template_default_bypasses_rules_and_presentation() {
     let (_folder, template) = inline(
         "name: sample\ndata: { skip_all: true }\ninterview:\n  - group: hidden\n    when: not skip_all\n    nodes:\n      - { id: label, type: text, prompt: \"{{ 'bad' | dateformat }}\", default: x, validate: { min: 2 } }\n",
     );
-    let error = Interview::start(&template, seed()).unwrap_err().to_string();
+    let Interview::Complete(completed) = Interview::start(&template, seed()).unwrap() else {
+        panic!("the skipped question must use its default without validating it")
+    };
     assert_eq!(
-        error,
-        "template error in label.default `x`: default \"x\" is not allowed: must be at least 2 characters"
+        completed.answers[&toha::Id::parse("label").unwrap()],
+        toha::Answer::Text("x".into())
     );
 
     let (_folder, template) = inline(
@@ -1418,6 +1420,26 @@ fn skipped_template_default_checks_ready_rules_without_rendering_presentation() 
     assert!(pending.batch().items.iter().any(
         |item| matches!(item, toha::Item::Prompt(prompt) if prompt.id.to_string() == "length")
     ));
+}
+
+#[test]
+fn asked_npm_packages_rejects_an_empty_submission() {
+    let (_folder, template) = inline(
+        "name: release-chain\ninterview:\n  - { id: npm_packages, type: text, prompt: Name an npm package, default: [example], required: true, loop: { min: 1 } }\n",
+    );
+    let Interview::Asking(pending) = Interview::start(&template, seed()).unwrap() else {
+        panic!("expected the package question")
+    };
+    let error = pending
+        .check(
+            &toha::Id::parse("npm_packages").unwrap(),
+            toha::RawAnswer(json!([])),
+        )
+        .unwrap_err();
+    let toha::CheckError::Rejected(rejection) = error else {
+        panic!("expected an answer rejection")
+    };
+    assert_eq!(rejection.to_string(), "npm_packages: is required");
 }
 
 #[test]

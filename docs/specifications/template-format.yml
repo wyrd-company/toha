@@ -140,11 +140,10 @@ description: >-
   order, so the interview is acyclic; toha rejects a template that references
   a later or unknown id. A skipped question takes its `default` as its answer
   when it has one; otherwise a looped `text` or a `multiselect` question takes
-  `[]`, and any other question takes `none`. A template-authored default must
-  satisfy the question constraints. A failing default is a template error,
-  not an answer rejection. A skipped question checks the default against each
-  constraint whose inputs are available without rendering its presentation
-  fields or forcing an unavailable dynamic constraint.
+  `[]`, and any other question takes `none`.
+  Toha evaluates a skipped question's default as its declared answer type.
+  It uses that value without checking answer constraints or rendering presentation fields.
+  For an asked question, an invalid template-authored default raises a template error.
 
   Questions. `type` is one of `text`, `multiline`, `git`, `confirm`, `select`,
   `multiselect`, and `document`. `prompt` is required. `description` and `placeholder` are
@@ -173,7 +172,8 @@ description: >-
   an empty or `null` answer adds no remote. An answer that holds a password,
   as in `https://user:password@host/repo.git`, is rejected like any invalid
   answer, and its rejection names no part of it; a user name alone is
-  accepted. Before any write, the apply lists
+  accepted. A skipped default containing a password is also refused without showing the URL.
+  Before any write, the apply lists
   the remote's references, resolving a relative local path from the target as
   git does: a remote with any reference stops the apply, writes
   nothing, and tells the caller to clone the remote first and apply into the
