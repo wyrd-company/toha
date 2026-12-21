@@ -3217,6 +3217,62 @@ mod version_tests {
     }
 
     #[test]
+    fn a_conditional_binding_never_hides_a_later_read() {
+        for (body, version, exists) in [
+            (
+                "{% for m in items %}{% else %}{% set toha_previous = 1 %}{% endfor %}{{ toha_previous.version }}",
+                true,
+                false,
+            ),
+            (
+                "{% for m in items %}{% else %}{% set toha_previous = 1 %}{% endfor %}{{ toha_previous.exists }}",
+                false,
+                true,
+            ),
+            (
+                "{% if a %}{% set toha_previous = 1 %}{% elif b %}{% set toha_previous = 2 %}{% else %}{% set toha_previous = 3 %}{% endif %}{{ toha_previous.version }}",
+                true,
+                false,
+            ),
+            (
+                "{% for m in items %}{% else %}{% if a %}{% set toha_previous = 1 %}{% endif %}{% endfor %}{{ toha_previous.exists }}",
+                false,
+                true,
+            ),
+            (
+                "{% for m in items %}{% set toha_previous = 1 %}{% endfor %}{{ toha_previous.version }}",
+                true,
+                false,
+            ),
+            (
+                "{% macro m() %}{% set toha_previous = 1 %}{% endmacro %}{{ m() }}{{ toha_previous.version }}",
+                true,
+                false,
+            ),
+        ] {
+            let found = reads(BARE, &[("template/a.txt", body)]);
+            assert_eq!(
+                (
+                    found.previous_version,
+                    found.previous_exists,
+                    found.previous_answers
+                ),
+                (version, exists, false),
+                "{body}"
+            );
+        }
+        // An unconditional binding still hides the later read.
+        let found = reads(
+            BARE,
+            &[(
+                "template/a.txt",
+                "{% set toha_previous = 1 %}{{ toha_previous.version }}",
+            )],
+        );
+        assert_eq!(found, BuiltinReads::default());
+    }
+
+    #[test]
     fn an_exists_attribute_reads_only_presence() {
         let found = reads(
             "name: w\ninterview:\n  - { id: seen, computed: toha_previous.exists }\n",

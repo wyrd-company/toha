@@ -2178,3 +2178,106 @@ fn a_folder_edit_that_ends_the_downgrade_resumes_without_consent() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(entry(target.path())["template_version"], "2.1.0");
 }
+
+/// A body whose loop `else` rebinds `toha_previous` only when the loop is
+/// empty, then reads `toha_previous.version`.
+const LOOP_ELSE: &str = "{% for migration in migrations %}{% else %}{% set toha_previous = {'version': none} %}{% endfor %}{% if toha_previous.version | version_before('2.0.0') %}Migrate from {{ toha_previous.version }}\n{% endif %}Hello {{ name }}\n";
+
+/// The notes template with `migrations` data and the loop-else body.
+fn write_loop_else(dir: &Path, version: &str, migrations: &str) {
+    std::fs::create_dir_all(dir.join("template")).unwrap();
+    std::fs::write(
+        dir.join("template.yml"),
+        format!(
+            "name: notes\nversion: {version}\ndata: {{ migrations: {migrations} }}\ninterview:\n  - id: name\n    type: text\n    prompt: Name\n    required: true\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join("template/notes.txt"), LOOP_ELSE).unwrap();
+}
+
+#[test]
+fn a_binding_in_a_skipped_loop_else_does_not_hide_a_later_read() {
+    // (migrations, file after the 1.0.0 to 2.0.0 update, saved previous)
+    let cases = [
+        (
+            "[layout]",
+            "Migrate from 1.0.0\nHello sample\n",
+            json!({ "version": "1.0.0" }),
+        ),
+        // An empty loop runs `else`, whose binding hides the built-in after
+        // the loop; the analysis still saves the version it could read.
+        ("[]", "Hello sample\n", json!({ "version": "1.0.0" })),
+    ];
+    for (migrations, migrated, previous) in cases {
+        let iso = tempfile::tempdir().unwrap();
+        let template = tempfile::tempdir().unwrap();
+        let target = tempfile::tempdir().unwrap();
+        write_loop_else(template.path(), "1.0.0", migrations);
+        target_repo(target.path());
+        let formal = support::versioned_template(template.path());
+        let answers = envelope(iso.path(), "a.json", &formal, json!({ "name": "sample" }));
+        let output = apply(
+            iso.path(),
+            &[
+                os(&formal),
+                target.path().as_os_str(),
+                os("--answers"),
+                answers.as_os_str(),
+            ],
+        );
+        assert!(output.status.success(), "{migrations}: {output:?}");
+        commit_all(target.path(), "1.0.0");
+        write_loop_else(template.path(), "2.0.0", migrations);
+        support::refresh_template(&formal);
+        let output = replace(
+            iso.path(),
+            &formal,
+            target.path(),
+            "--update",
+            &answers,
+            &[],
+        );
+        assert_eq!(status(&output), "applied", "{migrations}");
+        assert_eq!(notes(target.path()), migrated, "{migrations}");
+        assert_eq!(
+            entry(target.path())["render_inputs"]["previous"],
+            previous,
+            "{migrations}: the conditional binding cannot hide the read"
+        );
+        if migrated == "Hello sample\n" {
+            // The empty loop rendered the 1.0.0 bytes again, so the recorded
+            // blob is already in history; a repeat is simply current.
+            commit_all(target.path(), "2.0.0");
+            let output = replace(
+                iso.path(),
+                &formal,
+                target.path(),
+                "--update",
+                &answers,
+                &[],
+            );
+            assert_eq!(status(&output), "already-current", "{migrations}");
+            continue;
+        }
+        std::fs::write(
+            target.path().join("notes.txt"),
+            format!("{migrated}operator line\n"),
+        )
+        .unwrap();
+        commit_all(target.path(), "2.0.0 with an operator line");
+        let (_clone, project) = clone_without_recorded_blob(target.path());
+        let output = replace(iso.path(), &formal, &project, "--update", &answers, &[]);
+        let document = result_document(&output);
+        assert_eq!(
+            document["merge"]["conflicted"],
+            json!([]),
+            "{migrations}: {document}"
+        );
+        assert_eq!(
+            notes(&project),
+            "Hello sample\noperator line\n",
+            "{migrations}: the repeat drops only the migration line"
+        );
+    }
+}

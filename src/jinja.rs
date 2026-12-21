@@ -558,8 +558,12 @@ impl<'v, V: ReadVisit> ScopeWalk<'v, V> {
                 }
                 self.block(&f.body);
                 self.pop();
-                // The else body runs in the enclosing scope.
+                // The else body reads the enclosing scope, but it runs only for
+                // an empty loop, so its bindings stay local to its own path and
+                // never hide a later read, as for an `if` branch.
+                self.push();
                 self.block(&f.else_body);
+                self.pop();
             }
             Stmt::IfCond(c) => {
                 self.expr(&c.expr);
@@ -1443,6 +1447,11 @@ mod tests {
         // A conditional shadow does not leak past its block.
         assert!(tmpl(
             "{% if flag %}{% set toha_env_editor = 1 %}{% endif %}{{ toha_env_editor }}"
+        ));
+        // A loop's else runs only for an empty loop, so its binding is
+        // conditional too.
+        assert!(tmpl(
+            "{% for i in items %}{% else %}{% set toha_env_editor = 1 %}{% endfor %}{{ toha_env_editor }}"
         ));
         // A macro parameter shadows the fixed name inside the body.
         assert!(!tmpl(
