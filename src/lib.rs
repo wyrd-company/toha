@@ -24,6 +24,7 @@ pub mod source;
 pub mod staging;
 pub mod stop;
 pub mod template;
+pub mod template_version;
 
 pub use apply::{Applied, ApplyError, ApplyOptions, HookReport};
 pub use inject::{
@@ -49,6 +50,7 @@ pub use review::{
 pub use template::{
     FlowAction, FlowNode, Id, LoadError, Node, Problem, Question, QuestionKind, SkipScope, Template,
 };
+pub use template_version::{TemplateVersion, VersionChange, VersionComparison};
 
 /// Application selection and answer defaults.
 pub mod application_seed;

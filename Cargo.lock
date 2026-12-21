@@ -3570,6 +3570,7 @@ dependencies = [
  "rustix",
  "rustls",
  "rustls-native-certs",
+ "semver",
  "serde",
  "serde_json",
  "serde_norway",
