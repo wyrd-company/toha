@@ -54,8 +54,14 @@ pub fn run_update(
         trust,
     };
     let baseline = matches!(base, UpdateBase::Baseline);
-    let drift_guidance =
-        crate::guidance::update_drift(&invocation, baseline, reanswer, input, &parts);
+    let drift_guidance = crate::guidance::update_drift(
+        &invocation,
+        baseline,
+        reanswer,
+        allow_downgrade,
+        input,
+        &parts,
+    );
     let retry =
         crate::guidance::update_downgrade(&invocation, baseline, reanswer, false, input, &parts);
     // The downgrade choice precedes the interview, planning and trust, so a

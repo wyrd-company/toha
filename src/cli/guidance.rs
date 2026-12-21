@@ -836,16 +836,23 @@ pub fn conflicts(invocation: &Invocation) -> String {
 }
 
 /// A one-shot update must retain its mode and render inputs on a force retry.
+/// The same update or baseline request with `--force`. A downgrade confirmed
+/// with `--allow-downgrade` keeps its confirmation; force alone never confirms
+/// one.
 pub fn update_drift(
     invocation: &Invocation,
     baseline: bool,
     reanswer: bool,
+    allow_downgrade: bool,
     input: &[std::path::PathBuf],
     parts: &toha::parts::Selection,
 ) -> String {
     let mut options = vec![if baseline { "--baseline" } else { "--update" }.into()];
     if reanswer {
         options.push("--reanswer".into());
+    }
+    if allow_downgrade {
+        options.push("--allow-downgrade".into());
     }
     for path in input {
         options.push(option_value("--input", Arg::Given(&path.to_string_lossy())));

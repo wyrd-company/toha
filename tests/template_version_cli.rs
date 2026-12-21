@@ -2031,3 +2031,101 @@ fn an_assignment_from_a_built_in_is_saved_for_the_next_merge() {
         assert_eq!(notes(&project), repeated, "{body}");
     }
 }
+
+/// A region template: `content` fills the managed `features` region of the
+/// target's `config.toml`.
+fn write_region_template(dir: &Path, version: &str, content: &str) {
+    std::fs::create_dir_all(dir.join("template")).unwrap();
+    std::fs::write(dir.join("template/.keep"), "").unwrap();
+    std::fs::write(
+        dir.join("template.yml"),
+        format!(
+            "name: cfg\nversion: {version}\nignore: [.keep]\ninject:\n  - into: config.toml\n    region: features\n    content: |\n      {content}\n    anchor: {{ after: \"[application]\", occurrence: only }}\n    marker: '#'\n"
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_force_retry_keeps_explicit_downgrade_consent_and_force_never_implies_it() {
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    write_region_template(template.path(), "2.0.0", "alpha = 1");
+    target_repo(target.path());
+    std::fs::write(
+        target.path().join("config.toml"),
+        "[application]\n\n[other]\nkeep = 1\n",
+    )
+    .unwrap();
+    commit_all(target.path(), "config");
+    let formal = support::versioned_template(template.path());
+    let answers = envelope(iso.path(), "a.json", &formal, json!({}));
+    let output = apply(
+        iso.path(),
+        &[
+            os(&formal),
+            target.path().as_os_str(),
+            os("--answers"),
+            answers.as_os_str(),
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    commit_all(target.path(), "apply");
+    // The operator edits inside the managed region.
+    let config = target.path().join("config.toml");
+    let edited = std::fs::read_to_string(&config)
+        .unwrap()
+        .replace("alpha = 1", "alpha = 7");
+    std::fs::write(&config, edited).unwrap();
+    commit_all(target.path(), "operator edit");
+    write_region_template(template.path(), "1.4.0", "alpha = 2");
+    support::refresh_template(&formal);
+
+    // The confirmed downgrade stops at the region drift and prints a force
+    // retry that keeps the confirmation.
+    let output = toha(
+        iso.path(),
+        &[
+            os("apply"),
+            os(&formal),
+            target.path().as_os_str(),
+            os("--update"),
+            os("--allow-downgrade"),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let retry = support::suggested(&stderr, "to overwrite them:");
+    assert!(
+        retry.iter().any(|arg| arg == "--force")
+            && retry.iter().any(|arg| arg == "--allow-downgrade"),
+        "{stderr}"
+    );
+
+    // Force alone is no consent.
+    let forced: Vec<&std::ffi::OsStr> = retry
+        .iter()
+        .filter(|arg| *arg != "--allow-downgrade")
+        .map(os)
+        .collect();
+    let before = snapshot(target.path());
+    let output = toha(iso.path(), &forced);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("--allow-downgrade"),
+        "{output:?}"
+    );
+    assert_eq!(snapshot(target.path()), before);
+
+    // The exact printed retry applies the downgrade over the edit.
+    let printed: Vec<&std::ffi::OsStr> = retry.iter().map(os).collect();
+    let output = toha(iso.path(), &printed);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let content = std::fs::read_to_string(&config).unwrap();
+    assert!(
+        content.contains("alpha = 2") && !content.contains("alpha = 7"),
+        "{content}"
+    );
+    assert_eq!(entry(target.path())["template_version"], "1.4.0");
+}
