@@ -367,9 +367,10 @@ description: >-
   recorded template version with the incoming declaration by SemVer precedence.
   A lower incoming version is a downgrade; an upgrade, equal precedence or a
   missing version on either side proceeds under the existing rules. The check
-  follows entry selection and precedes the interview, hooks, planning, trust
-  and any staged write, so --dry-run, a flow preview and an untrusted preview
-  check it too. --allow-downgrade, accepted only with --update or --baseline and
+  follows entry selection and, for --update, the hook-free reconstruction of
+  the merge base from the recorded revision. It precedes the incoming
+  interview and render, hooks, planning, trust and any staged write, so
+  --dry-run, a flow preview and an untrusted preview check it too. --allow-downgrade, accepted only with --update or --baseline and
   a usage error otherwise, confirms it. Without the flag a direct terminal apply
   without --answers writes both versions to standard error and asks with no as
   the default; declining exits 1, writes "Template downgrade declined." to
@@ -383,7 +384,11 @@ description: >-
   refuse a downgrade the stage did not acknowledge, including a stage written
   before acknowledgements existed, naming abort and stage with
   --allow-downgrade. A folder baseline re-reads its live declaration on resume:
-  edits that keep the selection and both versions keep the consent. Refusal
+  edits that keep the selection and both versions keep the consent, an
+  incoming change that is still a downgrade needs a new stage with
+  --allow-downgrade, and one to an equal or higher version needs no consent. A
+  change to the installed entry fails the pinned-entry check and needs a new
+  stage. Refusal
   leaves the project, index, applied record and stage unchanged, and consent
   preserves every trust, ownership and merge check. Force, trust and
   re-answering confer no consent. Evidence: tests/template_version_cli.rs.

@@ -106,9 +106,12 @@ Resolve a merge conflict by keeping one entry that describes the applied result.
 ## Move to an older template version
 
 When the template declares a lower version than the entry records, the update
-or baseline is a downgrade. Toha checks this before it asks questions, renders,
-runs hooks or stages anything, so `--dry-run` checks it too. An upgrade, the
-same version or a template without a version proceeds as usual.
+or baseline is a downgrade. Toha checks this once it has selected the entry
+and, for `--update`, rebuilt the merge base from the recorded revision, which
+renders the old template without running hooks. The check comes before the new
+template's questions, render, hooks or any stage, so `--dry-run` checks it too.
+An upgrade, the same version or a template without a version proceeds as
+usual.
 
 In a terminal, Toha shows both versions and asks you to confirm; the default
 is no:
@@ -136,10 +139,13 @@ toha continue ./project answers.json
 toha apply ./project
 ```
 
-`continue` and `apply` never ask again. If either version changes after you
-stage, for example because you edited a folder template's `version`, they
-refuse; abort and stage again with `--allow-downgrade`. Confirming a downgrade
-does not skip trust, conflict or drift checks.
+`continue` and `apply` never ask again, but they compare the versions again
+each time. If the new template's `version` changes after you stage, for example
+because you edited a folder template, a change that is still a downgrade needs
+a new confirmation: abort and stage again with `--allow-downgrade`. A change to
+the same or a higher version needs none. If the installed entry changes, the
+stage no longer matches the record and you stage again, as for any staged
+update. Confirming a downgrade does not skip trust, conflict or drift checks.
 
 ## Keep every reader on Toha 0.6.0 or later
 

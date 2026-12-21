@@ -2129,3 +2129,52 @@ fn a_force_retry_keeps_explicit_downgrade_consent_and_force_never_implies_it() {
     );
     assert_eq!(entry(target.path())["template_version"], "1.4.0");
 }
+
+#[test]
+fn a_folder_edit_that_ends_the_downgrade_resumes_without_consent() {
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    write_template(template.path(), Some("2.0.0"), "Hello {{ name }}\n");
+    target_repo(target.path());
+    let folder = support::formal_name(template.path());
+    let answers = envelope(iso.path(), "a.json", &folder, json!({ "name": "sample" }));
+    let output = apply(
+        iso.path(),
+        &[
+            os(&folder),
+            target.path().as_os_str(),
+            os("--answers"),
+            answers.as_os_str(),
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    commit_all(target.path(), "fresh");
+    write_template(template.path(), Some("1.4.0"), "Hi {{ name }}\n");
+    let output = toha(
+        iso.path(),
+        &[
+            os("stage"),
+            os(&folder),
+            target.path().as_os_str(),
+            os("--baseline"),
+            os("--async"),
+            os("--allow-downgrade"),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    let output = toha(
+        iso.path(),
+        &[
+            os("continue"),
+            target.path().as_os_str(),
+            answers.as_os_str(),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    // The folder now declares a higher version: no longer a downgrade.
+    write_template(template.path(), Some("2.1.0"), "Hi {{ name }}\n");
+    let output = toha(iso.path(), &[os("apply"), target.path().as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(entry(target.path())["template_version"], "2.1.0");
+}
