@@ -1,0 +1,21 @@
+$schema: https://refinery.systems/ontology/decision-record
+description: >-
+  An update can use an answer that the incoming interview skips. The next update must reconstruct the resulting files while letting a re-enabled question start fresh. A maintainer also needs to recognize a move to an older release even when several templates share a repository.
+considered-options:
+  "1": >-
+    Keep every answer in the active answer map and use the selected Git tag as the version. Re-enabling a setting restores the old choice and a repository tag identifies all templates together.
+  "2": >-
+    Use a per-template declaration and discard skipped answers immediately. Reconstruct generated files using only the new answers. Authors must move migration logic out of the render and templates relying on replay lose their input.
+  "3": >-
+    Use a per-template declaration, keep replay during the transition and separate the inputs for reproducing a render from the answers that drive the next interview.
+decision-outcome:
+  chosen-option: 3
+  justification: >-
+    The source revision pins the content. A declaration lets authors version sibling templates independently and gives local templates the same vocabulary. Separate render inputs preserve a migration that depends on the old installation while keeping disabled settings out of future defaults.
+expected-outcomes:
+  positive:
+    - Ordinary upgrades can reuse valid choices. A template can give one-time instructions even after removing a question.
+    - A maintainer can intentionally select an older version and acknowledge the downgrade before applying it.
+  negative:
+    - A committed record can contain a second copy of answer data for one generation. Removing an active answer does not erase it from the recorded render inputs or Git history.
+    - Maintainers must update the template declaration themselves. A missing declaration leaves the release order unknown.
