@@ -321,7 +321,7 @@ pub(crate) fn resume_prepared(
 /// into the project, mapping the merge result to an `Outcome`.
 pub(crate) fn finish_merge(
     session: toha::updates::UpdateSession,
-    completed: toha::Completed,
+    mut completed: toha::Completed,
     options: toha::updates::UpdateOptions,
     scripted: bool,
     store: Option<&toha::staging::Store>,
@@ -363,6 +363,18 @@ pub(crate) fn finish_merge(
     } else {
         &ProcessRunner
     };
+    // The git user-name warning is shown before the merge writes anything.
+    // A scripted result also keeps it in `messages`; a text result, which
+    // lists messages after the changes, does not repeat it.
+    if let Some(warning) = completed.git_user_name_warning().map(str::to_owned) {
+        eprintln!("{warning}");
+        if !scripted {
+            completed.messages.retain(|message| *message != warning);
+            completed
+                .last_messages
+                .retain(|message| *message != warning);
+        }
+    }
     match session.apply_with_options(&completed, options, runner, store) {
         Ok((merged, report)) => {
             let outcome = match merged_outcome(merged, &ctx, &report) {

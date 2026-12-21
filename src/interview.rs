@@ -177,6 +177,9 @@ pub struct Completed {
     context: Option<InvocationContext>,
     skipped: Skipped,
     step_start: usize,
+    /// The warning for a `git` answer whose URL carries a user name outside
+    /// SSH, also among `messages`; `None` otherwise.
+    git_warning: Option<String>,
 }
 /// The questions skipped by a `when`, in interview order.
 type Skipped = IndexMap<Id, Skip>;
@@ -224,6 +227,12 @@ impl Completed {
     /// group's, or a flow skip.
     pub fn was_skipped(&self, id: &Id) -> bool {
         self.skipped.contains_key(id)
+    }
+    /// The warning for a `git` answer whose URL carries a user name outside
+    /// SSH, which can be a token. It names the question, never the URL, and is
+    /// also among `messages`. A command shows it before it writes the project.
+    pub fn git_user_name_warning(&self) -> Option<&str> {
+        self.git_warning.as_deref()
     }
     /// The skipped questions whose value the default bank supplied, with the
     /// raw value taken. A template-authored default is not among them: a
@@ -2137,13 +2146,18 @@ fn advance(mut state: Advance<'_>) -> Result<Interview<'_>, EvalError> {
     }
     if complete && !has_prompt {
         // A git answer whose URL carries a user name outside SSH is kept as
-        // given; warn once, before any plan or write, without the URL.
-        if let Some(id) = template.git_question()
-            && let Some(Answer::Text(url)) = state.answers.get(id)
-            && crate::source::has_non_ssh_user(url)
-        {
-            let warning = crate::source::user_name_warning(id.as_str());
-            state.messages.push(warning);
+        // given; warn once, without the URL.
+        let git_warning = template
+            .git_question()
+            .filter(|id| {
+                matches!(
+                    state.answers.get(*id),
+                    Some(Answer::Text(url)) if crate::source::has_non_ssh_user(url)
+                )
+            })
+            .map(|id| crate::source::user_name_warning(id.as_str()));
+        if let Some(warning) = &git_warning {
+            state.messages.push(warning.clone());
         }
         Ok(Interview::Complete(Completed {
             answers: state.answers,
@@ -2156,6 +2170,7 @@ fn advance(mut state: Advance<'_>) -> Result<Interview<'_>, EvalError> {
             context: state.seed.context,
             skipped: state.skipped,
             step_start: state.step_start,
+            git_warning,
         }))
     } else {
         Ok(Interview::Asking(Pending {

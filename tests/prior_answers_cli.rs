@@ -1857,3 +1857,295 @@ fn a_person_apply_warns_about_a_user_name_before_writing() {
         json!("https://token-value@example.invalid/demo/repo.git")
     );
 }
+
+const USER_URL: &str = "https://token-value@example.invalid/demo/repo.git";
+const USER_WARNING: &str = "warning: the git URL for \"remote\" includes a user name";
+
+/// Standard output and standard error of a run, for assertions on both.
+fn streams(output: &std::process::Output) -> (String, String) {
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// A scripted result: standard output is one JSON document whose `messages`
+/// hold the warning once, and standard error shows it once.
+fn assert_scripted_warning(output: &std::process::Output) -> Value {
+    let (stdout, stderr) = streams(output);
+    let document: Value = serde_json::from_str(stdout.trim())
+        .unwrap_or_else(|e| panic!("stdout is one JSON document ({e}): {stdout}"));
+    let messages = support::document_messages(&document);
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|m| m.starts_with(USER_WARNING))
+            .count(),
+        1,
+        "{document}"
+    );
+    assert_eq!(stderr.matches(USER_WARNING).count(), 1, "{stderr}");
+    assert!(
+        !document["messages"].to_string().contains("token-value"),
+        "the warning never shows the URL: {document}"
+    );
+    assert!(!stderr.contains("token-value"), "{stderr}");
+    document
+}
+
+/// The git interview of the warning tests at `version`, with a `format`
+/// expression when given, rendering the answer in `notes.txt`.
+fn write_git(dir: &Path, version: &str, format: Option<&str>) {
+    let format = format
+        .map(|f| format!(", format: \"{f}\""))
+        .unwrap_or_default();
+    write(
+        dir,
+        version,
+        &format!("{NAME}  - {{ id: remote, type: git, prompt: Remote{format} }}\n"),
+        "",
+        &format!("remote={{{{ remote }}}}\nrelease {version}\n"),
+    );
+}
+
+#[test]
+fn the_user_name_warning_comes_before_writes_once_on_scripted_and_staged_routes() {
+    // Scripted fresh apply.
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    let target = tempfile::tempdir().unwrap();
+    write_git(template.path(), "1.0.0", None);
+    target_repo(target.path());
+    let formal = support::versioned_template(template.path());
+    let answers = envelope(
+        iso.path(),
+        "user.json",
+        &formal,
+        json!({ "name": "sample", "remote": USER_URL }),
+    );
+    let output = support::isolated_command(iso.path())
+        .args([
+            os("apply"),
+            os(&formal),
+            target.path().as_os_str(),
+            os("--answers"),
+            answers.as_os_str(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(assert_scripted_warning(&output)["status"], "applied");
+    assert_eq!(entry(target.path())["answers"]["remote"], json!(USER_URL));
+    commit_all(target.path(), "1.0.0");
+
+    // Scripted update: the replayed answer warns again.
+    write_git(template.path(), "1.1.0", None);
+    let none = envelope(iso.path(), "none.json", &formal, json!({}));
+    let output = support::isolated_command(iso.path())
+        .arg("apply")
+        .arg(support::refresh_template(&formal))
+        .arg(target.path())
+        .args([os("--update"), os("--answers"), none.as_os_str()])
+        .output()
+        .unwrap();
+    assert_eq!(assert_scripted_warning(&output)["status"], "applied");
+    commit_all(target.path(), "1.1.0");
+
+    // Staged update completed by continue, then applied.
+    write_git(template.path(), "1.2.0", None);
+    support::refresh_template(&formal);
+    let output = toha(
+        iso.path(),
+        &[
+            os("stage"),
+            os(&formal),
+            target.path().as_os_str(),
+            os("--update"),
+            os("--reanswer"),
+            os("--async"),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    let output = toha(
+        iso.path(),
+        &[
+            os("continue"),
+            target.path().as_os_str(),
+            answers.as_os_str(),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let output = toha(iso.path(), &[os("apply"), target.path().as_os_str()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let (stdout, stderr) = streams(&output);
+    let shown = format!("{stderr}{stdout}");
+    assert_eq!(
+        shown.matches(USER_WARNING).count(),
+        1,
+        "shown once: {shown}"
+    );
+    assert!(!shown.contains("token-value"), "{shown}");
+    assert_eq!(
+        notes(target.path()),
+        format!("remote={USER_URL}\nrelease 1.2.0\n")
+    );
+}
+
+/// Makes a directory unwritable for the rest of a test and writable again
+/// when dropped, so a run that reaches a project write fails there.
+#[cfg(unix)]
+struct ReadOnly(PathBuf);
+#[cfg(unix)]
+impl ReadOnly {
+    fn new(dir: &Path) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        Self(dir.to_path_buf())
+    }
+}
+#[cfg(unix)]
+impl Drop for ReadOnly {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
+/// The warning is shown before the first project write: with the project
+/// unwritable each route fails at that write, and the warning, which the
+/// earlier code showed only with a written result, has already appeared.
+#[cfg(unix)]
+#[test]
+fn the_user_name_warning_is_shown_before_the_first_project_write() {
+    use expectrl::{Expect, Session};
+    let iso = tempfile::tempdir().unwrap();
+    let template = tempfile::tempdir().unwrap();
+    write_git(template.path(), "1.0.0", None);
+    let formal = support::versioned_template(template.path());
+    let user = envelope(
+        iso.path(),
+        "user.json",
+        &formal,
+        json!({ "name": "sample", "remote": USER_URL }),
+    );
+    let none = envelope(iso.path(), "none.json", &formal, json!({}));
+    let installed = |name: &str| {
+        let target = iso.path().join(name);
+        std::fs::create_dir_all(&target).unwrap();
+        target_repo(&target);
+        write_git(template.path(), "1.0.0", None);
+        let output = support::isolated_command(iso.path())
+            .arg("apply")
+            .arg(support::refresh_template(&formal))
+            .arg(&target)
+            .arg("--answers")
+            .arg(&user)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        commit_all(&target, "1.0.0");
+        target
+    };
+    let unchanged = |target: &Path, before: &[(String, Vec<u8>)]| {
+        assert_eq!(snapshot(target), before, "nothing was written");
+    };
+
+    // Scripted fresh apply.
+    let fresh = iso.path().join("fresh");
+    std::fs::create_dir_all(&fresh).unwrap();
+    target_repo(&fresh);
+    let before = snapshot(&fresh);
+    {
+        let _lock = ReadOnly::new(&fresh);
+        let output = support::isolated_command(iso.path())
+            .arg("apply")
+            .arg(support::refresh_template(&formal))
+            .arg(&fresh)
+            .arg("--answers")
+            .arg(&user)
+            .output()
+            .unwrap();
+        let (stdout, stderr) = streams(&output);
+        assert!(!output.status.success(), "the write fails: {output:?}");
+        assert_eq!(stderr.matches(USER_WARNING).count(), 1, "{stderr}");
+        assert!(!format!("{stdout}{stderr}").contains("token-value"));
+    }
+    unchanged(&fresh, &before);
+
+    // Scripted update.
+    let scripted = installed("scripted");
+    write_git(template.path(), "1.1.0", None);
+    support::refresh_template(&formal);
+    let before = snapshot(&scripted);
+    {
+        let _lock = ReadOnly::new(&scripted);
+        let output = support::isolated_command(iso.path())
+            .args([
+                os("apply"),
+                os(&formal),
+                scripted.as_os_str(),
+                os("--update"),
+                os("--answers"),
+                none.as_os_str(),
+            ])
+            .output()
+            .unwrap();
+        let (_, stderr) = streams(&output);
+        assert!(!output.status.success(), "the write fails: {output:?}");
+        assert_eq!(stderr.matches(USER_WARNING).count(), 1, "{stderr}");
+    }
+    unchanged(&scripted, &before);
+
+    // Interactive update over a terminal.
+    let person = installed("person");
+    write_git(template.path(), "1.1.0", None);
+    support::refresh_template(&formal);
+    let before = snapshot(&person);
+    {
+        let _lock = ReadOnly::new(&person);
+        let mut command = support::isolated_command(iso.path());
+        command
+            .arg("apply")
+            .arg(&formal)
+            .arg(&person)
+            .arg("--update");
+        let mut session = Session::spawn(command).unwrap();
+        session.expect(USER_WARNING).unwrap();
+        session.expect(expectrl::Eof).unwrap();
+    }
+    unchanged(&person, &before);
+
+    // Staged update completed by continue, then applied.
+    let staged = installed("staged");
+    write_git(template.path(), "1.1.0", None);
+    support::refresh_template(&formal);
+    let output = toha(
+        iso.path(),
+        &[
+            os("stage"),
+            os(&formal),
+            staged.as_os_str(),
+            os("--update"),
+            os("--reanswer"),
+            os("--async"),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    let output = toha(
+        iso.path(),
+        &[os("continue"), staged.as_os_str(), user.as_os_str()],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let before = snapshot(&staged);
+    {
+        let _lock = ReadOnly::new(&staged);
+        let output = toha(iso.path(), &[os("apply"), staged.as_os_str()]);
+        let (stdout, stderr) = streams(&output);
+        assert!(!output.status.success(), "the write fails: {output:?}");
+        assert_eq!(
+            format!("{stderr}{stdout}").matches(USER_WARNING).count(),
+            1,
+            "{stderr}{stdout}"
+        );
+    }
+    unchanged(&staged, &before);
+}

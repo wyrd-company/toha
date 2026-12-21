@@ -1773,6 +1773,10 @@ fn scripted_completed(
         .iter()
         .map(|entry| (entry.path.clone(), entry.action.clone()))
         .collect();
+    // Shown before any write; the result document keeps it in `messages`.
+    if let Some(warning) = completed.git_user_name_warning() {
+        eprintln!("{warning}");
+    }
     match session.apply_plan(
         plan,
         ApplyOptions {
