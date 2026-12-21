@@ -8,23 +8,23 @@ name: Publish docs
 # publisher reads the GitHub Release of the toha version that docs/user/docs.yml
 # names at the ref, and the CD workflow creates that Release. A toha version is
 # released once a CD run from a push of its release tag has succeeded for the
-# tag's commit. The select job decides what each trigger publishes:
+# tag's commit.
 #
-# - A manual run publishes the tag or commit it names.
-# - A failed, cancelled or dispatched CD run publishes nothing.
-# - A pushed toha-docs tag on the commit of an unreleased release tag publishes
-#   nothing: that commit publishes when its CD run succeeds.
-# - A pushed toha-docs tag whose toha version is unreleased, on any other commit,
-#   fails at once.
-# - Otherwise the run publishes the newest released revision: the release or
-#   docs tag with the highest toha version and then docs version, among tags
-#   whose toha version is released. It publishes only when that revision is newer
-#   than the versions wyrd.foo shows, so a delayed or re-run CD publishes nothing
-#   once newer docs are out.
+# A manual run publishes the tag or commit it names. Every other run reconciles:
+# it publishes the newest released revision, the release or docs tag with the
+# highest toha version and then docs version among tags whose toha version is
+# released, when that revision is newer than the versions wyrd.foo shows. So a
+# delayed or re-run CD publishes nothing once newer docs are out, and a failed,
+# cancelled or dispatched CD run publishes nothing of its own. A pushed toha-docs
+# tag of an unreleased toha version publishes nothing of its own either: on the
+# release tag's commit, that commit publishes when its CD run succeeds; on any
+# other commit, the refuse job fails the run after reconciling.
 #
-# Runs wait for each other, so no other toha docs publication writes between the
-# select job's comparison and the publish job's write. A queued run replaces an
-# older queued one; it still publishes the newest released revision.
+# Reconciling runs wait for each other, so no other of them writes between the
+# select job's comparison and the publish job's write. GitHub keeps one queued
+# run and cancels it when another queues; because every reconciling run makes the
+# same choice, the run that replaces it publishes what it would have. Manual runs
+# have their own group, so they neither wait for nor replace a reconciling run.
 #
 # A plain push to main does not publish.
 on:
@@ -60,7 +60,9 @@ on:
 permissions: {}
 
 concurrency:
-  group: publish-toha-docs
+  group: >-
+    ${{ github.event_name == 'workflow_dispatch' && format('publish-toha-docs-{0}', github.run_id)
+    || 'publish-toha-docs' }}
   cancel-in-progress: false
 
 jobs:
@@ -74,6 +76,7 @@ jobs:
     outputs:
       publish: ${{ steps.select.outputs.publish }}
       ref: ${{ steps.select.outputs.ref }}
+      refusal: ${{ steps.select.outputs.refusal }}
     steps:
       - name: Check out every tag
         if: github.event_name != 'workflow_dispatch'
@@ -106,6 +109,11 @@ jobs:
           fail() {
             printf '::error::%s\n' "$*"
             exit 1
+          }
+          # The refuse job fails the run with this message after the publish job.
+          refuse() {
+            printf 'refusal=%s\n' "$*" >> "$GITHUB_OUTPUT"
+            printf 'Refused: %s\n' "$*" | tee -a "$GITHUB_STEP_SUMMARY"
           }
           semver='[0-9]+\.[0-9]+\.[0-9]+'
           # The toha version and docs version that docs/user/docs.yml names at a ref.
@@ -168,16 +176,17 @@ jobs:
             fi
           }
           publish_newest() {
+            local why="$*"
             newest_released
             [[ -n "$newest_tag" ]] || fail "No release or docs tag names a released toha version."
             published
             if [[ -n "$site_version" ]] &&
                 ! newer "$newest_version" "$newest_docs_version" "$site_version" "$site_docs_version"; then
-              hold "$1 wyrd.foo already shows docs $site_docs_version for toha $site_version," \
+              hold "$why wyrd.foo already shows docs $site_docs_version for toha $site_version," \
                 "and the newest released revision, $newest_tag, has docs $newest_docs_version for toha $newest_version."
             else
               publish "$newest_tag" \
-                "$1 It is the newest released revision: docs $newest_docs_version for toha $newest_version."
+                "$why It is the newest released revision: docs $newest_docs_version for toha $newest_version."
             fi
           }
           case "$EVENT_NAME" in
@@ -189,7 +198,7 @@ jobs:
                     "$RUN_REPOSITORY" == "$GITHUB_REPOSITORY" ]]; then
                 publish_newest "The CD run for release tag $RUN_TAG succeeded."
               else
-                hold "the CD run (event $RUN_EVENT, conclusion $RUN_CONCLUSION) released nothing."
+                publish_newest "The CD run (event $RUN_EVENT, conclusion $RUN_CONCLUSION) released nothing."
               fi
               ;;
             push)
@@ -200,12 +209,13 @@ jobs:
               if released "$version"; then
                 publish_newest "toha $version, which $DOCS_TAG describes, is released."
               elif [[ "$(git rev-parse -q --verify "refs/tags/$version^{commit}" || true)" == "$docs_commit" ]]; then
-                hold "$DOCS_TAG is on the commit of release tag $version." \
+                publish_newest "$DOCS_TAG is on the commit of release tag $version." \
                   "These docs publish when the CD run for $version succeeds."
               else
-                fail "$DOCS_TAG describes toha $version, which has no successful CD run for release tag $version," \
-                  "and that tag is not on its commit. Push an independent docs tag after the CD run for $version" \
-                  "succeeds, then re-run this workflow."
+                refuse "$DOCS_TAG describes toha $version, which has no successful CD run for release tag $version," \
+                  "and that tag is not on its commit. Its docs publish with the next run after the CD run for" \
+                  "$version succeeds; push independent docs tags only after that."
+                publish_newest "Meanwhile this run keeps wyrd.foo at the newest released revision."
               fi
               ;;
             *)
@@ -229,3 +239,17 @@ jobs:
     secrets:
       WYRD_TOOLS_DOCS_PUBLISHER_APP_ID: ${{ secrets.WYRD_TOOLS_DOCS_PUBLISHER_APP_ID }}
       WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY: ${{ secrets.WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY }}
+
+  refuse:
+    name: Refuse a docs tag of an unreleased version
+    needs: [ select, publish ]
+    if: ${{ !cancelled() && needs.select.outputs.refusal != '' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Refuse a docs tag of an unreleased version
+        env:
+          REFUSAL: ${{ needs.select.outputs.refusal }}
+        run: |
+          echo "::error::$REFUSAL"
+          exit 1
