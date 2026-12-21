@@ -241,6 +241,20 @@ fn notes(target: &Path) -> String {
     std::fs::read_to_string(target.join("notes.txt")).unwrap()
 }
 
+/// The result document on standard output. A run that wrote none fails with
+/// its exit status and standard error, so a refusal is not reported as a
+/// parse failure.
+fn result_document(output: &std::process::Output) -> Value {
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.trim_start().starts_with('{'),
+        "no result document: status={:?}\nstdout={text}\nstderr={}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    support::first_document(&output.stdout)
+}
+
 fn status(output: &std::process::Output) -> Value {
     assert!(output.status.success(), "{output:?}");
     support::first_document(&output.stdout)["status"].clone()
@@ -372,7 +386,7 @@ fn an_operator_edit_to_a_migration_line_conflicts_when_the_repeat_drops_it() {
         &answers,
         &[],
     );
-    let document = support::first_document(&output.stdout);
+    let document = result_document(&output);
     assert_eq!(
         document["merge"]["conflicted"],
         json!(["notes.txt"]),
@@ -412,7 +426,7 @@ fn a_message_only_migration_is_silent_and_already_current_on_repeat() {
         &answers,
         &[],
     );
-    let document = support::first_document(&output.stdout);
+    let document = result_document(&output);
     assert_eq!(document["status"], "already-current", "{document}");
     assert!(!String::from_utf8_lossy(&output.stdout).contains("Migrated"));
     assert_eq!(
@@ -472,7 +486,7 @@ fn a_scripted_downgrade_is_refused_without_allow_downgrade() {
             extra,
         );
         assert_eq!(output.status.code(), Some(1), "{extra:?}: {output:?}");
-        let document = support::first_document(&output.stdout);
+        let document = result_document(&output);
         assert_eq!(document["status"], "error");
         assert_eq!(document["kind"], "input", "{document}");
         let message = document["message"].as_str().unwrap();
@@ -548,7 +562,7 @@ fn consent_keeps_the_ordinary_merge_protections() {
     );
     git(target.path(), &["checkout", "--", "README.md"]);
     // An operator edit to the changed line still conflicts.
-    let document = support::first_document(&consented(&[]).stdout);
+    let document = result_document(&consented(&[]));
     assert_eq!(
         document["merge"]["conflicted"],
         json!(["notes.txt"]),
@@ -983,7 +997,7 @@ fn a_baseline_projects_the_entry_it_replaces_without_replaying_answers() {
             &other,
             &[],
         );
-        let document = support::first_document(&output.stdout);
+        let document = result_document(&output);
         assert_eq!(document["status"], "applied", "{git_template}: {document}");
         let replaced = entry(target.path());
         assert_eq!(replaced["template_version"], "2.0.0", "{git_template}");
@@ -1016,7 +1030,7 @@ fn a_baseline_projects_the_entry_it_replaces_without_replaying_answers() {
             &[],
         );
         assert!(output.status.success(), "{output:?}");
-        let document = support::first_document(&output.stdout);
+        let document = result_document(&output);
         assert_eq!(
             document["merge"]["conflicted"],
             json!(["previous.txt"]),
@@ -1327,6 +1341,52 @@ fn a_projected_entry_missing_its_previous_version_has_no_reproducible_base() {
     assert_eq!(snapshot(target.path()), before);
 }
 
+/// Clones `origin` through Git transport, which copies only reachable
+/// objects, and checks that the clone is clean and lacks the recorded blob of
+/// `notes.txt`, so an update there must rebuild its merge base rather than
+/// read that blob. Line-ending conversion is off before checkout, so a host
+/// default such as Windows' `core.autocrlf=true` cannot dirty the clone.
+fn clone_without_recorded_blob(origin: &Path) -> (tempfile::TempDir, PathBuf) {
+    let clone = tempfile::tempdir().unwrap();
+    git(
+        clone.path(),
+        &[
+            "clone",
+            "--quiet",
+            "--no-local",
+            "--config",
+            "core.autocrlf=false",
+            &origin.to_string_lossy(),
+            "project",
+        ],
+    );
+    let project = clone.path().join("project");
+    let porcelain = StdCommand::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    assert!(
+        porcelain.status.success() && porcelain.stdout.is_empty(),
+        "the clone is clean: {porcelain:?}"
+    );
+    let blob = record(origin)["applications"][0]["paths"]["notes.txt"]["blob"]
+        .as_str()
+        .expect("notes.txt has a recorded blob")
+        .to_owned();
+    let has = |dir: &Path| {
+        StdCommand::new("git")
+            .args(["cat-file", "-e", &blob])
+            .current_dir(dir)
+            .status()
+            .unwrap()
+            .success()
+    };
+    assert!(has(origin), "the origin retains the recorded blob");
+    assert!(!has(&project), "the clone cannot reach the recorded blob");
+    (clone, project)
+}
+
 #[test]
 fn a_fresh_clone_reproduces_the_previous_render_from_saved_inputs() {
     let iso = tempfile::tempdir().unwrap();
@@ -1344,29 +1404,16 @@ fn a_fresh_clone_reproduces_the_previous_render_from_saved_inputs() {
         "applied"
     );
     // The operator edits the rendered file before committing, so the recorded
-    // blob never enters history. A transport clone copies only reachable
-    // objects, so it cannot fall back to that blob.
+    // blob never enters history.
     std::fs::write(
         target.path().join("notes.txt"),
         "upgraded from 1.0.0\nHello sample\noperator line\n",
     )
     .unwrap();
     commit_all(target.path(), "2.0.0 with an operator line");
-    let clone = tempfile::tempdir().unwrap();
-    git(
-        clone.path(),
-        &[
-            "clone",
-            "--quiet",
-            "--no-local",
-            &target.path().to_string_lossy(),
-            "project",
-        ],
-    );
-    let project = clone.path().join("project");
-    git(&project, &["config", "core.autocrlf", "false"]);
+    let (_clone, project) = clone_without_recorded_blob(target.path());
     let output = replace(iso.path(), &formal, &project, "--update", &answers, &[]);
-    let document = support::first_document(&output.stdout);
+    let document = result_document(&output);
     assert_eq!(document["status"], "applied", "{document}");
     assert_eq!(document["merge"]["conflicted"], json!([]), "{document}");
     assert_eq!(
@@ -1804,21 +1851,9 @@ fn a_clone_rebuilds_a_presence_dependent_merge_base_from_saved_inputs() {
     )
     .unwrap();
     commit_all(target.path(), "2.0.0 with an operator line");
-    let clone = tempfile::tempdir().unwrap();
-    git(
-        clone.path(),
-        &[
-            "clone",
-            "--quiet",
-            "--no-local",
-            &target.path().to_string_lossy(),
-            "project",
-        ],
-    );
-    let project = clone.path().join("project");
-    git(&project, &["config", "core.autocrlf", "false"]);
+    let (_clone, project) = clone_without_recorded_blob(target.path());
     let output = replace(iso.path(), &formal, &project, "--update", &answers, &[]);
-    let document = support::first_document(&output.stdout);
+    let document = result_document(&output);
     assert_eq!(document["status"], "applied", "{document}");
     assert_eq!(document["merge"]["conflicted"], json!([]), "{document}");
     assert_eq!(
