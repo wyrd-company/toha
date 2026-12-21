@@ -365,6 +365,12 @@ fn the_migration_example_sees_only_keys_the_preceding_entry_recorded() {
             vec!["Move off the unset level.".to_owned()],
         ),
         (
+            "omitted optional",
+            format!("{NAME}{LEVEL}"),
+            json!({ "name": "sample" }),
+            vec!["Move off the unset level.".to_owned()],
+        ),
+        (
             "skipped",
             format!("{NAME}{skipped_level}"),
             json!({ "name": "sample" }),
@@ -1367,5 +1373,34 @@ fn a_recorded_answer_that_no_longer_fits_a_skipped_question_names_its_source() {
     assert_eq!(
         application["render_inputs"],
         json!({ "skipped": { "level": "tracked", "mode": true } })
+    );
+}
+
+#[test]
+fn an_omitted_optional_answer_is_recorded_so_its_key_is_present() {
+    // Asked optional questions without a default, all omitted.
+    let interview = format!(
+        "{NAME}{LEVEL}  - {{ id: tags, type: multiselect, prompt: Tags, options: [a, b] }}\n  - {{ id: notes, type: text, prompt: Notes, loop: {{ min: 0 }} }}\n"
+    );
+    let installed = install(
+        "1.0.0",
+        &interview,
+        "",
+        "Hello {{ name }}\n",
+        json!({ "name": "sample" }),
+    );
+    let target = installed.target.path();
+    assert_eq!(
+        entry(target)["answers"],
+        json!({ "name": "sample", "level": null, "tags": [], "notes": [] }),
+        "null for text, [] for lists"
+    );
+    let message = "  after-apply: \"{% for id in ['level', 'tags', 'notes', 'missing'] %}{{ id }}={{ id in toha_previous.answers }} {% endfor %}\"\n";
+    let document = installed.update("2.0.0", NAME, message, "Hello {{ name }}\n");
+    assert_eq!(document["status"], "applied", "{document}");
+    assert!(
+        support::document_messages(&document)
+            .contains(&"level=True tags=True notes=True missing=False ".to_owned()),
+        "{document}"
     );
 }
