@@ -1309,3 +1309,78 @@ fn a_projected_entry_missing_its_previous_version_has_no_reproducible_base() {
     );
     assert_eq!(snapshot(target.path()), before);
 }
+
+#[test]
+fn a_fresh_clone_reproduces_the_previous_render_from_saved_inputs() {
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, answers) = installed(iso.path(), Some("1.0.0"), MIGRATION);
+    revise(template.path(), &formal, Some("2.0.0"), MIGRATION);
+    assert_eq!(
+        status(&replace(
+            iso.path(),
+            &formal,
+            target.path(),
+            "--update",
+            &answers,
+            &[]
+        )),
+        "applied"
+    );
+    // The operator edits the rendered file before committing, so the recorded
+    // blob never enters history and a clone cannot fall back to it.
+    std::fs::write(
+        target.path().join("notes.txt"),
+        "upgraded from 1.0.0\nHello sample\noperator line\n",
+    )
+    .unwrap();
+    commit_all(target.path(), "2.0.0 with an operator line");
+    let clone = tempfile::tempdir().unwrap();
+    git(
+        clone.path(),
+        &[
+            "clone",
+            "--quiet",
+            &target.path().to_string_lossy(),
+            "project",
+        ],
+    );
+    let project = clone.path().join("project");
+    git(&project, &["config", "core.autocrlf", "false"]);
+    let output = replace(iso.path(), &formal, &project, "--update", &answers, &[]);
+    let document = support::first_document(&output.stdout);
+    assert_eq!(document["status"], "applied", "{document}");
+    assert_eq!(document["merge"]["conflicted"], json!([]), "{document}");
+    assert_eq!(
+        notes(&project),
+        "Hello sample\noperator line\n",
+        "the base rendered with the saved 1.0.0 input, so only the note goes"
+    );
+}
+
+#[test]
+fn a_version_only_change_rewrites_the_entry() {
+    let iso = tempfile::tempdir().unwrap();
+    let (template, target, formal, answers) =
+        installed(iso.path(), Some("1.0.0"), "Hello {{ name }}\n");
+    revise(
+        template.path(),
+        &formal,
+        Some("1.0.1"),
+        "Hello {{ name }}\n",
+    );
+    let output = replace(
+        iso.path(),
+        &formal,
+        target.path(),
+        "--update",
+        &answers,
+        &[],
+    );
+    assert_eq!(
+        status(&output),
+        "applied",
+        "a new declared version is not already-current"
+    );
+    assert_eq!(entry(target.path())["template_version"], "1.0.1");
+    assert_eq!(notes(target.path()), "Hello sample\n");
+}
