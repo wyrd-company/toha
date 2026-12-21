@@ -479,6 +479,15 @@ fn version_and_presence_reads_save_no_previous_answers() {
             "{% set p = toha_previous.version %}{% if p %}upgraded from {{ p }}\n{% endif %}{{ name }}\n",
             json!({ "projection": 2, "previous": { "version": "1.0.0" } }),
         ),
+        // A literal string key names its member like an attribute.
+        (
+            "{% if toha_previous['version'] | version_before('2.0.0') %}upgraded\n{% endif %}{{ name }}\n",
+            json!({ "projection": 2, "previous": { "version": "1.0.0" } }),
+        ),
+        (
+            "{% if toha_previous[\"exists\"] %}existing\n{% endif %}{{ name }}\n",
+            json!({ "projection": 2, "previous": { "exists": true } }),
+        ),
     ];
     for (body, inputs) in cases {
         let installed = install(
@@ -493,6 +502,38 @@ fn version_and_presence_reads_save_no_previous_answers() {
         assert_eq!(
             entry(installed.target.path())["render_inputs"],
             inputs,
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn literal_answer_and_dynamic_subscripts_keep_what_they_can_read() {
+    let answers = json!({ "name": "sample", "level": "tracked" });
+    // (body, previous inputs after the 1.0.0 to 2.0.0 update)
+    let cases = [
+        (
+            "{{ toha_previous['answers']['level'] }} {{ name }}\n",
+            json!({ "answers": answers }),
+        ),
+        (
+            "{% set key = 'version' %}{{ toha_previous[key] }} {{ name }}\n",
+            json!({ "exists": true, "version": "1.0.0", "answers": answers }),
+        ),
+    ];
+    for (body, previous) in cases {
+        let installed = install(
+            "1.0.0",
+            &format!("{NAME}{LEVEL}"),
+            "",
+            body,
+            answers.clone(),
+        );
+        let document = installed.update("2.0.0", &format!("{NAME}{LEVEL}"), "", body);
+        assert_eq!(document["status"], "applied", "{body}: {document}");
+        assert_eq!(
+            entry(installed.target.path())["render_inputs"],
+            json!({ "projection": 2, "previous": previous }),
             "{body}"
         );
     }
@@ -977,6 +1018,18 @@ fn indirect_reads() -> Vec<IndirectRead> {
             "",
             vec![],
             "{% macro show(p) %}{{ p.answers.level or 'fresh' }} level\n{% endmacro %}{{ show(toha_previous) }}Hello {{ name }}\n",
+        ),
+        (
+            "previous answers through a literal subscript",
+            "",
+            vec![],
+            "{{ toha_previous['answers']['level'] or 'fresh' }} level\nHello {{ name }}\n",
+        ),
+        (
+            "previous answers through a dynamic key",
+            "",
+            vec![],
+            "{% set key = 'answers' %}{{ toha_previous[key].level or 'fresh' }} level\nHello {{ name }}\n",
         ),
         (
             "previous answers through a partial",

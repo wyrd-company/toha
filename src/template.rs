@@ -117,8 +117,9 @@ pub(crate) struct BuiltinReads {
     pub(crate) template_version: bool,
     /// `toha_previous` is referenced in any form.
     pub(crate) previous: bool,
-    /// A reference can observe `toha_previous.version`: an attribute read of
-    /// `version`, or a bare, aliased or subscripted read of the whole object.
+    /// A reference can observe `toha_previous.version`: an attribute read or a
+    /// literal key of `version`, or a bare, aliased, dynamically subscripted or
+    /// iterated read of the whole object.
     pub(crate) previous_version: bool,
     /// A reference can observe `toha_previous.answers`, by the same rule.
     pub(crate) previous_answers: bool,
@@ -3307,11 +3308,11 @@ mod version_tests {
     }
 
     #[test]
-    fn a_bare_aliased_or_subscripted_read_observes_both_members() {
+    fn a_bare_aliased_dynamically_subscripted_or_iterated_read_observes_every_member() {
         for body in [
             "{{ toha_previous }}",
             "{% set p = toha_previous %}{{ p.version }}",
-            "{{ toha_previous['version'] }}",
+            "{% set key = 'version' %}{{ toha_previous[key] }}",
             "{% for key in toha_previous %}{{ key }}{% endfor %}",
         ] {
             let found = reads(BARE, &[("template/a.txt", body)]);

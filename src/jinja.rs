@@ -295,9 +295,10 @@ pub(crate) fn expr_needs_environment(source: &str) -> bool {
 /// Which version built-ins one source can read, by the same scope-aware walk
 /// as the environment need: an assignment's value is read before its target
 /// binds, so `{% set toha_previous = toha_previous.version %}` reads the
-/// built-in's version. An attribute read of `toha_previous` names its member;
-/// any other read of the object, such as a bare, aliased, subscripted or
-/// iterated read, can observe every member.
+/// built-in's version. An attribute read or a literal string key of
+/// `toha_previous` names its member; any other read of the object, such as a
+/// bare, aliased, dynamically subscripted or iterated read, can observe every
+/// member.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct VersionReads {
     pub(crate) template_version: bool,
@@ -772,9 +773,17 @@ impl<'v, V: ReadVisit> ScopeWalk<'v, V> {
                 }
                 self.expr(&g.expr)
             }
-            // A dynamic subscript is a read; a literal string subscript is a
-            // constant and contributes nothing.
+            // A literal string key of an unbound name is offered to the
+            // visitor as a member read, like an attribute; any other subscript
+            // reads its base and its key.
             Expr::GetItem(g) => {
+                if let (Expr::Var(var), Expr::Const(key)) = (&g.expr, &g.subscript_expr)
+                    && let Some(key) = key.value.as_str()
+                    && !self.bound(var.id)
+                    && self.visit.member(var.id, key)
+                {
+                    return;
+                }
                 self.expr(&g.expr);
                 self.expr(&g.subscript_expr);
             }
@@ -1363,6 +1372,35 @@ pub fn context_from_answers(
         serde_json::Value::String(now.to_string()),
     );
     values
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    /// A literal string key names its member as an attribute does; a dynamic
+    /// key can observe every member.
+    #[test]
+    fn a_literal_key_reads_one_member_and_a_dynamic_key_reads_all() {
+        let read = |source: &str| {
+            let r = template_version_reads(source);
+            (r.previous_version, r.previous_exists, r.previous_answers)
+        };
+        assert_eq!(read("{{ toha_previous['version'] }}"), (true, false, false));
+        assert_eq!(
+            read("{{ toha_previous[\"exists\"] }}"),
+            (false, true, false)
+        );
+        assert_eq!(
+            read("{{ toha_previous['answers']['level'] }}"),
+            (false, false, true)
+        );
+        assert_eq!(
+            read("{% set k = 'version' %}{{ toha_previous[k] }}"),
+            (true, true, true)
+        );
+        assert_eq!(read("{{ toha_previous[0] }}"), (true, true, true));
+    }
 }
 
 #[cfg(test)]
