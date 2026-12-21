@@ -1,0 +1,22 @@
+$schema: https://refinery.systems/ontology/decision-record
+description: >-
+  A docs tag pushed with its release tag started Publish docs while CD was still building the GitHub Release that the wyrd.foo publisher reads. The publisher waited its 10 minutes and failed for the 0.4.2 and 0.5.1 docs tags, which each needed a re-run. An independent docs tag needs the same Release but has no CD run of its own.
+considered-options:
+  "1": >-
+    Let a docs-tag run wait for the CD run of its release by polling the Actions API, then publish the docs tag. Both runs would publish the same commit, the wait holds a runner for the whole CD run, and it needs its own timeout.
+  "2": >-
+    Keep the workflow and ask for the docs tag to be pushed only after CD succeeds. The rule lives in the release steps alone, and every product release with docs needs a second push at the right moment.
+  "3": >-
+    Publish a docs tag that sits on its release tag's commit through the successful CD run, and require the GitHub Release for any other docs tag, failing at once without it.
+decision-outcome:
+  chosen-option: 3
+  justification: >-
+    The successful CD run already publishes the release tag's commit, which holds the same docs as a docs tag on that commit, so the docs-tag run has nothing to add and never needs the missing Release. An independent docs tag describes a toha version that is already released, so its Release is a fair precondition, and failing at once replaces a ten-minute timeout with an error that names the Release.
+expected-outcomes:
+  positive:
+    - Both tags of a product release are pushed together. The docs publish once, after CD succeeds, and a failed CD run publishes nothing.
+    - An independent docs tag pushed too early fails within seconds and names the Release it needs.
+  negative:
+    - A docs tag pushed alone before its release tag fails, although the release's CD run still publishes the same docs.
+    - A product release's docs publish only through a successful CD run or a manual Publish docs run.
+    - An independent docs tag on a later commit, pushed after the Release exists but before CD finishes, publishes first, and the CD run's publication then replaces it with the release commit's docs. The release steps ask for CD to succeed before that push.

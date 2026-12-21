@@ -1,0 +1,21 @@
+$schema: https://refinery.systems/ontology/decision-record
+description: >-
+  The docs footer on wyrd.foo names the docs version and the toha version the docs describe. Toha 0.5.0 changed docs/user/ with intents that named only toha, so the new docs shipped under docs version 0.1.2, the label of the older content. The contributing guide asked for a toha-docs intent only when the docs changed alone.
+considered-options:
+  "1": >-
+    Keep the rule for docs-only changes and let product releases keep the docs version. One docs version then labels different docs.
+  "2": >-
+    Move the docs version with every product release. It would change when the docs did not, and with Intentional 0.4.1 a toha-only intent leaves toha-docs unchanged, so it needs a configuration change.
+  "3": >-
+    Require an intent that names toha-docs for any change to what docs/user/ publishes, together with toha when the change is also a product change, and check it in release:check against the tag of the current docs version.
+decision-outcome:
+  chosen-option: 3
+  justification: >-
+    The docs version then changes exactly when the published docs do. The check runs where intents are written and again on the release commit, so a missing intent stops the release instead of surfacing in review afterwards. Replayed on the toha history, it fails before and at the 0.5.0 release and passes at 0.4.2 and 0.5.1.
+expected-outcomes:
+  positive:
+    - A product release that changes the docs also releases them, with a docs tag and a docs changelog entry.
+    - A product release that leaves the docs unchanged keeps the docs version.
+  negative:
+    - A pull request that only fixes a typo in docs/user/ needs a toha-docs intent while no pending intent names toha-docs.
+    - The check compares with Git tags and fails in a checkout without them. Hosted CI skips pull requests that change only Markdown files, so such a docs change is caught by the local gate or at the release.
