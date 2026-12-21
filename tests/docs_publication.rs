@@ -358,11 +358,6 @@ impl Fixture {
                 String::from_utf8_lossy(&output.stderr)
             ),
             summary: fs::read_to_string(&summary_file).unwrap(),
-            gh_calls: fs::read_to_string(&calls_file)
-                .unwrap()
-                .lines()
-                .map(str::to_owned)
-                .collect(),
         }
     }
 
@@ -371,11 +366,18 @@ impl Fixture {
     /// The workflow's concurrency group runs these one at a time.
     fn run(&self, workflow: &Value, event: &[(&str, &str)]) -> Selection {
         let selection = self.select(workflow, event);
-        if let Ok(Some(reference)) = selection.published() {
-            let (version, docs_version) = self.revision(reference).1;
-            self.site(&version, &docs_version);
+        let newest = selection.published().ok().flatten();
+        for reference in newest.into_iter().chain(selection.requested()) {
+            self.write(reference);
         }
         selection
+    }
+
+    /// The publisher's write: wyrd.foo now shows the versions at `reference`.
+    fn write(&self, reference: &str) -> (String, String) {
+        let (version, docs_version) = self.revision(reference).1;
+        self.site(&version, &docs_version);
+        (version, docs_version)
     }
 }
 
@@ -385,7 +387,6 @@ struct Selection {
     outputs: BTreeMap<String, String>,
     log: String,
     summary: String,
-    gh_calls: Vec<String>,
 }
 
 impl Selection {
@@ -403,6 +404,11 @@ impl Selection {
             Some("false") if !self.outputs.contains_key("ref") => Ok(None),
             other => Err(format!("unexpected outputs: {other:?} {:?}", self.outputs)),
         }
+    }
+
+    /// The ref a manual run asked for, which the publish-requested job publishes.
+    fn requested(&self) -> Option<&str> {
+        self.outputs.get("requested").map(String::as_str)
     }
 
     /// The run published nothing, and its summary says why with `needle`.
@@ -885,22 +891,47 @@ fn lookup_errors(workflow: &Value) -> Result<(), String> {
 }
 
 /// A manual run publishes the tag or commit it names, without checks, even
-/// when wyrd.foo shows newer docs.
+/// A manual run publishes the tag or commit it names, without checks, after
+/// bringing wyrd.foo to the newest released revision. It does so even when
+/// wyrd.foo shows newer docs than the ref, and even when a lookup fails.
 fn manual_run(workflow: &Value) -> Result<(), String> {
     let fixture = Fixture::released();
-    fixture.site("0.6.0", "0.2.1");
+    fixture
+        .tag("0.6.0", MIXED)
+        .tag("toha-docs@0.2.0", MIXED)
+        .cd("0.6.0", MIXED, Cd::Succeeded);
     let commit = fixture.commits[DOCS_ONLY].clone();
-    for reference in ["toha-docs@0.2.1", "0.5.1", "main", commit.as_str()] {
-        let run = fixture.select(
-            workflow,
-            &[
-                ("EVENT_NAME", "workflow_dispatch"),
-                ("DISPATCH_REF", reference),
-            ],
-        );
-        if run.published()? != Some(reference) || !run.gh_calls.is_empty() {
+    fn manual(reference: &str) -> Vec<(&'static str, &str)> {
+        vec![
+            ("EVENT_NAME", "workflow_dispatch"),
+            ("DISPATCH_REF", reference),
+        ]
+    }
+    // wyrd.foo is at the newest released revision or beyond: only the ref.
+    for reference in ["toha-docs@0.1.3", "0.5.1", "main", commit.as_str()] {
+        fixture.site("0.6.0", "0.2.0");
+        let run = fixture.run(workflow, &manual(reference));
+        if run.published()?.is_some() || run.requested() != Some(reference) {
             return Err(format!("a manual run for {reference}: {run:?}"));
         }
+        expect_site(&fixture, Some(fixture.revision(reference).1), reference)?;
+    }
+    // wyrd.foo is behind: the newest released revision first, then the ref.
+    fixture.site("0.5.1", "0.1.3");
+    let run = fixture.run(workflow, &manual("toha-docs@0.1.3"));
+    if run.published()? != Some("0.6.0") || run.requested() != Some("toha-docs@0.1.3") {
+        return Err(format!("a manual run behind the newest release: {run:?}"));
+    }
+    expect_site(
+        &fixture,
+        versions("0.5.1", "0.1.3"),
+        "the requested ref last",
+    )?;
+    // A failed lookup leaves the requested ref to publish, with a warning.
+    fixture.cd_denied("0.6.0");
+    let run = fixture.run(workflow, &manual("0.6.0"));
+    if !run.succeeded || run.requested() != Some("0.6.0") || !run.log.contains("::warning::") {
+        return Err(format!("a manual run with a failed lookup: {run:?}"));
     }
     Ok(())
 }
@@ -946,23 +977,19 @@ fn wiring(workflow: &Value) -> Result<(), String> {
     if workflow["permissions"] != json!({}) {
         return Err("the workflow grants no default permissions".into());
     }
-    // Reconciling runs one at a time, so the select job's comparison with
-    // wyrd.foo still holds when the publish job writes. A manual run, which
-    // does not reconcile, has a group of its own, so it never replaces one.
-    if workflow["concurrency"]
-        != json!({
-            "group": "${{ github.event_name == 'workflow_dispatch' && format('publish-toha-docs-{0}', github.run_id) || 'publish-toha-docs' }}",
-            "cancel-in-progress": false,
-        })
+    // Every run, manual or automatic, holds one group from selection through
+    // its last publication, so the wyrd.foo publisher's per-repository queue
+    // never holds two toha publications.
+    if workflow["concurrency"] != json!({"group": "publish-toha-docs", "cancel-in-progress": false})
     {
         return Err(format!(
-            "reconciling runs must wait for each other: {}",
+            "every run must wait in one group: {}",
             workflow["concurrency"]
         ));
     }
 
     let jobs: Vec<&String> = workflow["jobs"].as_object().unwrap().keys().collect();
-    if jobs != ["publish", "refuse", "select"] {
+    if jobs != ["publish", "publish-requested", "refuse", "select"] {
         return Err(format!("unexpected jobs: {jobs:?}"));
     }
     let select = &workflow["jobs"]["select"];
@@ -975,6 +1002,7 @@ fn wiring(workflow: &Value) -> Result<(), String> {
         != json!({
             "publish": "${{ steps.select.outputs.publish }}",
             "ref": "${{ steps.select.outputs.ref }}",
+            "requested": "${{ steps.select.outputs.requested }}",
             "refusal": "${{ steps.select.outputs.refusal }}",
         })
     {
@@ -987,10 +1015,10 @@ fn wiring(workflow: &Value) -> Result<(), String> {
             .as_str()
             .unwrap_or("")
             .starts_with("actions/checkout@")
-        || checkout["if"] != "github.event_name != 'workflow_dispatch'"
+        || checkout.get("if").is_some()
         || checkout["with"] != json!({"fetch-depth": 0, "persist-credentials": false})
     {
-        return Err("automatic runs check out every tag; a manual run checks out nothing".into());
+        return Err("every run checks out every tag".into());
     }
     let step = select_step(workflow);
     if step["id"] != "select"
@@ -1017,19 +1045,31 @@ fn wiring(workflow: &Value) -> Result<(), String> {
     {
         return Err("publish must run the publisher only when select chose a ref".into());
     }
-    if publish["with"]
-        != json!({
-            "ref": "${{ needs.select.outputs.ref }}",
-            "feature": "${{ inputs.feature || false }}",
-            "feature-product": "${{ inputs.feature-product || '' }}",
-            "feature-days": "${{ inputs.feature-days || '14' }}",
-            "feature-reason": "${{ inputs.feature-reason || '' }}",
-        })
-    {
+    // The newest released revision never carries a manual run's feature settings.
+    if publish["with"] != json!({"ref": "${{ needs.select.outputs.ref }}"}) {
         return Err(format!(
             "publish must take the selected ref: {}",
             publish["with"]
         ));
+    }
+    // A manual run's ref, with its feature settings, publishes after the
+    // newest released revision, whether that published or not.
+    let requested = &workflow["jobs"]["publish-requested"];
+    if requested["needs"] != json!(["select", "publish"])
+        || requested["if"] != "${{ !cancelled() && needs.select.outputs.requested != '' }}"
+        || requested["uses"] != PUBLISHER
+        || requested["permissions"] != json!({"contents": "read"})
+        || requested["secrets"] != publish["secrets"]
+        || requested["with"]
+            != json!({
+                "ref": "${{ needs.select.outputs.requested }}",
+                "feature": "${{ inputs.feature || false }}",
+                "feature-product": "${{ inputs.feature-product || '' }}",
+                "feature-days": "${{ inputs.feature-days || '14' }}",
+                "feature-reason": "${{ inputs.feature-reason || '' }}",
+            })
+    {
+        return Err("publish-requested must publish the manual ref after publish".into());
     }
     // The refusal fails the run after the publish job, whether it published or not.
     let refuse = &workflow["jobs"]["refuse"];
@@ -1046,6 +1086,515 @@ fn wiring(workflow: &Value) -> Result<(), String> {
         return Err("a refusal must fail the run after the publish job".into());
     }
     Ok(())
+}
+
+// The two queues a publication passes through. GitHub runs one holder per
+// concurrency group and keeps one pending entry, which a new entry cancels.
+// Publish docs' own group, when the workflow has one, holds a whole run.
+// The wyrd.foo publisher's group, `publish-docs-${{ github.repository }}`
+// in the pinned reusable workflow, holds each publish job; the called
+// workflow inherits the caller's repository, so every toha publish job,
+// manual or automatic, shares it.
+
+#[derive(Default)]
+struct Group {
+    holder: Option<usize>,
+    pending: Option<usize>,
+}
+
+impl Group {
+    /// Whether `entry` holds the group now, and the pending entry it cancelled.
+    fn request(&mut self, entry: usize) -> (bool, Option<usize>) {
+        if self.holder.is_none() {
+            self.holder = Some(entry);
+            return (true, None);
+        }
+        (false, self.pending.replace(entry))
+    }
+
+    /// Releases the group; the pending entry, if any, holds it next.
+    fn release(&mut self) -> Option<usize> {
+        self.holder = self.pending.take();
+        self.holder
+    }
+}
+
+/// A trigger in a queue scenario: when it arrives, what it is, how long each
+/// of its publish jobs holds the publisher, and what changed just before it
+/// (a CD run that succeeded).
+struct Arrival {
+    at: u32,
+    name: &'static str,
+    event: Vec<(&'static str, String)>,
+    publish_ticks: u32,
+    before: Option<(&'static str, usize)>,
+}
+
+fn manual_arrival(at: u32, name: &'static str, reference: &str, publish_ticks: u32) -> Arrival {
+    Arrival {
+        at,
+        name,
+        event: vec![
+            ("EVENT_NAME", "workflow_dispatch".into()),
+            ("DISPATCH_REF", reference.into()),
+        ],
+        publish_ticks,
+        before: None,
+    }
+}
+
+fn cd_arrival(
+    at: u32,
+    name: &'static str,
+    tag: &'static str,
+    conclusion: &str,
+    commit: usize,
+) -> Arrival {
+    Arrival {
+        at,
+        name,
+        event: cd_completed(tag, conclusion, "push", REPOSITORY)
+            .iter()
+            .map(|(key, value)| (*key, (*value).to_owned()))
+            .collect(),
+        publish_ticks: 1,
+        before: (conclusion == "success").then_some((tag, commit)),
+    }
+}
+
+#[derive(Debug)]
+struct Write {
+    run: &'static str,
+    manual: bool,
+    reference: String,
+    before: Option<(String, String)>,
+    after: (String, String),
+}
+
+#[derive(Debug, Default)]
+struct Queues {
+    writes: Vec<Write>,
+    /// Runs cancelled waiting for Publish docs' own group.
+    cancelled_runs: Vec<&'static str>,
+    /// Publish jobs cancelled waiting for the publisher's group.
+    cancelled_publications: Vec<String>,
+}
+
+fn version_key(versions: &(String, String)) -> (Vec<u64>, Vec<u64>) {
+    let parse =
+        |text: &str| -> Vec<u64> { text.split('.').map(|part| part.parse().unwrap()).collect() };
+    (parse(&versions.0), parse(&versions.1))
+}
+
+/// Publish docs' own group for a run, as the workflow's `concurrency` names it.
+fn outer_group(workflow: &Value, manual: bool, run: usize) -> Option<String> {
+    match &workflow["concurrency"]["group"] {
+        Value::Null => None,
+        Value::String(group) if !group.contains("${{") => Some(group.clone()),
+        Value::String(group)
+            if group.contains("format('publish-toha-docs-{0}', github.run_id)") =>
+        {
+            Some(if manual {
+                format!("publish-toha-docs-{run}")
+            } else {
+                "publish-toha-docs".into()
+            })
+        }
+        other => panic!("unmodelled concurrency group: {other}"),
+    }
+}
+
+enum Phase {
+    Queued,
+    Select,
+    Publish {
+        jobs: Vec<String>,
+        at: usize,
+        remaining: Option<u32>,
+    },
+    Done,
+}
+
+/// Runs the arrivals through both queues, one tick at a time, with the
+/// workflow's own select step choosing what each run publishes.
+fn queues(workflow: &Value, fixture: &Fixture, arrivals: &[Arrival]) -> Queues {
+    const PUBLISHER_GROUP: &str = "publish-docs-wyrd-company/toha";
+    let jobs = workflow["jobs"].as_object().unwrap();
+    let publishes = |job: &str| jobs.get(job).is_some_and(|job| job["uses"] == PUBLISHER);
+    let mut groups: BTreeMap<String, Group> = BTreeMap::new();
+    let mut phases: Vec<Option<Phase>> = arrivals.iter().map(|_| None).collect();
+    let mut result = Queues::default();
+    // Inner entries are run * 10 + job.
+    let mut finished = 0;
+    for tick in 0..200 {
+        for (run, arrival) in arrivals.iter().enumerate() {
+            if arrival.at != tick {
+                continue;
+            }
+            if let Some((tag, commit)) = arrival.before {
+                fixture.cd(tag, commit, Cd::Succeeded);
+            }
+            let manual = arrival.event[0].1 == "workflow_dispatch";
+            phases[run] = Some(match outer_group(workflow, manual, run) {
+                None => Phase::Select,
+                Some(group) => {
+                    let (holds, cancelled) = groups.entry(group).or_default().request(run);
+                    if let Some(cancelled) = cancelled {
+                        result.cancelled_runs.push(arrivals[cancelled].name);
+                        phases[cancelled] = Some(Phase::Done);
+                        finished += 1;
+                    }
+                    if holds { Phase::Select } else { Phase::Queued }
+                }
+            });
+        }
+        for run in 0..arrivals.len() {
+            let arrival = &arrivals[run];
+            let manual = arrival.event[0].1 == "workflow_dispatch";
+            match phases[run].take() {
+                Some(Phase::Select) => {
+                    let event: Vec<(&str, &str)> = arrival
+                        .event
+                        .iter()
+                        .map(|(key, value)| (*key, value.as_str()))
+                        .collect();
+                    let selection = fixture.select(workflow, &event);
+                    let mut chosen = Vec::new();
+                    if publishes("publish")
+                        && let Ok(Some(reference)) = selection.published()
+                    {
+                        chosen.push(reference.to_owned());
+                    }
+                    if publishes("publish-requested") {
+                        chosen.extend(selection.requested().map(str::to_owned));
+                    }
+                    phases[run] = Some(Phase::Publish {
+                        jobs: chosen,
+                        at: 0,
+                        remaining: None,
+                    });
+                }
+                Some(Phase::Publish {
+                    jobs: chosen,
+                    at,
+                    remaining,
+                }) => {
+                    let entry = run * 10 + at;
+                    let next = if at == chosen.len() {
+                        None
+                    } else {
+                        match remaining {
+                            None => {
+                                let (holds, cancelled) = groups
+                                    .entry(PUBLISHER_GROUP.into())
+                                    .or_default()
+                                    .request(entry);
+                                if let Some(cancelled) = cancelled {
+                                    let owner = cancelled / 10;
+                                    result.cancelled_publications.push(format!(
+                                        "{}: a queued publish job",
+                                        arrivals[owner].name
+                                    ));
+                                    phases[owner] = Some(Phase::Done);
+                                    finished += 1;
+                                    if let Some(group) = outer_group(
+                                        workflow,
+                                        arrivals[owner].event[0].1 == "workflow_dispatch",
+                                        owner,
+                                    ) && let Some(next) =
+                                        groups.get_mut(&group).unwrap().release()
+                                    {
+                                        phases[next] = Some(Phase::Select);
+                                    }
+                                }
+                                Some(if holds {
+                                    Some(arrival.publish_ticks)
+                                } else {
+                                    Some(u32::MAX)
+                                })
+                            }
+                            Some(u32::MAX) => Some(Some(u32::MAX)),
+                            Some(1) => {
+                                let before = fixture.published();
+                                let after = fixture.write(&chosen[at]);
+                                result.writes.push(Write {
+                                    run: arrival.name,
+                                    manual,
+                                    reference: chosen[at].clone(),
+                                    before,
+                                    after,
+                                });
+                                if let Some(next) =
+                                    groups.get_mut(PUBLISHER_GROUP).unwrap().release()
+                                {
+                                    let (owner, job) = (next / 10, next % 10);
+                                    if let Some(Phase::Publish { jobs, at, .. }) =
+                                        phases[owner].take()
+                                    {
+                                        assert_eq!(at, job);
+                                        phases[owner] = Some(Phase::Publish {
+                                            jobs,
+                                            at,
+                                            remaining: Some(arrivals[owner].publish_ticks),
+                                        });
+                                    }
+                                }
+                                phases[run] = Some(Phase::Publish {
+                                    jobs: chosen,
+                                    at: at + 1,
+                                    remaining: None,
+                                });
+                                continue;
+                            }
+                            Some(left) => Some(Some(left - 1)),
+                        }
+                    };
+                    match next {
+                        Some(remaining) => {
+                            if phases[run].is_none() {
+                                phases[run] = Some(Phase::Publish {
+                                    jobs: chosen,
+                                    at,
+                                    remaining,
+                                });
+                            }
+                        }
+                        None => {
+                            phases[run] = Some(Phase::Done);
+                            finished += 1;
+                            if let Some(group) = outer_group(workflow, manual, run)
+                                && let Some(next) = groups.get_mut(&group).unwrap().release()
+                            {
+                                phases[next] = Some(Phase::Select);
+                            }
+                        }
+                    }
+                }
+                other => phases[run] = other,
+            }
+        }
+        if finished == arrivals.len() {
+            return result;
+        }
+    }
+    panic!("the queue scenario did not finish: {result:?}");
+}
+
+impl Queues {
+    /// The publisher's queue cancelled no publication.
+    fn no_lost_publish_job(&self) -> Result<(), String> {
+        if self.cancelled_publications.is_empty() {
+            Ok(())
+        } else {
+            Err(format!(
+                "the publisher's queue cancelled {:?}: {self:?}",
+                self.cancelled_publications
+            ))
+        }
+    }
+
+    /// No automatic write moved wyrd.foo back.
+    fn no_stale_automatic_write(&self) -> Result<(), String> {
+        for write in self.writes.iter().filter(|write| !write.manual) {
+            if write
+                .before
+                .as_ref()
+                .is_some_and(|before| version_key(&write.after) < version_key(before))
+            {
+                return Err(format!(
+                    "{} wrote {} over newer docs {:?}: {self:?}",
+                    write.run, write.reference, write.before
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Some run wrote `versions`.
+    fn wrote(&self, versions: Option<(String, String)>) -> Result<(), String> {
+        if self
+            .writes
+            .iter()
+            .any(|write| Some(&write.after) == versions.as_ref())
+        {
+            Ok(())
+        } else {
+            Err(format!("no run wrote {versions:?}: {self:?}"))
+        }
+    }
+}
+
+/// The review's first overlap: a manual publication of 0.5.1 holds the
+/// publisher, CD for 0.6.0 succeeds and queues its publication, and a second
+/// manual run of 0.5.1 arrives. The 0.6.0 publication must still happen.
+fn manual_then_cd_then_manual(workflow: &Value) -> Result<Queues, String> {
+    let fixture = Fixture::released();
+    fixture
+        .tag("0.6.0", MIXED)
+        .tag("toha-docs@0.2.0", MIXED)
+        .cd("0.6.0", MIXED, Cd::Building);
+    let queues = queues(
+        workflow,
+        &fixture,
+        &[
+            manual_arrival(0, "manual 0.5.1", "0.5.1", 4),
+            cd_arrival(1, "CD for 0.6.0", "0.6.0", "success", MIXED),
+            manual_arrival(2, "manual 0.5.1 again", "0.5.1", 1),
+        ],
+    );
+    queues.no_lost_publish_job()?;
+    queues.wrote(versions("0.6.0", "0.2.0"))?;
+    queues.no_stale_automatic_write()?;
+    Ok(queues)
+}
+
+/// The review's second overlap: a manual run publishes a commit with docs
+/// 0.2.1, newer than any release, while CD for 0.6.0 (docs 0.2.0) completes.
+/// The automatic run must not write 0.2.0 over it.
+fn manual_commit_and_cd(workflow: &Value) -> Result<Queues, String> {
+    let fixture = Fixture::released();
+    fixture
+        .tag("0.6.0", MIXED)
+        .tag("toha-docs@0.2.0", MIXED)
+        .cd("0.6.0", MIXED, Cd::Building);
+    let commit = fixture.commits[DOCS_ONLY].clone();
+    let queues = queues(
+        workflow,
+        &fixture,
+        &[
+            manual_arrival(0, "manual commit with docs 0.2.1", &commit, 3),
+            cd_arrival(0, "CD for 0.6.0", "0.6.0", "success", MIXED),
+        ],
+    );
+    queues.no_lost_publish_job()?;
+    queues.no_stale_automatic_write()?;
+    expect_site(
+        &fixture,
+        versions("0.6.0", "0.2.1"),
+        "the manual commit last",
+    )?;
+    Ok(queues)
+}
+
+/// What GitHub's single pending entry still does: a manual run waiting
+/// behind another run is cancelled when a third run queues. No automatic
+/// publication is lost, and the manual run must be dispatched again.
+fn manual_run_replaced_in_the_queue(workflow: &Value) -> Result<Queues, String> {
+    let fixture = Fixture::released();
+    fixture
+        .tag("0.6.0", MIXED)
+        .tag("toha-docs@0.2.0", MIXED)
+        .cd("0.6.0", MIXED, Cd::Building);
+    let queues = queues(
+        workflow,
+        &fixture,
+        &[
+            cd_arrival(0, "CD for 0.6.0", "0.6.0", "success", MIXED),
+            manual_arrival(1, "manual feature of 0.6.0", "0.6.0", 1),
+            cd_arrival(2, "a failed CD run", "0.7.0", "failure", NEXT_MIXED),
+        ],
+    );
+    if queues.cancelled_runs != ["manual feature of 0.6.0"] {
+        return Err(format!(
+            "expected only the queued manual run to be cancelled: {queues:?}"
+        ));
+    }
+    queues.no_lost_publish_job()?;
+    queues.wrote(versions("0.6.0", "0.2.0"))?;
+    Ok(queues)
+}
+
+/// Four triggers arrive one tick apart in every order: CD for 0.6.0, the
+/// docs-only tag toha-docs@0.2.1, a manual run of 0.5.1 that holds the
+/// publisher for three ticks, and a second manual run of 0.5.1. Whatever is
+/// cancelled while queued, the publisher's queue cancels nothing, no
+/// automatic write goes back, and the newest released docs, 0.6.0 with
+/// 0.2.1, are written.
+fn every_arrival_order(workflow: &Value) -> Result<(), String> {
+    for order in [
+        [0, 1, 2, 3],
+        [0, 1, 3, 2],
+        [0, 2, 1, 3],
+        [0, 2, 3, 1],
+        [0, 3, 1, 2],
+        [0, 3, 2, 1],
+        [1, 0, 2, 3],
+        [1, 0, 3, 2],
+        [1, 2, 0, 3],
+        [1, 2, 3, 0],
+        [1, 3, 0, 2],
+        [1, 3, 2, 0],
+        [2, 0, 1, 3],
+        [2, 0, 3, 1],
+        [2, 1, 0, 3],
+        [2, 1, 3, 0],
+        [2, 3, 0, 1],
+        [2, 3, 1, 0],
+        [3, 0, 1, 2],
+        [3, 0, 2, 1],
+        [3, 1, 0, 2],
+        [3, 1, 2, 0],
+        [3, 2, 0, 1],
+        [3, 2, 1, 0],
+    ] {
+        let fixture = Fixture::released();
+        fixture
+            .tag("0.6.0", MIXED)
+            .tag("toha-docs@0.2.0", MIXED)
+            .tag("toha-docs@0.2.1", DOCS_ONLY)
+            .tag("0.7.0", NEXT_MIXED)
+            .cd("0.6.0", MIXED, Cd::Building);
+        let mut arrivals: Vec<Arrival> = vec![
+            cd_arrival(0, "CD for 0.6.0", "0.6.0", "success", MIXED),
+            Arrival {
+                at: 0,
+                name: "toha-docs@0.2.1",
+                event: vec![
+                    ("EVENT_NAME", "push".into()),
+                    ("DOCS_TAG", "toha-docs@0.2.1".into()),
+                ],
+                publish_ticks: 1,
+                before: None,
+            },
+            manual_arrival(0, "manual 0.5.1", "0.5.1", 3),
+            manual_arrival(0, "manual 0.5.1 again", "0.5.1", 1),
+        ];
+        for (tick, index) in order.iter().enumerate() {
+            arrivals[*index].at = tick as u32;
+        }
+        let queues = queues(workflow, &fixture, &arrivals);
+        let names: Vec<&str> = order.iter().map(|index| arrivals[*index].name).collect();
+        queues
+            .no_lost_publish_job()
+            .map_err(|error| format!("{names:?}: {error}"))?;
+        queues
+            .no_stale_automatic_write()
+            .map_err(|error| format!("{names:?}: {error}"))?;
+        queues
+            .wrote(versions("0.6.0", "0.2.1"))
+            .map_err(|error| format!("{names:?}: {error}"))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_manual_run_never_displaces_a_queued_automatic_publication() {
+    manual_then_cd_then_manual(&workflow()).unwrap();
+}
+
+#[test]
+fn an_automatic_selection_never_writes_after_newer_manual_docs() {
+    manual_commit_and_cd(&workflow()).unwrap();
+}
+
+#[test]
+fn a_queued_manual_run_is_cancelled_when_another_run_queues() {
+    manual_run_replaced_in_the_queue(&workflow()).unwrap();
+}
+
+#[test]
+fn every_arrival_order_keeps_the_publisher_queue_and_the_newest_docs() {
+    every_arrival_order(&workflow()).unwrap();
 }
 
 #[test]
@@ -1213,19 +1762,50 @@ fn mutations_expose_each_publication_guard() {
         "an independent toha-docs@0.3.1 replaced",
     );
 
-    // Without the concurrency group, a comparison can go stale before the
-    // write; with manual runs in it, a manual run can replace a queued one.
+    // Without the concurrency group, or with manual runs in a group of their
+    // own, two runs share the publisher's queue.
     let mut unserialized = workflow.clone();
     unserialized.as_object_mut().unwrap().remove("concurrency");
-    refused(
-        wiring(&unserialized),
-        "reconciling runs must wait for each other",
+    refused(wiring(&unserialized), "every run must wait in one group");
+    let mut manual_apart = workflow.clone();
+    manual_apart["concurrency"]["group"] = json!(
+        "${{ github.event_name == 'workflow_dispatch' && format('publish-toha-docs-{0}', github.run_id) || 'publish-toha-docs' }}"
     );
-    let mut manual_shares = workflow.clone();
-    manual_shares["concurrency"]["group"] = json!("publish-toha-docs");
+    refused(wiring(&manual_apart), "every run must wait in one group");
+    // In the queue model, both let a manual run cancel the queued automatic
+    // publication in the publisher's own queue.
+    for apart in [&unserialized, &manual_apart] {
+        refused(
+            manual_then_cd_then_manual(apart).map(|_| ()),
+            "the publisher's queue cancelled",
+        );
+    }
+    // A manual run that does not reconcile first loses the automatic
+    // publication it displaced from the shared group.
+    let manual_only = mutate(
+        &workflow,
+        r#"if ! (publish_newest "A manual run first brings wyrd.foo to the newest released revision."); then"#,
+        "if ! false; then",
+    );
     refused(
-        wiring(&manual_shares),
-        "reconciling runs must wait for each other",
+        manual_then_cd_then_manual(&manual_only).map(|_| ()),
+        "no run wrote",
+    );
+
+    // The manual ref must follow the newest released revision even when that
+    // did not publish, and keep the feature settings to itself.
+    let mut after_success = workflow.clone();
+    after_success["jobs"]["publish-requested"]["if"] =
+        json!("needs.select.outputs.requested != ''");
+    refused(
+        wiring(&after_success),
+        "publish-requested must publish the manual ref",
+    );
+    let mut featured_newest = workflow.clone();
+    featured_newest["jobs"]["publish"]["with"]["feature"] = json!("${{ inputs.feature || false }}");
+    refused(
+        wiring(&featured_newest),
+        "publish must take the selected ref",
     );
 
     // A refuse job that needs the publish job to succeed loses the refusal

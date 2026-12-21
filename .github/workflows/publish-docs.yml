@@ -10,21 +10,23 @@ name: Publish docs
 # released once a CD run from a push of its release tag has succeeded for the
 # tag's commit.
 #
-# A manual run publishes the tag or commit it names. Every other run reconciles:
-# it publishes the newest released revision, the release or docs tag with the
-# highest toha version and then docs version among tags whose toha version is
-# released, when that revision is newer than the versions wyrd.foo shows. So a
-# delayed or re-run CD publishes nothing once newer docs are out, and a failed,
-# cancelled or dispatched CD run publishes nothing of its own. A pushed toha-docs
-# tag of an unreleased toha version publishes nothing of its own either: on the
-# release tag's commit, that commit publishes when its CD run succeeds; on any
-# other commit, the refuse job fails the run after reconciling.
+# Every run reconciles: it publishes the newest released revision, the release
+# or docs tag with the highest toha version and then docs version among tags
+# whose toha version is released, when that revision is newer than the versions
+# wyrd.foo shows. So a delayed or re-run CD publishes nothing once newer docs are
+# out, and a failed, cancelled or dispatched CD run publishes nothing of its own.
+# A manual run then publishes the tag or commit it names, with its feature
+# settings, without checks. A pushed toha-docs tag of an unreleased toha version
+# publishes nothing of its own: on the release tag's commit, that commit
+# publishes when its CD run succeeds; on any other commit, the refuse job fails
+# the run after reconciling.
 #
-# Reconciling runs wait for each other, so no other of them writes between the
-# select job's comparison and the publish job's write. GitHub keeps one queued
-# run and cancels it when another queues; because every reconciling run makes the
-# same choice, the run that replaces it publishes what it would have. Manual runs
-# have their own group, so they neither wait for nor replace a reconciling run.
+# All runs share one concurrency group, held from selection through every
+# publication, so the wyrd.foo publisher's own per-repository queue never holds
+# two toha publications and no run writes between another's comparison and its
+# write. GitHub keeps one queued run in the group and cancels it when another
+# queues. The run that replaces it reconciles too, so a queued automatic
+# publication is never lost; a cancelled manual run must be dispatched again.
 #
 # A plain push to main does not publish.
 on:
@@ -60,9 +62,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: >-
-    ${{ github.event_name == 'workflow_dispatch' && format('publish-toha-docs-{0}', github.run_id)
-    || 'publish-toha-docs' }}
+  group: publish-toha-docs
   cancel-in-progress: false
 
 jobs:
@@ -76,10 +76,10 @@ jobs:
     outputs:
       publish: ${{ steps.select.outputs.publish }}
       ref: ${{ steps.select.outputs.ref }}
+      requested: ${{ steps.select.outputs.requested }}
       refusal: ${{ steps.select.outputs.refusal }}
     steps:
       - name: Check out every tag
-        if: github.event_name != 'workflow_dispatch'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
@@ -191,7 +191,14 @@ jobs:
           }
           case "$EVENT_NAME" in
             workflow_dispatch)
-              publish "$DISPATCH_REF" 'a manual run publishes the tag or commit it names.'
+              # A lookup that fails here does not stop the requested publication.
+              if ! (publish_newest "A manual run first brings wyrd.foo to the newest released revision."); then
+                echo 'publish=false' >> "$GITHUB_OUTPUT"
+                echo "::warning::Could not bring wyrd.foo to the newest released revision first."
+              fi
+              printf 'requested=%s\n' "$DISPATCH_REF" >> "$GITHUB_OUTPUT"
+              printf 'Then publishing %s as requested, without checks.\n' "$DISPATCH_REF" |
+                tee -a "$GITHUB_STEP_SUMMARY"
               ;;
             workflow_run)
               if [[ "$RUN_CONCLUSION" == success && "$RUN_EVENT" == push &&
@@ -224,7 +231,7 @@ jobs:
           esac
 
   publish:
-    name: Publish to wyrd.foo
+    name: Publish the newest released docs to wyrd.foo
     needs: select
     if: needs.select.outputs.publish == 'true'
     permissions:
@@ -232,6 +239,19 @@ jobs:
     uses: wyrd-company/wyrd.foo/.github/workflows/publish-docs.yml@v2
     with:
       ref: ${{ needs.select.outputs.ref }}
+    secrets:
+      WYRD_TOOLS_DOCS_PUBLISHER_APP_ID: ${{ secrets.WYRD_TOOLS_DOCS_PUBLISHER_APP_ID }}
+      WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY: ${{ secrets.WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY }}
+
+  publish-requested:
+    name: Publish the requested ref to wyrd.foo
+    needs: [ select, publish ]
+    if: ${{ !cancelled() && needs.select.outputs.requested != '' }}
+    permissions:
+      contents: read
+    uses: wyrd-company/wyrd.foo/.github/workflows/publish-docs.yml@v2
+    with:
+      ref: ${{ needs.select.outputs.requested }}
       feature: ${{ inputs.feature || false }}
       feature-product: ${{ inputs.feature-product || '' }}
       feature-days: ${{ inputs.feature-days || '14' }}
