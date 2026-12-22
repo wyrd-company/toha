@@ -14,7 +14,7 @@ use tempfile::TempDir;
 
 const REPOSITORY: &str = "wyrd-company/toha";
 const SELECT_STEP: &str = "Select the docs revision";
-const PUBLISHER: &str = "wyrd-company/wyrd.foo/.github/workflows/publish-docs.yml@v2";
+const PUBLISHER: &str = "wyrd-company/wyrd.foo/.github/workflows/publish-docs.yml@";
 
 fn workflow() -> Value {
     serde_norway::from_str(include_str!("../.github/workflows/publish-docs.yml")).unwrap()
@@ -1029,10 +1029,16 @@ fn wiring(workflow: &Value) -> Result<(), String> {
     let publish = &workflow["jobs"]["publish"];
     if publish["needs"] != "select"
         || publish["if"] != "needs.select.outputs.publish == 'true'"
-        || publish["uses"] != PUBLISHER
         || publish["permissions"] != json!({"contents": "read"})
     {
         return Err("publish must run the publisher only when select chose a ref".into());
+    }
+    let revision = publish["uses"]
+        .as_str()
+        .and_then(|action| action.strip_prefix(PUBLISHER))
+        .unwrap_or_default();
+    if revision.len() != 40 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("publish must pin the wyrd.foo publisher to a full commit SHA".into());
     }
     // A manual run's ref and feature settings reach the publisher once, here.
     if publish["with"]
@@ -1959,6 +1965,10 @@ fn mutations_expose_each_publication_guard() {
         .unwrap()
         .remove("if");
     refused(wiring(&unconditional), "only when select chose a ref");
+
+    let mut floating_publisher = workflow.clone();
+    floating_publisher["jobs"]["publish"]["uses"] = json!(format!("{PUBLISHER}v2"));
+    refused(wiring(&floating_publisher), "full commit SHA");
 
     // A branch push trigger would publish a plain push to main.
     let mut on_main = workflow.clone();
