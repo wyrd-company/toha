@@ -16,7 +16,7 @@ assets:
 products:
   toha:
     name: toha
-    version: 0.6.0
+    version: 0.6.1
     docs-version: 0.1.4
     tagline: Generate projects and files from templates.
     blurb: >-

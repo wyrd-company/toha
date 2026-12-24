@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+
+### Fixes
+
+- Run the Windows release executable without installing the Microsoft Visual C++ Redistributable.
+
 ## 0.6.0
 
 ### Breaking
