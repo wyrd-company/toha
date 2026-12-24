@@ -159,7 +159,7 @@ jobs:
           version: ${{ fromJSON(steps.describe.outputs.versions)['toha'] }}
           files-directory: ${{ env.STAGED }}/github-release
           output: ${{ env.STAGED }}/homebrew/toha.rb
-      - name: Set up Cargo 1.90.0
+      - name: Set up pinned Cargo
         if: contains(fromJSON(env.TARGETS), 'crates-io')
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master on 2026-11-15
         with:
@@ -169,7 +169,7 @@ jobs:
         # the crate crates.io records can match the staged one.
         if: contains(fromJSON(env.TARGETS), 'crates-io')
         env:
-          CARGO_VERSION: "1.90.0"
+          CARGO_VERSION: "1.100.1"
           CRATES: "toha"
         run: |
           read -r -a crates <<<"$CRATES"

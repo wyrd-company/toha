@@ -52,7 +52,7 @@ jobs:
       # job stops before signing in if the checkout has one.
       - name: Refuse a Cargo config in the checkout
         run: bash .github/actions/intentional-release/publish/cargo-config.sh
-      - name: Set up Cargo 1.90.0
+      - name: Set up pinned Cargo
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master on 2026-11-15
         with:
           toolchain: "1.100.1"
@@ -61,7 +61,7 @@ jobs:
         env:
           STAGED: ${{ inputs.staged }}
           VERSIONS: ${{ steps.describe.outputs.versions }}
-          CARGO_VERSION: "1.90.0"
+          CARGO_VERSION: "1.100.1"
         run: bash .github/actions/intentional-release/publish/crates.sh check
       - name: Sign in to crates.io with trusted publishing
         if: steps.check.outputs.unlisted != ''
@@ -74,7 +74,7 @@ jobs:
           STAGED: ${{ inputs.staged }}
           VERSION: ${{ steps.check.outputs.version }}
           UNLISTED: ${{ steps.check.outputs.unlisted }}
-          CARGO_VERSION: "1.90.0"
+          CARGO_VERSION: "1.100.1"
           # Every five seconds, within ten minutes for all the crates.
           WAIT_SECONDS: 600
           POLL_SECONDS: 5
