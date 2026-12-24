@@ -8,3 +8,14 @@ rules:
   indentation: disable
   line-length:
     max: 120
+    # Preserve the release-chain template's rendered workflows verbatim.
+    ignore: |
+      .github/workflows/abandon.yml
+      .github/workflows/build.yml
+      .github/workflows/publish-crates-io.yml
+      .github/workflows/publish-github-release.yml
+      .github/workflows/publish-homebrew.yml
+      .github/workflows/rehearse.yml
+      .github/workflows/release.yml
+      .github/workflows/smoke.yml
+      .github/workflows/version.yml

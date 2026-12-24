@@ -12,12 +12,12 @@ tested it.
 
 Use Rust stable (minimum supported version 1.88) and [Task](https://taskfile.dev).
 Install `actionlint` for GitHub workflow validation, `ryl` for YAML validation,
-and Intentional 0.4.1 for the `contract-2` release configuration and intents.
+and the [Intentional CLI version the release chain pins](.github/actions/intentional/action.yml) for the `contract-2` release configuration and intents.
 Install `vhs` when editing the terminal demo.
 
-actionlint 1.7.12 does not know the `queue` key of a workflow's `concurrency` section, which GitHub documents. [`.github/actionlint.yaml`](.github/actionlint.yaml) ignores exactly that diagnostic for `.github/workflows/publish-docs.yml`; remove the entry once the actionlint that CI installs accepts the key.
+[The actionlint configuration](.github/actionlint.yaml) allows GitHub's `queue` key on the workflows that use it until actionlint supports it.
 
-Linux release builds require `cargo-zigbuild` 0.25.1 and Zig 0.17.1. Install `cargo-zigbuild` with `cargo install --locked cargo-zigbuild --version 0.25.1` and put the Zig executable on `PATH`. The CD workflow installs Zig from [`scripts/release/zig-requirements.txt`](scripts/release/zig-requirements.txt) in a Python virtual environment with wheel hash verification.
+Linux release builds use cargo-zigbuild 0.25.1 and Zig 0.17.1. The [build action](.github/actions/build-release/action.yml) installs Zig from hash-checked [Python requirements](scripts/release/zig-requirements.txt).
 
 ```sh
 task build
@@ -44,186 +44,24 @@ The public docs in `docs/user/` are their own release unit, `toha-docs`, so the 
 
 ## Releases
 
-A pushed stable SemVer tag that matches the `Cargo.toml` version runs the CD
-workflow. The workflow builds the release binaries, creates the GitHub Release,
-and then publishes to these channels:
+The [Intentional Release chain](https://intentional.foo/docs/release/release-chain/) starts after CI passes on `main` and pending change intents are present. The Version workflow applies the intents, refreshes both Cargo lockfiles, commits the versions and changelogs, tags the commit, and starts the Release workflow.
 
-- crates.io: the `toha` crate
-- Homebrew: the `wyrd-company/tools` tap
-- APT and RPM: `repo.wyrd.foo`
-- Documentation: `wyrd.foo/docs/toha`, through the Publish docs workflow after
-  the CD workflow succeeds
+The Release workflow builds and smoke tests the tagged files. It publishes Toha's archives and Linux packages to GitHub, the `toha` crate to crates.io, and the formula to the `wyrd-company/tools` Homebrew tap. The package hook submits the checksummed Linux assets to `repo.wyrd.foo`. Publishing proceeds automatically after the smoke tests pass. To retry a failed release, use **Re-run failed jobs** on the release's run. [Recovery guide](https://intentional.foo/docs/release/recover-standalone/)
 
-A run started by hand builds the binaries and publishes nothing.
+The release chain also publishes the documentation. A product release refreshes the Toha page after the GitHub Release, crate and formula are available. A docs-only release publishes its docs tag without rebuilding Toha. Both routes compare the candidate versions with wyrd.foo under a shared publication queue, so a retry or a release that changes both units does not write the same revision twice. To publish a particular ref manually, dispatch **Publish docs** with that ref.
 
-### Publishing the docs
+[Release rehearsal](.github/workflows/rehearse.yml) builds and smoke tests archives and the Homebrew formula on pull requests from this repository, pushes to `main`, and weekly. It uses the versions in the checked-out manifests. The tagged build also verifies the release tag against the Toha manifest.
 
-The Publish docs workflow publishes `docs/user/` to `wyrd.foo/docs/toha`. The wyrd.foo publisher reads the toha `version` in `docs/user/docs.yml` at the ref it publishes and needs that version's GitHub Release, which the CD workflow creates. A toha version counts as released once a CD run from a push of its release tag has succeeded for the tag's commit. The GitHub Release alone is not enough: CD makes it before its crates.io, Homebrew and package jobs finish.
+### Release configuration
 
-A manual run publishes the tag or commit it names, without checks. Every other run reconciles: it publishes the newest released revision when that is newer than the toha and docs versions on wyrd.foo's toha page, and publishes nothing otherwise. The newest released revision is the release or docs tag whose `docs.yml` names the highest toha version and then the highest docs version, among the tags whose toha version is released. What each trigger adds:
+The release-chain template owns the generated workflows and [release plan](.github/intentional/plan.json). To change the template answers or upgrade the chain, use `toha apply gh:wyrd-company/intentional-release#templates/release-chain . --update` and commit the result with `.toha.json`. Toha owns the build, smoke and formula actions and the package and docs hooks.
 
-| Trigger | Its own revision |
-| --- | --- |
-| A manual run | Published, without checks |
-| The CD workflow succeeds for a pushed release tag | Released, so it is a candidate for the newest released revision |
-| The CD workflow fails, is cancelled, or was started by hand | Not released |
-| A pushed `toha-docs@<docs-version>` tag whose toha version is released | A candidate for the newest released revision |
-| A pushed `toha-docs@<docs-version>` tag on the commit of a release tag that is not released yet | Not released; that commit publishes when its CD run succeeds |
-| A pushed `toha-docs@<docs-version>` tag whose toha version is not released, on any other commit | Refused: the run fails after reconciling, and the tag's docs publish with the first run after its version's CD run succeeds |
-| A push to `main` | No run |
-
-So a delayed or re-run CD run never replaces newer docs. Every run, manual or automatic, waits in one concurrency group, `publish-toha-docs`, held from the comparison through its publication. That keeps two toha publications out of the wyrd.foo publisher's own queue, which all of a repository's publications share, and no run writes between another run's comparison and its write. With `queue: max`, the group keeps up to 100 runs waiting and starts them first in, first out, by when each began to wait. While 100 runs wait, GitHub cancels any further run. A cancelled manual run must be dispatched again; a cancelled automatic run's publication comes with the next run that reconciles, or a manual run.
-
-The run's summary names the ref it published, or why it published nothing. Check what wyrd.foo shows once the site has deployed; the docs footer names both versions:
-
-```sh
-curl -fsSL https://wyrd.foo/docs/toha/overview | grep -oE '(Docs|for toha) [0-9]+\.[0-9]+\.[0-9]+'
-```
-
-It prints `Docs <docs-version>` and `for toha <version>`.
-
-#### A product release
-
-When a product release also releases the docs, `intentional tag` creates the bare `<version>` tag and `toha-docs@<docs-version>` on the same commit. Push both tags in one push:
-
-```sh
-git push origin <version> toha-docs@<docs-version>
-```
-
-The docs tag's run publishes nothing and says that the CD run for `<version>` publishes these docs. When CD succeeds, Publish docs publishes the docs at `<version>`, which is the docs tag's commit. When CD fails, nothing publishes until a re-run of CD succeeds. A docs tag pushed before its release tag finds no release tag on its commit and no released toha version, so its run fails; the release's CD run still publishes the docs. A product release that leaves the docs unchanged has only the `<version>` tag, and its CD run publishes the docs with the new toha version.
-
-#### An independent docs release
-
-A release with intents that name only `toha-docs` moves only `docs-version`, and `intentional tag` creates only `toha-docs@<docs-version>`. Its `docs.yml` still names the current toha version, `<version>`. Push its tag only after the CD run for `<version>` has succeeded, which also means the GitHub Release `<version>` exists:
-
-```sh
-gh run list --repo wyrd-company/toha --workflow cd.yml --branch <version> --event push \
-  --json status,conclusion,headSha
-gh release view <version> --repo wyrd-company/toha --json tagName,isDraft,publishedAt
-git push origin toha-docs@<docs-version>
-```
-
-`gh run list` shows a `completed` run with conclusion `success` whose `headSha` is the commit of the `<version>` tag (`git rev-parse '<version>^{commit}'`), and `gh release view` shows the Release with `"isDraft":false`. Before CD has succeeded, the docs run fails at once instead of waiting, and the first Publish docs run after CD for `<version>` succeeds publishes the docs tag. A manual run of Publish docs for `toha-docs@<docs-version>` publishes the same docs without these checks.
-
-### Preparing a release
-
-Prepare the release on the integration branch and hand the built package to
-acceptance. Each step names the tool that owns it; see
-[`Taskfile.yml`](Taskfile.yml), [`.intentional/config.yml`](.intentional/config.yml),
-[`.github/workflows/cd.yml`](.github/workflows/cd.yml), and
-[`scripts/release/nfpm.yml`](scripts/release/nfpm.yml) for their definitions.
-
-1. Seal the plan and keep its bytes unchanged. `intentional plan` reports
-   `<version>` for release unit `toha`, and `<docs-version>` for `toha-docs`
-   when the release changes `docs/user/`:
-
-   ```sh
-   intentional plan > release-plan.json
-   ```
-
-2. Apply the release and refresh both lockfiles. `intentional apply` writes
-   `Cargo.toml`, `CHANGELOG.md` and the versions in `docs/user/docs.yml`, writes
-   `docs/user/CHANGELOG.md` when the plan releases `toha-docs`, and consumes the
-   intents. Refresh the `toha` path-package entry in both the root and
-   independent consumer lockfiles that Intentional does not project:
-
-   ```sh
-   intentional apply --dry-run
-   intentional apply
-   cargo update -p toha
-   cargo update --manifest-path tests/consumer/Cargo.toml -p toha
-   git diff -- Cargo.lock tests/consumer/Cargo.lock
-   ```
-
-   Check that both lockfile diffs contain only the expected package-version
-   bookkeeping. Investigate dependency graph changes before continuing.
-
-3. Commit the applied release as one commit: `Cargo.toml`, `Cargo.lock`,
-   `tests/consumer/Cargo.lock`, `CHANGELOG.md`, `docs/user/docs.yml`,
-   `docs/user/CHANGELOG.md` when the plan releases `toha-docs`, and the consumed
-   intent deletions. `git status` then shows only the sealed
-   `release-plan.json`. When a docs release leaves its docs changelog out of the
-   commit, the tag dry run on that commit fails with `applied release does not
-   match recovered release plan`.
-
-4. Validate the applied commit. `intentional status` reports no pending intents,
-   tag authority at the previous version, and manifest drift at the new version;
-   `task ci` runs `fmt-check`, `lint`, `test`, and `release:check`; the tag dry
-   run proposes the bare `<version>` annotated tag, and
-   `toha-docs@<docs-version>` when the plan releases the docs, without creating
-   them:
-
-   ```sh
-   intentional status
-   intentional check
-   task ci
-   intentional tag --plan release-plan.json --dry-run
-   ```
-
-5. Build the host Linux x86_64 package with the same steps the CD build job runs:
-
-   ```sh
-   LIBCURL_NO_PKG_CONFIG=1 LIBZ_SYS_STATIC=1 \
-     cargo zigbuild --release --locked --target x86_64-unknown-linux-gnu.2.17
-   mkdir -p stage dist
-   cp target/x86_64-unknown-linux-gnu/release/toha LICENSE README.md stage/
-   tar -C stage -czf dist/toha_<version>_linux_x86_64.tar.gz .
-   cp stage/toha ./toha
-   RELEASE_VERSION=<version> PACKAGE_ARCH=amd64 nfpm package \
-     --config scripts/release/nfpm.yml --packager deb \
-     --target dist/toha_<version>_linux_x86_64.deb
-   RELEASE_VERSION=<version> PACKAGE_ARCH=amd64 nfpm package \
-     --config scripts/release/nfpm.yml --packager rpm \
-     --target dist/toha_<version>_linux_x86_64.rpm
-   ```
-
-6. Retain the handoff in a durable location outside the working tree and record
-   checksums, so it survives working-tree cleanup:
-
-   ```sh
-   cp release-plan.json dist/toha_<version>_* <durable-dir>/
-   (cd <durable-dir> && sha256sum toha_* > SHA256SUMS && sha256sum -c SHA256SUMS)
-   ```
-
-   The retained handoff holds the sealed `release-plan.json`, the three package
-   files (`toha_<version>_linux_x86_64.tar.gz`, `.deb`, and `.rpm`), and
-   `SHA256SUMS`. Remove the generated `dist/`, `stage/`, and repository-root
-   `toha` from the working tree. Then stop.
-
-Only Bob creates the release tags, after acceptance and the merge. On the merged commit he runs `intentional tag --plan release-plan.json --dry-run`, then the same command without `--dry-run`, confirms the annotated bare `<version>` tag and any `toha-docs@<docs-version>` tag, and pushes them in one push, as [A product release](#a-product-release) shows. The `<version>` tag push triggers the CD workflow.
-
-A release requires these repository secrets. The CD workflow names each
-missing secret before it builds.
-
-| Secret | Use |
+| Credential | Use |
 | --- | --- |
 | `FORMULAE_PUBLISH_KEY` | SSH deploy key with write access to `wyrd-company/homebrew-tools` |
-| `REPO_WYRD_FOO_PUBLISHER_APP_ID` | Client ID of the `repo.wyrd.foo` publisher GitHub App |
-| `REPO_WYRD_FOO_PUBLISHER_PRIVATE_KEY` | Private key of the `repo.wyrd.foo` publisher GitHub App |
-| `WYRD_TOOLS_DOCS_PUBLISHER_APP_ID` | App ID of the documentation publisher GitHub App |
-| `WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY` | Private key of the documentation publisher GitHub App |
-
-crates.io publication uses
-[Trusted Publishing](https://crates.io/docs/trusted-publishing) and needs no
-repository secret. The `toha` crate accepts new versions only through Trusted
-Publishing, from repository `wyrd-company/toha` and workflow `cd.yml` with no
-environment. The `crates` job exchanges the run's GitHub OIDC token for a
-temporary crates.io token with the pinned `rust-lang/crates-io-auth-action`,
-right before publication. Only the publication step receives the token, and the
-action revokes it when the job ends. A rejected exchange stops the job before
-publication; there is no stored-token fallback.
-
-Keep the auth action pinned to a full commit SHA and its version comment set to
-the matching upstream release tag. Renovate uses that comment for digest
-lookups. This action publishes full version tags such as `v1.0.6`.
-
-The GitHub Release, crates.io, and Homebrew steps can run again for the same
-tag. Each leaves a channel that already holds the same release unchanged and
-fails when the channel holds different content for that version. The crates.io
-step authenticates before it reads the index, so a run that finds matching
-package bytes also needs a successful exchange.
-Same-tag retries reject formula bytes that differ from the tap. Publish formula
-corrections with the next product release.
+| `REPO_WYRD_FOO_PUBLISHER_APP_ID` and `REPO_WYRD_FOO_PUBLISHER_PRIVATE_KEY` | GitHub App that submits Linux packages to `repo.wyrd.foo` |
+| `WYRD_TOOLS_DOCS_PUBLISHER_APP_ID` and `WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY` | GitHub App that publishes documentation to wyrd.foo |
+| crates.io Trusted Publisher | Repository `wyrd-company/toha`, workflow `release.yml`, empty environment |
 
 ### Release validation coverage
 
@@ -238,7 +76,7 @@ between Linux jobs and keeps the minimum-Rust, macOS, and Windows root suites.
 | Credential redaction without CLI features | `test:redaction` through `test` | Linux `test` job |
 | Workflow syntax, YAML, and release intent configuration | `release:check` | Linux `release-config` job |
 | A pending `toha-docs` intent for changed public docs | `release:check` | Linux `release-config` job |
-| Docs version check and Publish docs revision selection | `test`, `release:check` | Linux `test` job |
+| Docs version check and release hook selection | `test`, `release:check` | Linux `test` job |
 | Crate builds from its published files | `release:check` publish dry run | Linux `test` job publish dry run |
 
 The independent consumer is outside the root Cargo package. Root tests and

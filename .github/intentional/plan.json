@@ -1,0 +1,72 @@
+{
+  "targets": {
+    "github-release": {
+      "kind": "github-release",
+      "release_unit": "toha",
+      "follows": [],
+      "consumer_path": {}
+    },
+    "crates-io": {
+      "kind": "crates-io",
+      "release_unit": "toha",
+      "follows": [],
+      "consumer_path": {
+        "packages": [
+          "toha"
+        ],
+        "registry": "https://index.crates.io"
+      }
+    },
+    "homebrew": {
+      "kind": "homebrew",
+      "release_unit": "toha",
+      "follows": [
+        "github-release"
+      ],
+      "consumer_path": {
+        "path": "Formula/toha.rb",
+        "repository": "wyrd-company/homebrew-tools"
+      }
+    }
+  },
+  "hooks": {
+    "packages": {
+      "release_unit": "toha",
+      "follows": [
+        "github-release"
+      ],
+      "tag_input": "ref"
+    },
+    "product-page": {
+      "release_unit": "toha",
+      "follows": [
+        "github-release",
+        "crates-io",
+        "homebrew"
+      ],
+      "tag_input": "ref"
+    },
+    "docs": {
+      "release_unit": "toha-docs",
+      "follows": [
+        "github-release",
+        "crates-io",
+        "homebrew"
+      ],
+      "tag_input": "ref"
+    }
+  },
+  "environments": [],
+  "workflows": {
+    "built": "build.yml",
+    "smoked:github-release": "smoke.yml",
+    "smoked:crates-io": "smoke.yml",
+    "smoked:homebrew": "smoke.yml",
+    "published:github-release": "publish-github-release.yml",
+    "published:crates-io": "publish-crates-io.yml",
+    "published:homebrew": "publish-homebrew.yml",
+    "ran:packages": "publish-packages.yml",
+    "ran:product-page": "publish-docs.yml",
+    "ran:docs": "publish-docs.yml"
+  }
+}

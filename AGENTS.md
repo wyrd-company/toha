@@ -52,5 +52,4 @@ Nothing is recorded yet.
 
 ## Contributor tooling constraint
 
-Use Intentional 0.4.1 with the repository's `contract-2` release configuration.
-Keep the configuration and CI installer compatible when upgrading Intentional.
+Use the Intentional CLI pinned in [the release chain's install action](.github/actions/intentional/action.yml) with the repository's `contract-2` release configuration. Regenerate `.intentional/release-model.json` with `intentional model` when changing the release units or their projections.

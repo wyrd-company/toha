@@ -3,38 +3,16 @@
 #   publishes: docs
 # ---
 name: Publish docs
-
-# Publishes docs/user/ to wyrd.foo through the wyrd.foo reusable workflow. The
-# publisher reads the GitHub Release of the toha version that docs/user/docs.yml
-# names at the ref, and the CD workflow creates that Release. A toha version is
-# released once a CD run from a push of its release tag has succeeded for the
-# tag's commit.
-#
-# A manual run publishes the tag or commit it names. Every other run reconciles:
-# it publishes the newest released revision, the release or docs tag with the
-# highest toha version and then docs version among tags whose toha version is
-# released, when that revision is newer than the versions wyrd.foo shows. So a
-# delayed or re-run CD publishes nothing once newer docs are out, and a failed,
-# cancelled or dispatched CD run publishes nothing of its own. A pushed toha-docs
-# tag of an unreleased toha version publishes nothing of its own either: on the
-# release tag's commit, that commit publishes when its CD run succeeds; on any
-# other commit, the refuse job fails the run after reconciling.
-#
-# Every run, whatever triggered it, waits in one concurrency group held from
-# selection through publication, so the wyrd.foo publisher's own
-# per-repository queue never holds two toha publications and no run writes
-# between another run's comparison and its write. With queue: max, GitHub keeps
-# up to 100 runs waiting and starts them first in, first out by when each began
-# to wait; while 100 wait, a further run is cancelled.
-#
-# A plain push to main does not publish.
 on:
-  workflow_run:  # zizmor: ignore[dangerous-triggers]
-    workflows: [ CD ]
-    types: [ completed ]
-  push:
-    tags:
-      - "toha-docs@*"
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+    secrets:
+      WYRD_TOOLS_DOCS_PUBLISHER_APP_ID:
+        required: true
+      WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       ref:
@@ -46,7 +24,7 @@ on:
         type: boolean
         default: false
       feature-product:
-        description: The product key to feature; empty when the repo has one product
+        description: The product key to feature, empty when the repo has one product
         type: string
         default: ""
       feature-days:
@@ -54,12 +32,14 @@ on:
         type: string
         default: "14"
       feature-reason:
-        description: For example "New MCP server"; default "New release"
+        description: Reason for featuring the product
         type: string
         default: ""
 
-permissions: {}
+permissions:
+  contents: read
 
+# Hold the queue from reading the published versions through writing them.
 concurrency:
   group: publish-toha-docs
   cancel-in-progress: false
@@ -68,170 +48,34 @@ concurrency:
 jobs:
   select:
     name: Select the docs revision
+    if: github.workflow == 'Release'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
     outputs:
       publish: ${{ steps.select.outputs.publish }}
-      ref: ${{ steps.select.outputs.ref }}
-      refusal: ${{ steps.select.outputs.refusal }}
     steps:
-      - name: Check out every tag
-        if: github.event_name != 'workflow_dispatch'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: refs/tags/${{ inputs.ref }}
           persist-credentials: false
-      - name: Select the docs revision
-        id: select
+      - id: select
+        name: Check the release and compare the published docs versions
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          DISPATCH_REF: ${{ inputs.ref }}
-          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          RUN_EVENT: ${{ github.event.workflow_run.event }}
-          RUN_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
-          RUN_TAG: ${{ github.event.workflow_run.head_branch }}
-          DOCS_TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          publish() {
-            printf 'publish=true\nref=%s\n' "$1" >> "$GITHUB_OUTPUT"
-            printf 'Publishing the docs at %s: %s\n' "$1" "$2" | tee -a "$GITHUB_STEP_SUMMARY"
-          }
-          hold() {
-            echo 'publish=false' >> "$GITHUB_OUTPUT"
-            printf 'Publishing nothing: %s\n' "$*" | tee -a "$GITHUB_STEP_SUMMARY"
-          }
-          fail() {
-            printf '::error::%s\n' "$*"
-            exit 1
-          }
-          # The refuse job fails the run with this message after the publish job.
-          refuse() {
-            printf 'refusal=%s\n' "$*" >> "$GITHUB_OUTPUT"
-            printf 'Refused: %s\n' "$*" | tee -a "$GITHUB_STEP_SUMMARY"
-          }
-          semver='[0-9]+\.[0-9]+\.[0-9]+'
-          # The toha version and docs version that docs/user/docs.yml names at a ref.
-          versions() {
-            local docs version docs_version
-            docs="$(git show "$1:docs/user/docs.yml" 2>/dev/null)" || return 1
-            version="$(sed -nE "s/^    version: ($semver)\$/\\1/p" <<< "$docs")"
-            docs_version="$(sed -nE "s/^    docs-version: ($semver)\$/\\1/p" <<< "$docs")"
-            [[ "$version" =~ ^$semver$ && "$docs_version" =~ ^$semver$ ]] || return 1
-            echo "$version $docs_version"
-          }
-          # Whether a CD run from a push of release tag $1 succeeded for the tag's commit.
-          released() {
-            local commit
-            commit="$(git rev-parse -q --verify "refs/tags/$1^{commit}")" || return 1
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/cd.yml/runs?event=push&status=success&branch=$1" \
-              --jq '.workflow_runs[].head_sha' > "$RUNNER_TEMP/cd-runs" 2>&1 ||
-              fail "Could not read the CD runs for $1: $(cat "$RUNNER_TEMP/cd-runs")"
-            grep -qx "$commit" "$RUNNER_TEMP/cd-runs"
-          }
-          # Whether versions "$1 $2" are newer than "$3 $4".
-          newer() {
-            local left right
-            if [[ "$1" != "$3" ]]; then left="$1" right="$3"; else left="$2" right="$4"; fi
-            [[ "$left" != "$right" && "$(printf '%s\n' "$left" "$right" | sort -V | tail -1)" == "$left" ]]
-          }
-          # Sets newest_version, newest_docs_version and newest_tag to the newest released revision.
-          newest_released() {
-            local version docs_version tag
-            declare -A checked=()
-            newest_tag=''
-            while read -r version docs_version tag; do
-              if [[ -z "${checked[$version]:-}" ]]; then
-                checked[$version]=no
-                if released "$version"; then checked[$version]=yes; fi
-              fi
-              if [[ "${checked[$version]}" == yes ]]; then
-                newest_version="$version" newest_docs_version="$docs_version" newest_tag="$tag"
-                return
-              fi
-            done < <(
-              git tag --list | grep -E "^($semver|toha-docs@$semver)$" | while read -r tag; do
-                if found="$(versions "$tag")"; then echo "$found $tag"; fi
-              done | sort -k1,1Vr -k2,2Vr -k3,3
-            )
-          }
-          # Sets site_version and site_docs_version to wyrd.foo's, empty before the first publication.
-          published() {
-            local content
-            site_version='' site_docs_version=''
-            if content="$(gh api "repos/wyrd-company/wyrd.foo/contents/content/toha/tool.yaml?ref=main" \
-                --jq .content 2> "$RUNNER_TEMP/site-lookup")"; then
-              content="$(base64 -d <<< "$content")"
-              site_version="$(sed -nE "s/^version: ($semver)\$/\\1/p" <<< "$content")"
-              site_docs_version="$(sed -nE "s/^docs-version: ($semver)\$/\\1/p" <<< "$content")"
-              [[ "$site_version" =~ ^$semver$ && "$site_docs_version" =~ ^$semver$ ]] ||
-                fail "wyrd.foo's toha page does not name one toha version and one docs version."
-            elif ! grep -q 'HTTP 404' "$RUNNER_TEMP/site-lookup"; then
-              fail "Could not read the published toha docs: $(cat "$RUNNER_TEMP/site-lookup")"
-            fi
-          }
-          publish_newest() {
-            local why="$*"
-            newest_released
-            [[ -n "$newest_tag" ]] || fail "No release or docs tag names a released toha version."
-            published
-            if [[ -n "$site_version" ]] &&
-                ! newer "$newest_version" "$newest_docs_version" "$site_version" "$site_docs_version"; then
-              hold "$why wyrd.foo already shows docs $site_docs_version for toha $site_version," \
-                "and the newest released revision, $newest_tag, has docs $newest_docs_version for toha $newest_version."
-            else
-              publish "$newest_tag" \
-                "$why It is the newest released revision: docs $newest_docs_version for toha $newest_version."
-            fi
-          }
-          case "$EVENT_NAME" in
-            workflow_dispatch)
-              publish "$DISPATCH_REF" 'a manual run publishes the tag or commit it names.'
-              ;;
-            workflow_run)
-              if [[ "$RUN_CONCLUSION" == success && "$RUN_EVENT" == push &&
-                    "$RUN_REPOSITORY" == "$GITHUB_REPOSITORY" ]]; then
-                publish_newest "The CD run for release tag $RUN_TAG succeeded."
-              else
-                publish_newest "The CD run (event $RUN_EVENT, conclusion $RUN_CONCLUSION) released nothing."
-              fi
-              ;;
-            push)
-              docs_commit="$(git rev-parse --verify "refs/tags/$DOCS_TAG^{commit}")"
-              found="$(versions "$DOCS_TAG")" ||
-                fail "docs/user/docs.yml at $DOCS_TAG does not name one toha version and one docs version."
-              read -r version docs_version <<< "$found"
-              if released "$version"; then
-                publish_newest "toha $version, which $DOCS_TAG describes, is released."
-              elif [[ "$(git rev-parse -q --verify "refs/tags/$version^{commit}" || true)" == "$docs_commit" ]]; then
-                publish_newest "$DOCS_TAG is on the commit of release tag $version." \
-                  "These docs publish when the CD run for $version succeeds."
-              else
-                refuse "$DOCS_TAG describes toha $version, which has no successful CD run for release tag $version," \
-                  "and that tag is not on its commit. Its docs publish with the next run after the CD run for" \
-                  "$version succeeds; push independent docs tags only after that."
-                publish_newest "Meanwhile this run keeps wyrd.foo at the newest released revision."
-              fi
-              ;;
-            *)
-              fail "Publish docs does not handle the $EVENT_NAME event."
-              ;;
-          esac
+        run: bash scripts/release/select-docs.sh
 
   publish:
     name: Publish to wyrd.foo
     needs: select
-    if: needs.select.outputs.publish == 'true'
+    if: >-
+      !cancelled() &&
+      (needs.select.outputs.publish == 'true' ||
+       (needs.select.result == 'skipped' && github.workflow == 'Publish docs'))
     permissions:
       contents: read
     uses: wyrd-company/wyrd.foo/.github/workflows/publish-docs.yml@5b0c4d53299c778e83426e0946274ba715447f92 # v2
     with:
-      ref: ${{ needs.select.outputs.ref }}
+      ref: ${{ inputs.ref }}
       feature: ${{ inputs.feature || false }}
       feature-product: ${{ inputs.feature-product || '' }}
       feature-days: ${{ inputs.feature-days || '14' }}
@@ -239,17 +83,3 @@ jobs:
     secrets:
       WYRD_TOOLS_DOCS_PUBLISHER_APP_ID: ${{ secrets.WYRD_TOOLS_DOCS_PUBLISHER_APP_ID }}
       WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY: ${{ secrets.WYRD_TOOLS_DOCS_PUBLISHER_PRIVATE_KEY }}
-
-  refuse:
-    name: Refuse a docs tag of an unreleased version
-    needs: [ select, publish ]
-    if: ${{ !cancelled() && needs.select.outputs.refusal != '' }}
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - name: Refuse a docs tag of an unreleased version
-        env:
-          REFUSAL: ${{ needs.select.outputs.refusal }}
-        run: |
-          echo "::error::$REFUSAL"
-          exit 1

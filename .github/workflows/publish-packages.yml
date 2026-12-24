@@ -1,0 +1,45 @@
+name: Publish Linux packages
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+    secrets:
+      REPO_WYRD_FOO_PUBLISHER_APP_ID:
+        required: true
+      REPO_WYRD_FOO_PUBLISHER_PRIVATE_KEY:
+        required: true
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.ref }}
+          persist-credentials: false
+      - name: Download the files staged by this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prepared-release-files
+          path: ${{ runner.temp }}/prepared-release
+      - name: Prepare the package handoff from the staged files
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.ref }}
+        run: bash scripts/release/prepare-package-handoff.sh "$RUNNER_TEMP/prepared-release/files/github-release"
+      - name: Retain the package handoff
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-release-manifest
+          path: ${{ runner.temp }}/release-manifest.json
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
+      - name: Submit package release
+        uses: wyrd-company/repo.wyrd.foo/.github/actions/submit-release@6aa63b5b47cf06dd9c037cbbd7e3acdd8ca5a6f2
+        with:
+          manifest: ${{ runner.temp }}/release-manifest.json
+          app-client-id: ${{ secrets.REPO_WYRD_FOO_PUBLISHER_APP_ID }}
+          app-private-key: ${{ secrets.REPO_WYRD_FOO_PUBLISHER_PRIVATE_KEY }}

@@ -9,6 +9,7 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser()
 parser.add_argument("directory", type=Path)
+parser.add_argument("release")
 parser.add_argument("version")
 parser.add_argument("output", type=Path)
 args = parser.parse_args()
@@ -16,7 +17,7 @@ checksums = {}
 for line in (args.directory / "SHA256SUMS").read_text().splitlines():
     digest, name = line.split(maxsplit=1)
     checksums[name.lstrip("*")] = digest
-base = f"https://github.com/wyrd-company/toha/releases/download/{args.version}"
+base = f"https://github.com/wyrd-company/toha/releases/download/{args.release}"
 lines = ["class Toha < Formula", '  desc "Generate projects and files from templates"',
          '  homepage "https://github.com/wyrd-company/toha"',
          '  license "Apache-2.0"']

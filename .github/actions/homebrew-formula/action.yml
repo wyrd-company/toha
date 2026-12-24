@@ -1,0 +1,29 @@
+name: Render the Toha Homebrew formula
+description: Write the formula using the release's archive checksums.
+inputs:
+  release:
+    description: GitHub Release tag for the archives.
+    required: true
+  version:
+    description: Toha version in the archive filenames.
+    required: true
+  files-directory:
+    description: Directory containing the staged archives and SHA256SUMS.
+    required: true
+  output:
+    description: Path to the formula to write.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Write the Toha formula
+      shell: bash
+      env:
+        RELEASE: ${{ inputs.release }}
+        VERSION: ${{ inputs.version }}
+        FILES: ${{ inputs.files-directory }}
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$(dirname "$OUTPUT")"
+        python3 scripts/release/render-formula.py "$FILES" "$RELEASE" "$VERSION" "$OUTPUT"

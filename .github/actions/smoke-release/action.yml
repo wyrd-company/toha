@@ -1,0 +1,43 @@
+name: Smoke test a Toha release archive
+description: Run the staged Toha executable on the archive's native platform.
+inputs:
+  target:
+    description: Rust target triple.
+    required: true
+  version:
+    description: The version Toha must report.
+    required: true
+  files-directory:
+    description: Directory containing the checked release files.
+    required: true
+  archive-directory:
+    description: Directory containing the extracted archive.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Run the archived binary
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        VERSION: ${{ inputs.version }}
+        ARCHIVE: ${{ inputs.archive-directory }}
+      run: |
+        set -euo pipefail
+        executable="$ARCHIVE/toha"
+        if [[ "$TARGET" == *-windows-* ]]; then
+          executable="$(cygpath -u "$ARCHIVE")/toha.exe"
+        fi
+        output="$("$executable" --version)"
+        echo "$output"
+        [[ "${output%$'\r'}" == "toha $VERSION" ]]
+    - name: Verify the archived Linux binary on older distributions
+      if: inputs.target == 'x86_64-unknown-linux-gnu'
+      shell: bash
+      env:
+        ARCHIVE: ${{ inputs.archive-directory }}
+      run: |
+        set -euo pipefail
+        for image in ubuntu:22.04 rockylinux:9; do
+          docker run --rm -v "$ARCHIVE:/release:ro" "$image" /release/toha --version
+        done

@@ -20,20 +20,20 @@
       "path": ".",
       "projections": [
         {
-          "adapter": "toml",
-          "file": "Cargo.toml",
-          "generic": true,
-          "mode": "committed",
-          "pointer": "/package/version",
-          "workspace_file": "Cargo.toml"
-        },
-        {
           "adapter": "cargo",
           "file": "Cargo.toml",
           "generic": false,
           "mode": "committed",
           "native_identity": "toha",
           "workspace_file": "Cargo.toml"
+        },
+        {
+          "adapter": "yaml",
+          "file": "/docs/user/docs.yml",
+          "generic": true,
+          "mode": "committed",
+          "pointer": "/products/toha/version",
+          "workspace_file": "docs/user/docs.yml"
         }
       ],
       "release_record": "required",
@@ -48,6 +48,34 @@
           "role": "primary",
           "tag_after": [],
           "template": "{version}"
+        }
+      }
+    },
+    "toha-docs": {
+      "changelog": "docs/user/CHANGELOG.md",
+      "depends_on": [
+        "toha"
+      ],
+      "disposition": "managed",
+      "ecosystems": [],
+      "path": "docs/user",
+      "projections": [
+        {
+          "adapter": "yaml",
+          "file": "/docs/user/docs.yml",
+          "generic": true,
+          "mode": "committed",
+          "pointer": "/products/toha/docs-version",
+          "workspace_file": "docs/user/docs.yml"
+        }
+      ],
+      "release_record": "required",
+      "sources": [],
+      "tags": {
+        "primary": {
+          "role": "primary",
+          "tag_after": [],
+          "template": "{id}@{version}"
         }
       }
     }
