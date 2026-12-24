@@ -125,6 +125,9 @@ jobs:
             >> "$GITHUB_PATH"
       - name: Build locked release binary
         shell: bash
+        env:
+          # Ship the Windows executable without requiring the Visual C++ Redistributable.
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
         run: |
           set -euo pipefail
           if [[ '${{ matrix.system }}' == linux ]]; then
@@ -139,6 +142,23 @@ jobs:
         env:
           RELEASE_TARGET: ${{ matrix.target }}
         run: python3 scripts/release/verify-linux-elf.py "target/$RELEASE_TARGET/release/toha"
+      - name: Verify Windows executable imports
+        if: matrix.system == 'windows'
+        shell: bash
+        env:
+          RELEASE_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          imports="$(llvm-readobj --coff-imports "target/$RELEASE_TARGET/release/toha.exe")"
+          if ! grep -Ei '^[[:space:]]*Name: [^[:space:]]+\.dll[[:space:]]*$' <<< "$imports"; then
+            echo "::error::No DLL imports found in the Windows release binary"
+            exit 1
+          fi
+          vc_runtime='^[[:space:]]*Name: (vcruntime|msvcp|concrt)[0-9][^[:space:]]*\.dll[[:space:]]*$'
+          if grep -Ei "$vc_runtime" <<< "$imports"; then
+            echo "::error::The Windows release binary imports Visual C++ Redistributable DLLs"
+            exit 1
+          fi
       - name: Assemble archive and Linux packages
         shell: bash
         env:
