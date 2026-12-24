@@ -278,9 +278,9 @@ fn build_linux(root: &Path, arch: &str, glibc_floor: &str) -> Result<String, Str
 
 #[test]
 fn release_linux_builds_stage_root_archives_and_packages() {
-    let fixture = fixture();
-    let root = fixture.path();
     for (arch, package_arch) in [("x86_64", "amd64"), ("aarch64", "arm64")] {
+        let fixture = fixture();
+        let root = fixture.path();
         build_linux(root, arch, "2.18").expect_err("incompatible glibc must stop packaging");
         assert_eq!(fs::read_dir(root.join("dist")).unwrap().count(), 0);
         build_linux(root, arch, "2.17").unwrap();
@@ -330,7 +330,7 @@ fn package_handoff_rejects_missing_or_changed_staged_assets() {
     for artifact in artifacts {
         let name = artifact["filename"].as_str().unwrap();
         let bytes = fs::read(root.join("dist").join(name)).unwrap();
-        assert_eq!(artifact["sha256"], format!("{:x}", Sha256::digest(bytes)));
+        assert_eq!(artifact["sha256"], hex::encode(Sha256::digest(bytes)));
     }
 
     let checksum_file = root.join("dist/SHA256SUMS");
