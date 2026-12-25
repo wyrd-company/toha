@@ -18,7 +18,7 @@ Top-level `data` keys, question ids, and computed ids share one flat namespace. 
 Toha chooses template rendering or expression evaluation based on the field's type:
 
 - **Text templates** use `{{ ... }}` and always render to a string. File contents, path segments, `prompt`, `description`, `placeholder`, `messages`, and hook arguments are text templates.
-- **Typed expressions** are evaluated directly without `{{ ... }}` and must return the required type (`boolean`, `integer`, or list of strings). `when`, `computed`, and `format` are always expressions; `required`, `options`, `default` (for non-string answers), and `validate`/`loop` bounds accept either a YAML literal or a quoted expression.
+- **Typed expressions** are evaluated directly without `{{ ... }}` and must return the type required by their field: `when` and `required` return a boolean; `validate.min`, `validate.max`, and `loop` bounds return an integer; `options` returns a list of strings; `format` returns a string; `computed` returns any answer value (including strings, booleans, numbers, or lists); and `default` returns the type matching its question. `when`, `computed`, and `format` are always expressions; `required`, `options`, `default` (for non-string answers), and `validate`/`loop` bounds accept either a YAML literal or a quoted expression.
 
 ## Context values and trusted environment snapshots
 
@@ -33,6 +33,8 @@ Staged interviews created before context values existed keep their legacy namesp
 When a template declares `version`, Toha exposes `toha_template_version` and `toha_previous` on every render surface so authors can detect upgrades and show one-time migration guidance. See [Version built-ins](jinja-reference.md#version-built-ins) for their types and `version_before` semantics.
 
 A fresh apply, a new target seeded by `--like`, and a first `--baseline` with no existing entry have no previous application (`toha_previous.exists` is `false`, `toha_previous.version` is `none`, and `toha_previous.answers` is empty). An update or replacing `--baseline` populates `toha_previous` from the entry it replaces. Use `version_before` instead of string comparison so `"10.0.0"` is not sorted below `"9.0.0"`.
+
+When a template declares `version` for the first time, installations created before `version` was declared have `toha_previous.exists` true and `toha_previous.version` set to `none`, so `version_before` evaluates to `false` for them. To include those earlier unversioned installations in an upgrade check, test for `none` explicitly: `toha_previous.exists and (toha_previous.version is none or (toha_previous.version | version_before("2.0.0")))`.
 
 Plan how long migration output lives: the next update sees the new release as the previous one, so a version-gated block in a generated file disappears or changes on the next update and can conflict with local edits. Prefer `messages.after-apply` for one-time migration instructions and interview answers for content the project keeps.
 
@@ -61,6 +63,6 @@ Rendered file bodies (source-tree files and `files:` rule sources) can pull in s
 # {{ title }}
 ```
 
-Partials are resolved at template load time so missing files, path escapes (`..`, absolute paths, backslashes, symlinks), cycles, and variable references inside partials are checked before the interview starts. Include paths are always `/`-separated relative to the template root (not the including file), and a partial placed outside the source directory is never emitted on its own.
+Partials are resolved at template load time so missing files, path escapes (`..`, absolute paths, backslashes, symlinks), cycles, and variable references inside partials are checked before the interview starts. Include paths are always `/`-separated relative to the template root (not the including file). Keep reusable partials outside the template's source directory (for example under `partials/`) so they are not also emitted as output files; see [Supported MiniJinja features and partials](jinja-reference.md#supported-minijinja-features-and-partials) for the full resolution, fallback-list, `ignore missing`, and emission rules.
 
 `template.yml` and files loaded through its YAML `!include` tag are configuration data and never run Jinja `{% include %}` processing. A generated `.yml` file inside the source tree is a file body and does support partials. Download a complete partials example: [template.yml](examples/includes/template.yml), [partials/header.txt](examples/includes/partials/header.txt), [notice.txt](examples/includes/notice.txt), [shared/legal/license.inc](examples/includes/shared/legal/license.inc), and [template/note.txt](examples/includes/template/note.txt).

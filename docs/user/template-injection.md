@@ -146,4 +146,4 @@ update config/app.toml (features)
 `inject` marks a region or value it would place, `update` one it would change,
 and the owner in parentheses is the region key or the typed path.
 
-Download a complete injection example: [template.yml](examples/injection/template.yml) and [template/keep.txt](examples/injection/template/keep.txt). For commands to run after writing files, continue with [Run hooks and show messages](template-hooks.md).
+Download a complete injection example: [template.yml](examples/injection/template.yml) and [template/keep.txt](examples/injection/template/keep.txt). Because neither rule sets `create: true`, apply this example to a target directory that already contains `config/service.toml` with a `[service]` line and a JSON `package.json` file (for example `{"name": "demo"}`). For commands to run after writing files, continue with [Run hooks and show messages](template-hooks.md).

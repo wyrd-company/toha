@@ -6,7 +6,7 @@ relationships:
   describes: toha
 ---
 
-Toha generates and updates projects and files from templates through a single interview engine shared by terminal users, scripts, agents, and Rust library callers. A template declares questions in `template.yml`, renders file paths and contents with Jinja, previews every planned change before writing, and records each application in `.toha.json` so later updates keep your edits.
+Toha generates and updates projects and files from templates through a single interview engine shared by terminal users, scripts, agents, and Rust library callers. A template declares questions in `template.yml`, renders file paths and contents with Jinja, computes a file plan before writing (previewable with `--dry-run` or `stage`), and records each application in `.toha.json` so later updates keep your edits.
 
 ![Toha terminal demo showing interactive and staged interviews](assets/demo.gif)
 
@@ -21,7 +21,7 @@ Every caller runs the same validation, conditional branching, and planning rules
 
 ## Plan before writing and explicit trust
 
-Toha computes the full file, injection, and hook plan in memory before writing to disk. Existing files are never overwritten without `--force`, and template hooks never run unless you explicitly pass `--trust` for one run or approve the template's executable surface in your user registry.
+Toha computes the full file, injection, and hook plan in memory before writing to disk. A plain `apply` never overwrites an existing whole file without `--force` (`--update` merges template changes into existing files, and `inject` rules edit only their owned regions), and template hooks never run unless you explicitly pass `--trust` for one run or approve the template's executable surface in your user registry.
 
 The binary ships an offline bundled template named `toha-demo` so you can preview or apply a template with nothing installed. `toha-demo` is a reserved fallback name: installing or aliasing another template as `toha-demo` takes precedence. Toha also embeds agent guidance readable with `toha skills list` and `toha skills view <name>`.
 

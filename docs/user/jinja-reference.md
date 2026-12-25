@@ -83,3 +83,13 @@ Readable only in a later top-level hook's `when`, `run[1..]`, `args`, or `cwd`, 
 | MiniJinja built-in filters, tests, functions, macros (`{% macro %}` / `{% call %}`), loop controls (`{% break %}` / `{% continue %}`) | Available on all Jinja surfaces (macros are local to the value that defines them) |
 | `{% include %}` (string literal or ordered literal list of `/`-separated template-root paths, optional `ignore missing`) | Rendered file bodies only (source-tree files and `files:` rule sources); confined to the template root, resolved at load time |
 | `{% import %}`, `{% from ... import %}`, `{% extends %}` | Unavailable everywhere |
+
+### Partial include rules
+
+| Rule | Behavior |
+| --- | --- |
+| Path syntax | Always `/`-separated and relative to the template root, not the including file; `..`, leading `/`, backslashes, and symlinks escaping the template root fail at load time. |
+| Fallback list | Passing a literal list (`{% include ["a.inc", "b.inc"] %}`) selects the first candidate that exists. |
+| Missing target and `ignore missing` | An include with no matching candidate fails at load time unless `ignore missing` is present; an empty list renders nothing. |
+| Errors not suppressed | `ignore missing` suppresses only missing-file errors; it does not suppress path escapes, Jinja syntax errors, or include cycles. |
+| Output emission | A partial placed inside the template's source directory (such as `template/`) is also emitted as its own output file unless an `ignore` rule excludes it; keep non-emitted partials outside the source directory (for example in `partials/`). |

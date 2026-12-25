@@ -711,6 +711,24 @@ fn generate_jinja_reference() -> String {
     out.push_str(
         "| `{% import %}`, `{% from ... import %}`, `{% extends %}` | Unavailable everywhere |\n\n",
     );
+    writeln!(out, "### Partial include rules\n").unwrap();
+    writeln!(out, "| Rule | Behavior |").unwrap();
+    writeln!(out, "| --- | --- |").unwrap();
+    out.push_str(
+        "| Path syntax | Always `/`-separated and relative to the template root, not the including file; `..`, leading `/`, backslashes, and symlinks escaping the template root fail at load time. |\n",
+    );
+    out.push_str(
+        "| Fallback list | Passing a literal list (`{% include [\"a.inc\", \"b.inc\"] %}`) selects the first candidate that exists. |\n",
+    );
+    out.push_str(
+        "| Missing target and `ignore missing` | An include with no matching candidate fails at load time unless `ignore missing` is present; an empty list renders nothing. |\n",
+    );
+    out.push_str(
+        "| Errors not suppressed | `ignore missing` suppresses only missing-file errors; it does not suppress path escapes, Jinja syntax errors, or include cycles. |\n",
+    );
+    out.push_str(
+        "| Output emission | A partial placed inside the template's source directory (such as `template/`) is also emitted as its own output file unless an `ignore` rule excludes it; keep non-emitted partials outside the source directory (for example in `partials/`). |\n\n",
+    );
 
     out
 }
@@ -2424,26 +2442,72 @@ fn generated_schema_and_rust_references_are_complete() {
         missing.join("\n")
     );
 
-    // 2. Verify Rust reference includes items after raw strings and has no leaked attribute syntax.
+    // 2. Verify Rust reference covers every public item reported by rustdoc and has no leaked attribute syntax.
     let rust_doc = read_text_lf(&user_docs_dir().join("rust-library.md"));
-    for required_symbol in [
-        "pub fn formal_name(",
-        "pub fn resume_template(",
-        "pub fn applied_revision(",
-        "pub fn resume_application_template(",
-        "pub struct ApplyOptions",
-        "pub struct AppliedRecord",
-        "pub fn with_credential_resolver",
-        "pub fn with_ssh_key",
-        "pub fn with_stop_signal",
-        "GitTargetError::RemoteHasHistory",
-        "LikeError::NoProject",
-    ] {
-        assert!(
-            rust_doc.contains(required_symbol),
-            "rust-library.md missing expected public symbol: {required_symbol}"
-        );
+    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo_root().join("target"));
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let doc_output = ProcessCommand::new(&cargo)
+        .args(["doc", "--lib", "--no-deps", "--offline"])
+        .current_dir(repo_root())
+        .output()
+        .expect("run cargo doc --lib --no-deps --offline");
+    assert!(
+        doc_output.status.success(),
+        "cargo doc --lib --no-deps --offline failed:\n{}\n{}",
+        String::from_utf8_lossy(&doc_output.stdout),
+        String::from_utf8_lossy(&doc_output.stderr),
+    );
+    let all_html = read_text_lf(&target_dir.join("doc/toha/all.html"));
+    let rustdoc_items = parse_rustdoc_all_html_items(&all_html);
+    assert!(
+        rustdoc_items.len() >= 100,
+        "expected at least 100 public rustdoc items in all.html, found {}",
+        rustdoc_items.len()
+    );
+    let mut missing_rust_items = Vec::new();
+    for (href, display_path, kind, name) in &rustdoc_items {
+        let keyword = match kind.as_str() {
+            "struct" => "pub struct ",
+            "enum" => "pub enum ",
+            "trait" => "pub trait ",
+            "fn" => "pub fn ",
+            "type" => "pub type ",
+            "constant" => "pub const ",
+            "static" => "pub static ",
+            other => panic!("unexpected rustdoc item kind `{other}` in `{href}`"),
+        };
+        let section_slice = if let Some((top_mod, _)) = href.split_once('/') {
+            let heading = format!("## `toha::{top_mod}`");
+            if let Some(start) = rust_doc.find(&heading) {
+                let rest = &rust_doc[start + heading.len()..];
+                let end = rest.find("\n## ").unwrap_or(rest.len());
+                &rest[..end]
+            } else {
+                missing_rust_items.push(format!("{display_path} (missing section {heading})"));
+                continue;
+            }
+        } else {
+            rust_doc.as_str()
+        };
+        let needle = format!("`{keyword}{name}");
+        let has_exact_decl = section_slice.match_indices(&needle).any(|(idx, _)| {
+            section_slice[idx + needle.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+        });
+        if !has_exact_decl {
+            missing_rust_items.push(format!("{display_path} (expected `{keyword}{name}`)"));
+        }
     }
+    assert!(
+        missing_rust_items.is_empty(),
+        "rust-library.md is missing {} public rustdoc item(s):\n{}",
+        missing_rust_items.len(),
+        missing_rust_items.join("\n")
+    );
     assert!(
         !rust_doc.contains("#[error("),
         "rust-library.md leaked #[error( attribute into signature"
@@ -2452,6 +2516,219 @@ fn generated_schema_and_rust_references_are_complete() {
         !rust_doc.contains("the remote {url} already has history"),
         "rust-library.md leaked multi-line #[error(...)] string into variant signature"
     );
+}
+
+#[test]
+fn jinja_reference_matches_registered_filters_and_functions() {
+    let jinja_src = read_text_lf(&repo_root().join("src/jinja.rs"));
+    let jinja_doc = read_text_lf(&user_docs_dir().join("jinja-reference.md"));
+
+    // 1. Extract every filter and function registered in `src/jinja.rs` (`environment()`).
+    let registered_filters = extract_all_quoted_call_args(&jinja_src, ".add_filter(");
+    let registered_functions = extract_all_quoted_call_args(&jinja_src, ".add_function(");
+    assert!(
+        !registered_filters.is_empty(),
+        "failed to find any add_filter registrations in src/jinja.rs"
+    );
+    assert!(
+        !registered_functions.is_empty(),
+        "failed to find any add_function registrations in src/jinja.rs"
+    );
+
+    // 2. Every registered filter/function must appear in `jinja-reference.md`.
+    for name in registered_filters.iter().chain(registered_functions.iter()) {
+        assert!(
+            jinja_doc.contains(&format!("| `{name}` |")),
+            "jinja-reference.md does not document registered Jinja helper `{name}`"
+        );
+    }
+
+    // 3. Every documented row in the Case filters and Serialization/time/version tables
+    // (other than MiniJinja's built-in `tojson`) must be registered in `src/jinja.rs`.
+    let mut documented_case_rows: Vec<(String, String)> = Vec::new();
+    let mut section = "";
+    for line in jinja_doc.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            section = heading.trim();
+            continue;
+        }
+        if !line.starts_with("| `") {
+            continue;
+        }
+        let cols: Vec<&str> = line
+            .trim()
+            .trim_matches('|')
+            .split('|')
+            .map(str::trim)
+            .collect();
+        if section == "Case filters" && cols.len() >= 2 {
+            let name = cols[0].trim_matches('`').to_string();
+            let expected = cols[1].trim_matches('`').to_string();
+            assert!(
+                registered_filters.contains(&name),
+                "jinja-reference.md lists case filter `{name}` not registered in src/jinja.rs"
+            );
+            documented_case_rows.push((name, expected));
+        } else if section == "Serialization, time, and version helpers" && cols.len() >= 2 {
+            let name = cols[0].trim_matches('`');
+            let kind = cols[1];
+            if name == "tojson" {
+                continue;
+            }
+            match kind {
+                "Filter" => assert!(
+                    registered_filters.contains(name),
+                    "jinja-reference.md lists filter `{name}` not registered in src/jinja.rs"
+                ),
+                "Function" => assert!(
+                    registered_functions.contains(name),
+                    "jinja-reference.md lists function `{name}` not registered in src/jinja.rs"
+                ),
+                other => panic!("unexpected helper kind `{other}` for `{name}`"),
+            }
+        }
+    }
+    assert!(
+        !documented_case_rows.is_empty(),
+        "failed to parse Case filters table in jinja-reference.md"
+    );
+
+    // 4. Render every documented case filter and helper live through Toha's template engine.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let tdir = tmp.path().join("jinja-check");
+    fs::create_dir_all(tdir.join("template")).unwrap();
+    fs::write(
+        tdir.join("template.yml"),
+        "name: jinja-check\nversion: 2.0.0\ndata:\n  sample: \"Weekly Notes\"\n  obj:\n    b: 2\n    a: 1\n",
+    )
+    .unwrap();
+    let mut body = String::new();
+    for (filter, _) in &documented_case_rows {
+        writeln!(body, "{filter}={{{{ sample | {filter} }}}}").unwrap();
+    }
+    writeln!(body, "tojson={{{{ obj | tojson }}}}").unwrap();
+    writeln!(body, "toyaml={{{{ obj | toyaml | replace('\\n', ';') }}}}").unwrap();
+    writeln!(body, "date_default={{{{ now() | dateformat }}}}").unwrap();
+    writeln!(body, "date_year={{{{ now() | dateformat('%Y') }}}}").unwrap();
+    writeln!(body, "ver_true={{{{ '1.9.0' | version_before('2.0.0') }}}}").unwrap();
+    writeln!(
+        body,
+        "ver_false={{{{ '2.0.0' | version_before('2.0.0') }}}}"
+    )
+    .unwrap();
+    fs::write(tdir.join("template/out.txt"), body).unwrap();
+
+    let target_dir = tmp.path().join("out");
+    let target = canonical_target(&target_dir).expect("canonical target");
+    let tcanon = tdir.canonicalize().unwrap();
+    let template = Template::load(&tcanon).expect("load jinja-check template");
+    let seed = Seed {
+        now: "2026-03-15T12:00:00Z[UTC]".parse().unwrap(),
+        defaults: Default::default(),
+        context: InvocationContext::new(
+            target.clone(),
+            SelectedTemplate::new(
+                tcanon.to_string_lossy().into_owned(),
+                template.name.clone(),
+                Vec::new(),
+                None,
+            ),
+            HostFacts::capture(),
+            ExecutionFacts::new(false, false),
+            EnvironmentSnapshot::Unavailable,
+        )
+        .unwrap(),
+    };
+    let Interview::Complete(done) = Interview::start(&template, seed).unwrap() else {
+        panic!("expected zero-question interview to complete");
+    };
+    let plan = Plan::build(&template, &done, &target).unwrap();
+    let Applied::Written { .. } = plan
+        .apply(&target, ApplyOptions::default(), &ProcessRunner)
+        .unwrap()
+    else {
+        panic!("expected written output");
+    };
+    let rendered = read_text_lf(&target_dir.join("out.txt"));
+    let lines: BTreeMap<String, String> = rendered
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    for (filter, expected) in &documented_case_rows {
+        assert_eq!(
+            lines.get(filter).map(String::as_str),
+            Some(expected.as_str()),
+            "case filter `{filter}` result in jinja-reference.md does not match runtime output"
+        );
+    }
+    assert_eq!(
+        lines.get("tojson").map(String::as_str),
+        Some(r#"{"a":1,"b":2}"#)
+    );
+    assert_eq!(lines.get("toyaml").map(String::as_str), Some("a: 1;b: 2"));
+    assert_eq!(
+        lines.get("date_default").map(String::as_str),
+        Some("2026-03-15")
+    );
+    assert_eq!(lines.get("date_year").map(String::as_str), Some("2026"));
+    assert_eq!(lines.get("ver_true").map(String::as_str), Some("True"));
+    assert_eq!(lines.get("ver_false").map(String::as_str), Some("False"));
+}
+
+fn parse_rustdoc_all_html_items(html: &str) -> Vec<(String, String, String, String)> {
+    let mut items = Vec::new();
+    let mut rest = html;
+    while let Some(pos) = rest.find("<a href=\"") {
+        rest = &rest[pos + "<a href=\"".len()..];
+        let Some(href_end) = rest.find('"') else {
+            break;
+        };
+        let href = &rest[..href_end];
+        rest = &rest[href_end + 1..];
+        let Some(gt) = rest.find('>') else {
+            break;
+        };
+        rest = &rest[gt + 1..];
+        let Some(close) = rest.find("</a>") else {
+            break;
+        };
+        let text = &rest[..close];
+        rest = &rest[close + "</a>".len()..];
+        if !href.ends_with(".html") || href.ends_with("index.html") || href.starts_with("..") {
+            continue;
+        }
+        let fname = href.rsplit('/').next().unwrap_or(href);
+        let Some((kind, name_html)) = fname.split_once('.') else {
+            continue;
+        };
+        let Some(name) = name_html.strip_suffix(".html") else {
+            continue;
+        };
+        items.push((
+            href.to_string(),
+            text.to_string(),
+            kind.to_string(),
+            name.to_string(),
+        ));
+    }
+    items
+}
+
+fn extract_all_quoted_call_args(source: &str, marker: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut rest = source;
+    while let Some(idx) = rest.find(marker) {
+        rest = &rest[idx + marker.len()..];
+        let trimmed = rest.trim_start();
+        if let Some(after_quote) = trimmed.strip_prefix('"')
+            && let Some(end) = after_quote.find('"')
+        {
+            out.insert(after_quote[..end].to_string());
+            rest = &after_quote[end + 1..];
+        }
+    }
+    out
 }
 
 #[test]
@@ -3241,25 +3518,77 @@ fn published_examples_are_valid() {
         }
     }
 
-    // 3. Validate top-level YAML examples against their published schemas.
+    // 3. Validate every top-level YAML example against its published schema; fail on any unmapped YAML file.
     let mut config_schema = load_yaml_value(&dir.join("definitions/config.schema.yml"));
     config_schema["$ref"] = serde_json::json!("#/$defs/shared-config");
     let config_validator =
         jsonschema::validator_for(&config_schema).expect("compile config schema");
-    let config_val = load_yaml_value(&examples.join("config.yml"));
-    assert!(
-        config_validator.is_valid(&config_val),
-        "examples/config.yml failed published config.schema.yml"
-    );
 
     let mut reg_schema = load_yaml_value(&dir.join("definitions/template-registry.schema.yml"));
     reg_schema["$ref"] = serde_json::json!("#/$defs/registry");
     let reg_validator =
         jsonschema::validator_for(&reg_schema).expect("compile template-registry schema");
-    let reg_val = load_yaml_value(&examples.join("templates.yml"));
+
+    let mut validated_yaml = BTreeSet::new();
+    for entry in fs::read_dir(&examples).expect("read docs/user/examples") {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if ext != "yml" && ext != "yaml" {
+            continue;
+        }
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let val = load_yaml_value(&path);
+        match name.as_str() {
+            "config.yml" => {
+                assert!(
+                    config_validator.is_valid(&val),
+                    "examples/config.yml failed published config.schema.yml"
+                );
+            }
+            "templates.yml" => {
+                assert!(
+                    reg_validator.is_valid(&val),
+                    "examples/templates.yml failed published template-registry.schema.yml"
+                );
+            }
+            other => {
+                panic!(
+                    "unmapped top-level YAML example `examples/{other}` has no schema check in published_examples_are_valid"
+                );
+            }
+        }
+        validated_yaml.insert(name);
+    }
     assert!(
-        reg_validator.is_valid(&reg_val),
-        "examples/templates.yml failed published template-registry.schema.yml"
+        validated_yaml.contains("config.yml") && validated_yaml.contains("templates.yml"),
+        "expected config.yml and templates.yml in docs/user/examples"
+    );
+
+    // 3b. Verify the inline starter template files in first-template.md match examples/first-template/.
+    let first_tutorial = read_text_lf(&dir.join("first-template.md"));
+    let yaml_blocks = extract_fenced_blocks(&first_tutorial, "yaml");
+    assert!(
+        !yaml_blocks.is_empty(),
+        "expected yaml template.yml block in first-template.md"
+    );
+    assert_eq!(
+        yaml_blocks[0].trim(),
+        read_text_lf(&examples.join("first-template/template.yml")).trim(),
+        "first-template.md template.yml block drifted from examples/first-template/template.yml"
+    );
+    let jinja_blocks = extract_fenced_blocks(&first_tutorial, "jinja");
+    assert!(
+        !jinja_blocks.is_empty(),
+        "expected jinja template/note.txt block in first-template.md"
+    );
+    assert_eq!(
+        jinja_blocks[0].trim(),
+        read_text_lf(&examples.join("first-template/template/note.txt")).trim(),
+        "first-template.md template/note.txt block drifted from examples/first-template/template/note.txt"
     );
 
     // 4. Exercise first-template end-to-end: interview, plan, apply, inspect output.

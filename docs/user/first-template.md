@@ -91,9 +91,13 @@ git -C notes init -b main
 toha apply "file://$PWD/first-template" ./notes --dry-run
 ```
 
-At the prompts, enter `Weekly notes` for **Note title**, `Planning` for **Topic**, and `n` for **Include a summary?**. Toha prints the planned file without writing it:
+At the prompts, enter `Weekly notes` for **Note title**, `Planning` for **Topic**, and `n` for **Include a summary?**. Toha prints the resolved revision summary and the planned file without writing it (your local commit hash will differ):
 
 ```text
+Prior revision: unversioned
+Resolved revision: <commit-hash>
+Parts added: none
+Parts removed: none
 create note.txt
 ```
 
@@ -107,6 +111,11 @@ Toha writes `notes/note.txt` and records the application in `notes/.toha.json`:
 
 ```text
 note.txt
+Prior revision: unversioned
+Resolved revision: <commit-hash>
+Parts added: none
+Parts removed: none
+saved applied record .toha.json
 ```
 
 Let us inspect the generated file:
@@ -179,6 +188,7 @@ cat notes/note.txt
 
 Status: Active
 Topic: Planning
+
 
 Action items:
 - Share roadmap

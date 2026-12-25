@@ -295,7 +295,7 @@ let resolved = with_stop_signal(signal, || {
 
 The signal applies to the operation on the calling thread until it returns or unwinds: template fetches and commit lookups, document schema fetches while a template loads, the `git` question's remote probe, an apply, and an update. Operations on other threads and code after the call run without it. A signal stays stopped once fired, so give each operation a new one.
 
-Once the signal fires, each operation returns its `Stopped` variant without writing further files (and updates roll back partially written files, leaving the index and applied record unchanged):
+Once the signal fires, each operation returns its `Stopped` variant without starting further work: a stopped fetch leaves its destination absent, a stopped plain apply leaves files it already wrote in place (only updates roll back partially written files, leaving the index and applied record unchanged), and a hook that is already running finishes first:
 
 - Fetch: `source::SourceError::Stopped`, `resolve::ResolveError::Stopped`, or `catalog::CatalogError::Stopped` (`OperationError::Resolve` in `Session::resume`).
 - Template load: `LoadError::stopped` is `true` (`OperationError::Load` in `Session::resume`, `catalog::CatalogError::Stopped` in `catalog::add`/`trust`; `catalog::list` and `catalog::update` trust checks report it as untrusted / `ApprovalLapsed`).
