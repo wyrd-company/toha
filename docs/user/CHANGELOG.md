@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+### Features
+
+- Bring published user documentation into compliance with the user documentation standard.
+
 ## 0.1.4
 
 ### Features
