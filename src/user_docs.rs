@@ -2442,8 +2442,71 @@ fn generated_schema_and_rust_references_are_complete() {
         missing.join("\n")
     );
 
-    // 2. Verify Rust reference covers every public item reported by rustdoc and has no leaked attribute syntax.
+    // 1b. Every root schema, `$defs` entry, and property across all JSON Schemas must have a non-empty description.
+    let mut missing_schema_descs = Vec::new();
+    for (schema_file, _) in pairs {
+        let schema = load_yaml_value(&specs_dir().join(schema_file));
+        if schema["description"]
+            .as_str()
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            missing_schema_descs.push(format!("{schema_file}: missing root description"));
+        }
+        collect_missing_schema_descriptions(&schema, schema_file, &mut missing_schema_descs);
+    }
+    assert!(
+        missing_schema_descs.is_empty(),
+        "JSON Schema entries missing `description`:\n{}",
+        missing_schema_descs.join("\n")
+    );
+
+    // 1c. Every generated reference table with a Description or Summary column must have non-empty cells.
+    let mut empty_table_descs = Vec::new();
+    for doc_file in [
+        "command-line.md",
+        "template-format.md",
+        "configuration-reference.md",
+        "applied-record.md",
+        "interview-protocol.md",
+        "rust-library.md",
+    ] {
+        let doc = read_text_lf(&user_docs_dir().join(doc_file));
+        find_empty_markdown_table_descriptions(doc_file, &doc, &mut empty_table_descs);
+    }
+    assert!(
+        empty_table_descs.is_empty(),
+        "generated reference rows with empty descriptions:\n{}",
+        empty_table_descs.join("\n")
+    );
+
+    // 2. Verify Rust reference covers every public item, variant, field, and method reported by rustdoc,
+    //    carries a summary for every module and item, and has no leaked attribute syntax.
     let rust_doc = read_text_lf(&user_docs_dir().join("rust-library.md"));
+    let mut missing_module_docs = Vec::new();
+    let mut rust_lines = rust_doc.lines().peekable();
+    while let Some(line) = rust_lines.next() {
+        if let Some(module_heading) = line.strip_prefix("## `toha::") {
+            let mut has_summary = false;
+            while let Some(next) = rust_lines.peek().copied() {
+                if next.starts_with("## ") || next.starts_with("| Kind |") {
+                    break;
+                }
+                if !next.trim().is_empty() {
+                    has_summary = true;
+                }
+                rust_lines.next();
+            }
+            if !has_summary {
+                missing_module_docs.push(format!("## `toha::{module_heading}"));
+            }
+        }
+    }
+    assert!(
+        missing_module_docs.is_empty(),
+        "rust-library.md module sections missing a summary paragraph:\n{}",
+        missing_module_docs.join("\n")
+    );
+
     let target_dir = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| repo_root().join("target"));
@@ -2459,7 +2522,8 @@ fn generated_schema_and_rust_references_are_complete() {
         String::from_utf8_lossy(&doc_output.stdout),
         String::from_utf8_lossy(&doc_output.stderr),
     );
-    let all_html = read_text_lf(&target_dir.join("doc/toha/all.html"));
+    let doc_root = target_dir.join("doc/toha");
+    let all_html = read_text_lf(&doc_root.join("all.html"));
     let rustdoc_items = parse_rustdoc_all_html_items(&all_html);
     assert!(
         rustdoc_items.len() >= 100,
@@ -2467,6 +2531,10 @@ fn generated_schema_and_rust_references_are_complete() {
         rustdoc_items.len()
     );
     let mut missing_rust_items = Vec::new();
+    let mut checked_variants = 0usize;
+    let mut checked_methods = 0usize;
+    let mut checked_fields = 0usize;
+    let mut checked_trait_members = 0usize;
     for (href, display_path, kind, name) in &rustdoc_items {
         let keyword = match kind.as_str() {
             "struct" => "pub struct ",
@@ -2501,10 +2569,84 @@ fn generated_schema_and_rust_references_are_complete() {
         if !has_exact_decl {
             missing_rust_items.push(format!("{display_path} (expected `{keyword}{name}`)"));
         }
+
+        if matches!(kind.as_str(), "struct" | "enum" | "trait") {
+            let item_html = read_text_lf(&doc_root.join(href));
+            if kind == "enum" {
+                for variant in parse_rustdoc_enum_variants(&item_html) {
+                    checked_variants += 1;
+                    let v_needle = format!("| variant | `{name}::{variant}");
+                    let found = section_slice.match_indices(&v_needle).any(|(idx, _)| {
+                        section_slice[idx + v_needle.len()..]
+                            .chars()
+                            .next()
+                            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+                    });
+                    if !found {
+                        missing_rust_items.push(format!(
+                            "{display_path}::{variant} (missing enum variant row)"
+                        ));
+                    }
+                }
+            }
+            if kind == "struct" {
+                for field in parse_rustdoc_struct_fields(&item_html) {
+                    checked_fields += 1;
+                    let f_needle = format!("| field | `{name}.{field}:");
+                    if !section_slice.contains(&f_needle) {
+                        missing_rust_items
+                            .push(format!("{display_path}.{field} (missing struct field row)"));
+                    }
+                }
+            }
+            if matches!(kind.as_str(), "struct" | "enum") {
+                for method in parse_rustdoc_inherent_methods(&item_html) {
+                    checked_methods += 1;
+                    if !rust_doc_has_method(&rust_doc, name, &method) {
+                        missing_rust_items.push(format!(
+                            "{display_path}::{method} (missing inherent method row)"
+                        ));
+                    }
+                }
+            }
+            if kind == "trait" {
+                for (member_kind, member_name) in parse_rustdoc_trait_members(&item_html) {
+                    checked_trait_members += 1;
+                    let m_needle = format!("| {member_kind} | `{name}::{member_name}");
+                    let found = section_slice.match_indices(&m_needle).any(|(idx, _)| {
+                        section_slice[idx + m_needle.len()..]
+                            .chars()
+                            .next()
+                            .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+                    });
+                    if !found {
+                        missing_rust_items.push(format!(
+                            "{display_path}::{member_name} (missing trait {member_kind} row)"
+                        ));
+                    }
+                }
+            }
+        }
     }
     assert!(
+        checked_variants >= 100,
+        "expected at least 100 rustdoc enum variants to be checked, found {checked_variants}"
+    );
+    assert!(
+        checked_methods >= 100,
+        "expected at least 100 rustdoc inherent methods to be checked, found {checked_methods}"
+    );
+    assert!(
+        checked_fields >= 100,
+        "expected at least 100 rustdoc struct fields to be checked, found {checked_fields}"
+    );
+    assert!(
+        checked_trait_members >= 1,
+        "expected at least 1 rustdoc trait member to be checked, found {checked_trait_members}"
+    );
+    assert!(
         missing_rust_items.is_empty(),
-        "rust-library.md is missing {} public rustdoc item(s):\n{}",
+        "rust-library.md is missing {} public rustdoc item(s)/member(s):\n{}",
         missing_rust_items.len(),
         missing_rust_items.join("\n")
     );
@@ -2516,6 +2658,288 @@ fn generated_schema_and_rust_references_are_complete() {
         !rust_doc.contains("the remote {url} already has history"),
         "rust-library.md leaked multi-line #[error(...)] string into variant signature"
     );
+}
+
+fn collect_missing_schema_descriptions(node: &Value, path: &str, missing: &mut Vec<String>) {
+    if let Some(props) = node["properties"].as_object() {
+        for (k, v) in props {
+            let child_path = format!("{path}.properties.{k}");
+            if v.is_object()
+                && v["description"]
+                    .as_str()
+                    .is_none_or(|s| s.trim().is_empty())
+            {
+                missing.push(child_path.clone());
+            }
+            collect_missing_schema_descriptions(v, &child_path, missing);
+        }
+    }
+    if let Some(defs) = node["$defs"].as_object() {
+        for (k, v) in defs {
+            let child_path = format!("{path}.$defs.{k}");
+            if v.is_object()
+                && v["description"]
+                    .as_str()
+                    .is_none_or(|s| s.trim().is_empty())
+            {
+                missing.push(child_path.clone());
+            }
+            collect_missing_schema_descriptions(v, &child_path, missing);
+        }
+    }
+    if let Some(items) = node.get("items")
+        && items.is_object()
+    {
+        collect_missing_schema_descriptions(items, &format!("{path}.items"), missing);
+    }
+    if let Some(ap) = node.get("additionalProperties")
+        && ap.is_object()
+    {
+        collect_missing_schema_descriptions(ap, &format!("{path}.additionalProperties"), missing);
+    }
+    for kw in ["oneOf", "anyOf", "allOf"] {
+        if let Some(arr) = node[kw].as_array() {
+            for (idx, v) in arr.iter().enumerate() {
+                if v.is_object()
+                    && v.get("if").is_none()
+                    && v.get("then").is_none()
+                    && v.get("else").is_none()
+                {
+                    collect_missing_schema_descriptions(v, &format!("{path}.{kw}[{idx}]"), missing);
+                }
+            }
+        }
+    }
+}
+
+fn split_markdown_table_row(line: &str) -> Vec<String> {
+    let trimmed = line.trim();
+    let inner = trimmed
+        .strip_prefix('|')
+        .unwrap_or(trimmed)
+        .strip_suffix('|')
+        .unwrap_or(trimmed);
+    let mut cells = Vec::new();
+    let mut current = String::new();
+    let mut chars = inner.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' && chars.peek() == Some(&'|') {
+            current.push('|');
+            chars.next();
+        } else if ch == '|' {
+            cells.push(current.trim().to_owned());
+            current.clear();
+        } else {
+            current.push(ch);
+        }
+    }
+    cells.push(current.trim().to_owned());
+    cells
+}
+
+fn find_empty_markdown_table_descriptions(doc_file: &str, doc: &str, errors: &mut Vec<String>) {
+    let lines: Vec<&str> = doc.lines().collect();
+    let mut i = 0;
+    let mut in_fence = false;
+    while i < lines.len() {
+        let trimmed = lines[i].trim();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            i += 1;
+            continue;
+        }
+        if !in_fence
+            && trimmed.starts_with('|')
+            && i + 1 < lines.len()
+            && lines[i + 1].trim().starts_with("| ---")
+        {
+            let headers = split_markdown_table_row(trimmed);
+            let desc_col = headers
+                .iter()
+                .position(|h| matches!(h.as_str(), "Description" | "Summary"));
+            i += 2;
+            while i < lines.len() && lines[i].trim().starts_with('|') {
+                if let Some(col_idx) = desc_col {
+                    let cells = split_markdown_table_row(lines[i]);
+                    let desc = cells.get(col_idx).map(String::as_str).unwrap_or("");
+                    if desc.is_empty() {
+                        let key = cells.first().map(String::as_str).unwrap_or("");
+                        let second = cells.get(1).map(String::as_str).unwrap_or("");
+                        errors.push(format!("{doc_file}:{}: {key} {second}", i + 1));
+                    }
+                }
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
+    }
+}
+
+fn extract_html_ids_with_prefix(html: &str, prefix: &str) -> Vec<String> {
+    let needle = format!("id=\"{prefix}");
+    let mut out = Vec::new();
+    let mut rest = html;
+    while let Some(pos) = rest.find(&needle) {
+        rest = &rest[pos + needle.len()..];
+        let Some(end) = rest.find('"') else {
+            break;
+        };
+        let value = &rest[..end];
+        rest = &rest[end + 1..];
+        if !value.is_empty() {
+            out.push(value.to_owned());
+        }
+    }
+    out
+}
+
+fn parse_rustdoc_enum_variants(html: &str) -> BTreeSet<String> {
+    extract_html_ids_with_prefix(html, "variant.")
+        .into_iter()
+        .filter(|id| !id.contains('.'))
+        .collect()
+}
+
+fn parse_rustdoc_struct_fields(html: &str) -> BTreeSet<String> {
+    extract_html_ids_with_prefix(html, "structfield.")
+        .into_iter()
+        .filter(|id| !id.contains('.') && !id.chars().all(|c| c.is_ascii_digit()))
+        .collect()
+}
+
+fn parse_rustdoc_inherent_methods(html: &str) -> BTreeSet<String> {
+    let Some(start) = html.find("id=\"implementations-list\"") else {
+        return BTreeSet::new();
+    };
+    let tail = &html[start..];
+    let end = [
+        "id=\"trait-implementations\"",
+        "id=\"synthetic-implementations\"",
+        "id=\"blanket-implementations\"",
+    ]
+    .iter()
+    .filter_map(|marker| tail.find(marker))
+    .min()
+    .unwrap_or(tail.len());
+    extract_html_ids_with_prefix(&tail[..end], "method.")
+        .into_iter()
+        .map(|m| m.split('-').next().unwrap_or(&m).to_owned())
+        .collect()
+}
+
+fn parse_rustdoc_trait_members(html: &str) -> BTreeSet<(&'static str, String)> {
+    let end = [
+        "id=\"implementors\"",
+        "id=\"foreign-impls\"",
+        "id=\"trait-implementations\"",
+        "id=\"dyn-compatibility\"",
+        "id=\"object-safety\"",
+    ]
+    .iter()
+    .filter_map(|marker| html.find(marker))
+    .min()
+    .unwrap_or(html.len());
+    let head = &html[..end];
+    let mut out = BTreeSet::new();
+    for m in extract_html_ids_with_prefix(head, "tymethod.") {
+        out.insert(("method", m));
+    }
+    for m in extract_html_ids_with_prefix(head, "method.") {
+        out.insert(("method", m));
+    }
+    for a in extract_html_ids_with_prefix(head, "associatedtype.") {
+        out.insert(("assoc-type", a));
+    }
+    out
+}
+
+fn rust_doc_has_method(rust_doc: &str, type_name: &str, method_name: &str) -> bool {
+    let exact_prefix = format!("| method | `{type_name}::{method_name}");
+    if rust_doc.match_indices(&exact_prefix).any(|(idx, _)| {
+        rust_doc[idx + exact_prefix.len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| matches!(c, '(' | '<'))
+    }) {
+        return true;
+    }
+    let generic_prefix = format!("| method | `{type_name}");
+    let method_suffix = format!("::{method_name}");
+    rust_doc.lines().any(|line| {
+        if let Some(rest) = line.strip_prefix(&generic_prefix)
+            && let Some(after_generics) = strip_leading_generics(rest)
+            && let Some(after_method) = after_generics.strip_prefix(&method_suffix)
+        {
+            after_method
+                .chars()
+                .next()
+                .is_some_and(|c| matches!(c, '(' | '<'))
+        } else {
+            false
+        }
+    })
+}
+
+#[test]
+fn reference_description_and_rustdoc_member_guards_catch_omissions() {
+    // 1. Schema description guard flags missing property and $defs descriptions.
+    let schema = serde_json::json!({
+        "description": "Root.",
+        "properties": {
+            "documented": { "description": "Present.", "type": "string" },
+            "undocumented": { "type": "string" }
+        },
+        "$defs": {
+            "item": { "type": "string" }
+        }
+    });
+    let mut missing = Vec::new();
+    collect_missing_schema_descriptions(&schema, "test.schema.yml", &mut missing);
+    assert_eq!(
+        missing,
+        vec![
+            "test.schema.yml.properties.undocumented",
+            "test.schema.yml.$defs.item",
+        ]
+    );
+
+    // 2. Markdown table description guard handles escaped pipes and catches empty cells.
+    let md = "| Property | Constraints | Description |\n| --- | --- | --- |\n| `a` | pattern `^(0\\|1)$` | Documented. |\n| `b` |  |  |\n";
+    let mut empty = Vec::new();
+    find_empty_markdown_table_descriptions("sample.md", md, &mut empty);
+    assert_eq!(empty.len(), 1);
+    assert!(empty[0].contains("`b`"));
+
+    // 3. Rustdoc HTML parsers separate inherent methods from trait impls and skip tuple indices / variant fields.
+    let enum_html = r#"<section id="variant.Alpha"></section><span id="variant.Alpha.field.inner"></span><section id="variant.Beta"></section>"#;
+    assert_eq!(
+        parse_rustdoc_enum_variants(enum_html),
+        BTreeSet::from(["Alpha".to_owned(), "Beta".to_owned()])
+    );
+    let struct_html = r#"<span id="structfield.0"></span><span id="structfield.name"></span><div id="implementations-list"><section id="method.build"></section><section id="method.apply"></section></div><h2 id="trait-implementations"></h2><section id="method.fmt"></section>"#;
+    assert_eq!(
+        parse_rustdoc_struct_fields(struct_html),
+        BTreeSet::from(["name".to_owned()])
+    );
+    assert_eq!(
+        parse_rustdoc_inherent_methods(struct_html),
+        BTreeSet::from(["apply".to_owned(), "build".to_owned()])
+    );
+    let trait_html = r#"<h2 id="required-methods"></h2><section id="tymethod.run"></section><section id="associatedtype.Item"></section><h2 id="implementors"></h2><section id="method.ignored"></section>"#;
+    assert_eq!(
+        parse_rustdoc_trait_members(trait_html),
+        BTreeSet::from([
+            ("method", "run".to_owned()),
+            ("assoc-type", "Item".to_owned()),
+        ])
+    );
+
+    // 4. Method matcher distinguishes exact method names and nested generics.
+    let rust_doc = "| method | `Plan::apply_reporting(&self)` | Reports. |\n| method | `Env<'a, Box<T>>::finish<U>(&self)` | Finishes. |\n";
+    assert!(!rust_doc_has_method(rust_doc, "Plan", "apply"));
+    assert!(rust_doc_has_method(rust_doc, "Plan", "apply_reporting"));
+    assert!(rust_doc_has_method(rust_doc, "Env", "finish"));
 }
 
 #[test]
