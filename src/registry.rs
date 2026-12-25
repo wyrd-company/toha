@@ -110,7 +110,7 @@ pub enum RegistryError {
         #[source]
         source: std::io::Error,
     },
-    /// A YAML parsing error occurred for a registry file.
+    /// A registry file or discovered template's `template.yml` could not be parsed, converted, or serialized (or lacked `name`).
     #[error("{path}: {message}")]
     Parse {
         /// Path to the file that failed to parse.

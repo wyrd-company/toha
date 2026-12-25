@@ -815,7 +815,7 @@ Validated registry layers, discovery, and name resolution.
 | field | `Resolved.approval: Option<ReviewDigest>` | The effective approval digest for this entry, after layer merge. |
 | enum | `pub enum RegistryError` | Errors returned when loading, validating, modifying, or saving a registry. |
 | variant | `RegistryError::Io {path: PathBuf, source: std::io::Error,}` | An I/O error occurred while reading or writing a registry file or directory. |
-| variant | `RegistryError::Parse {path: PathBuf, message: String,}` | A YAML parsing error occurred for a registry file. |
+| variant | `RegistryError::Parse {path: PathBuf, message: String,}` | A registry file or discovered template's `template.yml` could not be parsed, converted, or serialized (or lacked `name`). |
 | variant | `RegistryError::Schema {path: PathBuf, instance_path: String, message: String,}` | A registry file failed validation against the embedded JSON Schema. |
 | variant | `RegistryError::AliasConflict {alias: String, formal: String,}` | An alias duplicates another alias or an existing formal template name. |
 | variant | `RegistryError::NotFound(String)` | The requested template formal name or alias does not exist in the registry. |
