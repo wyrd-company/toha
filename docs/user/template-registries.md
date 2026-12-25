@@ -1,6 +1,6 @@
 ---
-title: Template registries
-order: 11
+title: Manage template registries
+order: 13
 product: toha
 relationships:
   describes: toha
@@ -25,8 +25,7 @@ a registry. System administrators provision the system registry directly.
 | User on Windows | `%APPDATA%\toha\templates.yml` |
 | Local | `templates.yml` in the first local template path, usually `.templates/templates.yml` |
 
-A missing registry is empty. [Configuration](/docs/toha/configuration)
-explains how to change template paths and how their layers combine.
+A missing registry is empty. [Configure Toha](configuration.md) explains how to change template paths and how their layers combine. For the full JSON Schema, see [Configuration and registries](configuration-reference.md) or download a sample registry file: [templates.yml](examples/templates.yml).
 
 ## What an entry records
 

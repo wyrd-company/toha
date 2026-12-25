@@ -1,6 +1,6 @@
 ---
-title: Generating into subpaths
-order: 14
+title: Generate into project subpaths
+order: 11
 product: toha
 relationships:
   describes: toha
@@ -10,11 +10,9 @@ relationships:
     - interview-protocol
 ---
 
-Some templates are meant to be applied more than once into the same project —
-"add a widget", "add a module", "add a service". Each new one lives in its own
-subpath and usually wants most of the same answers as the last one. Toha's
-**`--like`** flag pre-fills a new application's answer defaults from the
-**applied record** of an earlier application of the same template source.
+Some templates are meant to be applied more than once into the same project — "add a widget", "add a module", "add a service". Each new one lives in its own subpath and usually wants most of the same answers as the last one. Toha's **`--like`** flag pre-fills a new application's answer defaults from the **applied record** of an earlier application of the same template source. See [Update generated projects](updating-projects.md) for `--update` and [Applied record](applied-record.md) for the `.toha.json` format.
+
+![Applying a template into two subpaths with --like](assets/generating-into-subpaths.gif)
 
 `--like` is the *generate* axis. It is a sibling of `--update` (the *update* axis),
 never an overload of it: `--update` re-renders into the *same* target and merges

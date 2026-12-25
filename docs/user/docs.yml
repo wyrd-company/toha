@@ -9,10 +9,48 @@ assets:
   - assets/demo.gif
   - assets/applied-record.gif
   - assets/document-input.gif
+  - assets/first-template.gif
+  - assets/install.png
+  - assets/templates-management.gif
+  - assets/generating-into-subpaths.gif
+  - assets/template-hooks.gif
+  - assets/template-injection.gif
+  - assets/template-flow.gif
   - assets/logo.svg
   - assets/logo-dark.svg
   - assets/favicon.svg
   - assets/social-image.png
+  - definitions/applied-record.1.schema.yml
+  - definitions/applied-record.2.schema.yml
+  - definitions/command-line-interface.spec.yml
+  - definitions/config.schema.yml
+  - definitions/interview-protocol.schema.yml
+  - definitions/template-format.schema.yml
+  - definitions/template-registry.schema.yml
+  - examples/answers.json
+  - examples/branching/data/themes.yml
+  - examples/branching/template.yml
+  - examples/branching/template/result.txt
+  - examples/config.yml
+  - examples/document/catalog.json
+  - examples/document/schemas/catalog.yml
+  - examples/document/template.yml
+  - examples/document/template/catalog.txt
+  - examples/first-template/template.yml
+  - examples/first-template/template/note.txt
+  - examples/generated-files/parts/task.yml
+  - examples/generated-files/template.yml
+  - examples/generated-files/template/assets/banner.txt
+  - examples/generated-files/template/summary.txt
+  - examples/includes/notice.txt
+  - examples/includes/partials/header.txt
+  - examples/includes/shared/legal/license.inc
+  - examples/includes/template.yml
+  - examples/includes/template/note.txt
+  - examples/injection/template.yml
+  - examples/injection/template/keep.txt
+  - examples/rust-interview.rs
+  - examples/templates.yml
 products:
   toha:
     name: toha
@@ -59,28 +97,37 @@ products:
           Terminal recording of toha applying a template, showing the applied
           record, and running an update.
     nav:
-      - section: Get started
+      - section: Users
         groups:
-          - group: Basics
-            pages: [ overview, install ]
-      - section: Authoring templates
+          - group: Tutorials
+            pages: [ first-template ]
+          - group: How-to guides
+            pages:
+              - install
+              - templates-management
+              - template-interviews
+              - template-flow
+              - template-files
+              - template-injection
+              - template-hooks
+              - updating-projects
+              - generating-into-subpaths
+              - configuration
+              - template-registries
+          - group: Explanation
+            pages: [ overview, templates, template-jinja ]
+          - group: References
+            pages: [ command-line, template-format, jinja-reference, configuration-reference, applied-record ]
+      - section: Developers
         groups:
-          - group: Templates
-            pages: [ templates ]
-          - group: The interview
-            pages: [ template-interviews, template-flow, template-jinja ]
-          - group: Output
-            pages: [ template-files, template-injection, template-hooks ]
-      - section: Using Toha
-        groups:
-          - group: Templates
-            pages: [ templates-management, template-registries, configuration ]
-          - group: Projects
-            pages: [ updating-projects, generating-into-subpaths ]
-      - section: Library
-        groups:
-          - group: Library
+          - group: Tutorials
+            pages: [ rust-library-tutorial ]
+          - group: How-to guides
             pages: [ using-toha-from-rust ]
+          - group: Explanation
+            pages: [ interview-engine-and-protocol ]
+          - group: References
+            pages: [ interview-protocol, rust-library ]
     kinds:
       - kind: cli
         install:

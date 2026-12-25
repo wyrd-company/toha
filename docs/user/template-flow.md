@@ -1,15 +1,15 @@
 ---
-title: Controlling the interview
-order: 5
+title: Control interview flow
+order: 6
 product: toha
 relationships:
   describes: toha
   references: template-format
 ---
 
-Most templates can ask a straight list of questions. When later questions
-depend on earlier answers, add conditions, groups, computed values, or messages
-to the `interview` list. Toha processes these nodes in document order.
+Most templates can ask a straight list of questions. When later questions depend on earlier answers, add conditions, groups, computed values, or messages to the `interview` list. Toha processes these nodes in document order.
+
+![Stopping and previewing an interview with flow nodes](assets/template-flow.gif)
 
 ## Ask a set of questions conditionally
 
@@ -41,7 +41,7 @@ another set of questions.
 Any interview node can use `when`. On a single question, it affects that
 question. On a group, it affects the group and every child node. A false
 condition skips the entire branch. See
-[Asking questions](/docs/toha/template-interviews) for the answer stored when
+[Ask questions in a template](template-interviews.md) for the answer stored when
 a question is skipped.
 
 ## Calculate a value once
@@ -84,7 +84,7 @@ interview:
 A message renders with whatever a node at its position can see: static `data`,
 the answers and computed values defined earlier in the interview, and the
 reserved `toha_` context values (see
-[Jinja and values](/docs/toha/template-jinja)). When its text names a value from
+[Jinja rendering and context values](template-jinja.md)). When its text names a value from
 a question still unanswered in the current batch, Toha waits for that answer
 before it shows the message, so a message never races a value it names.
 
@@ -97,7 +97,7 @@ either.
 
 These messages appear while the interview runs. For a message immediately before
 or after Toha writes the files, use the top-level `messages` map instead; see
-[Hooks and messages](/docs/toha/template-hooks).
+[Run hooks and show messages](template-hooks.md).
 
 ## Place a hook in the interview
 
@@ -105,7 +105,7 @@ A `hook` node decides whether to include a command at that point in the
 interview. Toha runs it after writing the files, not while asking questions.
 Its position controls the order of interview hooks; top-level `hooks` follow
 them. A hook node can use `when` and can appear inside a group. See
-[Hooks and messages](/docs/toha/template-hooks) for hook
+[Run hooks and show messages](template-hooks.md) for hook
 syntax and trust.
 
 ## Steer the run with a flow node
@@ -173,7 +173,7 @@ interview:
 
 A question skipped by a flow node takes the same answer a `when`-skipped
 question takes: its `default`, or the empty answer when it has none. See
-[Asking questions](/docs/toha/template-interviews).
+[Ask questions in a template](template-interviews.md).
 
 ## Use values in order
 
@@ -197,5 +197,4 @@ interview:
 the message. If you move the computed node above the title question, Toha
 rejects the template when it loads it.
 
-For the syntax of `{{ ... }}` and expressions such as `title | kebab`, see
-[Jinja and values](/docs/toha/template-jinja).
+For the syntax of `{{ ... }}` and expressions such as `title | kebab`, see [Jinja rendering and context values](template-jinja.md). Download a complete branching example to try: [template.yml](examples/branching/template.yml), [data/themes.yml](examples/branching/data/themes.yml), and [template/result.txt](examples/branching/template/result.txt).

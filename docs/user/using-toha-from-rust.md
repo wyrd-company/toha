@@ -1,14 +1,12 @@
 ---
-title: Using Toha from Rust
-order: 15
+title: Integrate Toha in Rust applications
+order: 31
 product: toha
 relationships:
   describes: toha
 ---
 
-Toha exposes the interview engine and application operations as a Rust library.
-You can resolve templates, manage installed templates, run resumable interviews,
-plan and apply output, and update generated projects without enabling the CLI.
+Toha exposes the interview engine and application operations as a Rust library (`default-features = false`) so applications can resolve templates, manage installed templates, run resumable interviews, plan and apply output, and update generated projects without enabling the CLI. If you are integrating Toha for the first time, start with [Run an interview from Rust](rust-library-tutorial.md). For every public type and method signature, look up [Rust library](rust-library.md).
 
 ## Add the dependency
 
@@ -33,10 +31,7 @@ does not freeze the API. This route does not require a registry release.
 
 ## Drive an interview
 
-From this repository checkout, drive the same interview with an identity-bearing
-answers document. The document names the template it answers, which Toha compares
-by exact string equality with the formal name the caller has established before
-it evaluates any answer:
+To drive an interview with an identity-bearing answers document, download [rust-interview.rs](examples/rust-interview.rs) and the starter template ([template.yml](examples/first-template/template.yml) and [note.txt](examples/first-template/template/note.txt)), or follow the full walkthrough in [Run an interview from Rust](rust-library-tutorial.md). The answers document names the template it answers, which Toha compares by exact string equality with the formal name the caller established before evaluating any answer:
 
 ```rust
 use std::path::Path;
@@ -47,7 +42,8 @@ use toha::context::{
 };
 use toha::protocol::{self, DocumentStep};
 use toha::staging::canonical_target;
-let template_root = Path::new("docs/examples/demo").canonicalize().unwrap();
+
+let template_root = Path::new("./first-template").canonicalize().unwrap();
 let template = Template::load(&template_root).unwrap();
 let expected = template_root.to_str().unwrap();
 let target = canonical_target(Path::new("./notes")).unwrap();
@@ -66,21 +62,19 @@ let seed = Seed {
 };
 let Interview::Asking(pending) = Interview::start(&template, seed).unwrap()
 else { panic!("expected questions") };
-// The document must name the formal template it answers.
 let text = serde_json::json!({
     "template": expected,
-    "answers": {"title": "Sample note", "topic": "Research"},
+    "answers": {"title": "Sample note", "topic": "Research", "include_summary": false},
 }).to_string();
 let DocumentStep::Accepted { interview, .. } =
     protocol::answer_document_once(expected, pending, &text).unwrap()
 else { panic!("the document was rejected") };
 let Interview::Complete(done) = interview
 else { panic!("expected complete interview") };
-assert_eq!(done.answers.len(), 2);
+assert_eq!(done.answers.len(), 3);
 ```
 
-In-memory callers that build answers directly still use `Pending::answer` with
-`RawAnswers` and the raw headless walk; the envelope is only for external JSON.
+In-memory callers that build answers directly still use `Pending::answer` with `RawAnswers`; see [Interview engine, protocol, and library boundaries](interview-engine-and-protocol.md) for why the external envelope exists.
 
 ## Application operations
 
@@ -299,88 +293,17 @@ let resolved = with_stop_signal(signal, || {
 });
 ```
 
-The signal applies to the operation on the calling thread until it returns or
-unwinds: template fetches and commit lookups, document schema fetches while a
-template loads, the `git` question's remote probe, an apply and an update. Operations on other threads, and code after the
-call, run without it. A signal stays stopped once fired, so give each operation
-a new one. Without a signal, every operation behaves as before.
+The signal applies to the operation on the calling thread until it returns or unwinds: template fetches and commit lookups, document schema fetches while a template loads, the `git` question's remote probe, an apply, and an update. Operations on other threads and code after the call run without it. A signal stays stopped once fired, so give each operation a new one.
 
-Once the signal fires, the operation returns the `Stopped` variant of its
-error, inside the errors that wrap it as any other failure is:
+Once the signal fires, each operation returns its `Stopped` variant without starting further work: a stopped fetch leaves its destination absent, a stopped plain apply leaves files it already wrote in place (only updates roll back partially written files, leaving the index and applied record unchanged), and a hook that is already running finishes first:
 
-- A fetch returns `source::SourceError::Stopped`, `resolve::ResolveError::Stopped`
-  or `catalog::CatalogError::Stopped`. `Session::resume` carries the
-  `ResolveError` in `OperationError::Resolve`.
-- A template load that the signal ended fails with `LoadError::stopped` set,
-  such as while it fetched a document schema. `Session::resume` carries the
-  `LoadError` in `OperationError::Load`. `catalog::add` and `catalog::trust`
-  return `catalog::CatalogError::Stopped`. `catalog::list` and the trust check
-  at the end of `catalog::update` don't fail when a template can't be loaded:
-  they report a stopped load as they report any load failure, as not trusted
-  (`list`) or `ApprovalLapsed` (`update`), without returning the stop.
-- Preparing an update returns `updates::UpdateError::Stopped` when the signal
-  fires while its template or merge base is fetched or loaded, or its merge
-  base rendered. `UpdateSession::resume` carries it in `updates::SessionError::Update`.
-- A probe reports `git_target::RemoteState::Stopped`.
-- An apply returns `ApplyError::Stopped`; `Session::apply` carries it in
-  `OperationError::Apply`.
-- An update returns `applied::MergeError::Stopped`; `UpdateSession::apply`
-  carries it in `updates::SessionError::Merge`.
+- Fetch: `source::SourceError::Stopped`, `resolve::ResolveError::Stopped`, or `catalog::CatalogError::Stopped` (`OperationError::Resolve` in `Session::resume`).
+- Template load: `LoadError::stopped` is `true` (`OperationError::Load` in `Session::resume`, `catalog::CatalogError::Stopped` in `catalog::add`/`trust`; `catalog::list` and `catalog::update` trust checks report it as untrusted / `ApprovalLapsed`).
+- Update preparation: `updates::UpdateError::Stopped` (`updates::SessionError::Update` in `UpdateSession::resume`).
+- Remote probe: `git_target::RemoteState::Stopped`.
+- Apply and update writes: `ApplyError::Stopped` (`OperationError::Apply`) and `applied::MergeError::Stopped` (`updates::SessionError::Merge`).
 
-A stopped apply writes no further directory, file, injected edit, repository,
-hook run or applied record. The files it wrote before the signal stay, as after
-any failed apply. A stopped update writes nothing to the working tree, or
-restores the files it already wrote, and leaves the index and applied record
-unchanged. Toha checks the signal before each write, so a hook that is already
-running finishes first.
-
-A fetch returns as soon as the signal fires, even while the remote holds the
-connection without sending anything. Inside the signal's scope, Toha runs the
-fetch on a thread of its own, under the operation's credential resolver, into
-a temporary folder that thread owns. The calling thread returns at once and the
-fetch's destination stays absent. The `git` question's remote probe runs the
-same way.
-
-### Limit: the abandoned transfer runs until the remote acts
-
-Toha's Git library, gix, cannot interrupt a transfer that waits for a remote.
-The transfer a stop abandons therefore keeps running, without blocking the
-caller, until the remote acts:
-
-- Over HTTP(S) it keeps its Toha thread, gix's curl thread and the connection
-  until the remote answers or closes the connection, or Git's
-  `http.lowSpeedLimit` and `http.lowSpeedTime` end the transfer.
-- Over SSH and `file://` it keeps its Toha thread and the `ssh` or
-  `git-upload-pack` process until that process answers or exits.
-
-The transfer then ends: it writes nothing more and removes its temporary
-folder. Releasing the transfer at the stop is tracked in
-[wyrd-company/toha#78](https://github.com/wyrd-company/toha/issues/78).
-
-A document schema fetch has no such limit, apart from its name lookup. Toha
-makes the fetch on the calling thread, with its own HTTPS connection, and
-checks the signal at least every 100 ms. The stop aborts the fetch and closes
-that connection within a fraction of a second, even while the schema endpoint
-sends nothing.
-
-### Limit: a pending schema host lookup
-
-A name lookup can't be interrupted. A stop can arrive while a lookup for the
-fetch is still pending: the schema host's, or the target's behind a
-`socks4://` or `socks5://` proxy, which curl looks up itself. The fetch then
-returns within 2 s, but the threads that wait on that lookup run on:
-
-- curl's resolver threads, which are detached rather than joined;
-- behind such a proxy, one Toha thread named `toha-schema-release`
-  (`toha-schema-rel` on Linux, which keeps 15 bytes of a thread name), which
-  finishes releasing curl's handles. Toha waits for it at most 250 ms.
-
-These threads hold no connection, because the stop has already closed it.
-They end by themselves when the system resolver returns. A stop with no
-pending lookup leaves no thread. With a libcurl that supports neither of
-curl's quick-exit options, the stop waits for the lookup instead. Making the
-lookup itself stoppable is tracked in
-[wyrd-company/toha#81](https://github.com/wyrd-company/toha/issues/81).
+For transport-level limits on abandoned Git transfers and pending DNS lookups during schema fetches, see [Stop-signal limits](interview-engine-and-protocol.md#stop-signal-limits).
 
 ## Choose a hook runner and account for process inputs
 
@@ -395,17 +318,6 @@ isolation: gix can read global Git configuration through HOME/XDG, executable
 requirements and the process runner use PATH, and applied-record operations
 retain the TOHA_RECORD process override.
 
-## Run the complete example
+## Run the downloadable example
 
-Run the complete direct-library recipe from a repository checkout:
-
-```sh
-task test:consumer
-```
-
-[`tests/consumer/src/main.rs`](https://github.com/wyrd-company/toha/blob/main/tests/consumer/src/main.rs) is a separate Cargo
-consumer using `default-features = false`. It creates and resumes an interview,
-records a generation with a custom hook runner, rebuilds an update inside a
-worker thread, admits a fresh document, previews and applies it, preserves
-operator edits, removes a part and resolves an older pinned template. It also
-exercises template management and embedded assets.
+Download [rust-interview.rs](examples/rust-interview.rs) and follow [Run an interview from Rust](rust-library-tutorial.md) to compile and execute the integration example against the starter template. For why session state, thread boundaries, redaction, and stop-signal limits are designed this way, read [Interview engine, protocol, and library boundaries](interview-engine-and-protocol.md). For every public signature, see [Rust library](rust-library.md).

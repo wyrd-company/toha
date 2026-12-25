@@ -354,7 +354,7 @@ proposed-design:
   record-schema: >-
     Toha publishes a JSON Schema for the applied record. Its `$id` is
     `https://wyrd.foo/toha/schemas/applied-record/1`, its repository path is
-    `docs/specifications/applied-record-1.schema.yml`, and
+    `docs/specifications/applied-record.1.schema.yml`, and
     `docs/specifications/applied-record.yml` specifies the record. A record's
     `$schema` member equals that `$id`. The schema defines the members that
     applied-record, application-entry, record-answers, record-context and

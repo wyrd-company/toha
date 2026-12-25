@@ -1,5 +1,5 @@
 ---
-title: Hooks and messages
+title: Run hooks and show messages
 order: 9
 product: toha
 relationships:
@@ -7,9 +7,9 @@ relationships:
   references: template-format
 ---
 
-A template can run commands after Toha writes its files. These commands are
-**hooks**. A template can also show messages before and after writing. Use a
-dry run to review planned hook invocations while authoring the template.
+A template can run commands after Toha writes its files. These commands are **hooks**. A template can also show messages before and after writing. Use a dry run to review planned hook invocations while authoring the template.
+
+![Previewing a template hook, refusing an untrusted run, and running with --trust](assets/template-hooks.gif)
 
 ## Run a program
 
@@ -51,7 +51,7 @@ find the same programs as the check. Toha checks the requirements
 each time `stage`, `continue`, or `apply` drives the interview, including a dry
 run, so that a dry run predicts the apply. Toha checks every entry, also when
 the hooks that use it have a false `when`. A template with a
-[`git` question](/docs/toha/template-interviews#git-a-repository-for-the-target)
+[`git` question](template-interviews.md#git-a-repository-for-the-target)
 requires `git` without listing it.
 
 ## Run a script stored in the template
@@ -128,7 +128,7 @@ runs after files are written. Interview hooks run in interview order before
 top-level hooks. A hook node can appear inside a group.
 
 A flow `stop` or `abort`, or a flow `dry-run`, writes no files, so no hooks
-run. See [Controlling the interview](/docs/toha/template-flow).
+run. See [Control interview flow](template-flow.md).
 
 ## Use a hook's result
 
@@ -287,7 +287,7 @@ denial and approves the current installed surface.
 
 Both commands require the template to be present in the user registry. They
 refuse a template supplied only by the system registry or local layer. See
-[Managing templates](/docs/toha/templates-management) for installation,
+[Manage installed templates](templates-management.md) for installation,
 updates, aliases, and removal.
 
 ## Show messages around file writing
@@ -304,4 +304,4 @@ messages:
 Both values are Jinja text templates. Toha omits a message that renders to
 empty or whitespace-only text. A dry run does not show `after-apply`. To show
 a message during the interview instead, use a `message` node; see
-[Controlling the interview](/docs/toha/template-flow).
+[Control interview flow](template-flow.md).

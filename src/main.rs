@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod user_docs;
+
 fn runtime_now() -> Result<jiff::ZonedDateTime, String> {
     match std::env::var("TOHA_NOW") {
         Ok(value) => value.parse().map_err(|e: jiff::Error| e.to_string()),

@@ -1,0 +1,744 @@
+# ---
+# relationships:
+#   realizes: command-line-interface
+# ---
+$schema: https://commonclischema.org/draft/2026-04/schema
+tool:
+  name: toha
+  mode: interactive
+  summary: Generate projects and files from templates.
+options:
+  - name: version
+    flags: [ -V, --version ]
+    kind: flag
+    description: >-
+      Print `toha <VERSION>` and exit with code 0. `<VERSION>` is the SemVer
+      version of the build.
+commands:
+  - name: templates
+    summary: Manage installed templates.
+    mode: non-interactive
+    subcommands:
+      - name: add
+        summary: "Install every template in a repository, or the one template at `#<path>`."
+        mode: non-interactive
+        positional-arguments:
+          - name: address
+            position: 0
+            required: true
+            description: Git address or local folder.
+            value:
+              type: string
+        options:
+          - name: alias
+            flags: [ -a, --alias ]
+            kind: option
+            description: Alias for the template; fails when the address holds more than one template.
+            value:
+              type: string
+              name: ALIAS
+          - name: trust
+            flags: [ --trust ]
+            kind: flag
+            description: Approve the added templates' current hooks in the user registry.
+        output:
+          modes:
+            - name: human-readable
+              description: Prints `added <formal>` for each installed template and any shared short-name guidance.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: The template or templates were installed into the user registry.
+            - code: 1
+              meaning: The address could not be fetched or loaded, `--alias` was used with multiple templates, or an alias is already in use.
+            - code: 2
+              meaning: Invalid command line or a Git URL holding a password.
+      - name: list
+        summary: List available templates with formal name, short name, aliases, and trust.
+        mode: non-interactive
+        options:
+          - name: local
+            flags: [ -l, --local ]
+            kind: flag
+            conflicts-with: [ system, user ]
+            description: Only templates from the local layer.
+          - name: system
+            flags: [ -s, --system ]
+            kind: flag
+            conflicts-with: [ local, user ]
+            description: Only templates from the system layer.
+          - name: user
+            flags: [ -u, --user ]
+            kind: flag
+            conflicts-with: [ local, system ]
+            description: Only templates from the user layer.
+          - name: json
+            flags: [ --json ]
+            kind: flag
+            description: Print the list as JSON.
+        output:
+          modes:
+            - name: human-readable
+              description: Tab-separated table with `FORMAL NAME`, `SHORT NAME`, `ALIASES`, and `TRUSTED` columns.
+              machine-readable: false
+            - name: json
+              description: "JSON array selected by `--json` with `formal_name`, `name`, `aliases`, `trusted`, `layer`, `source`, `ref`, `commit`, and `path` fields (and `bundled: true` for `toha-demo`)."
+              machine-readable: true
+          exit-codes:
+            - code: 0
+              meaning: Available templates were listed.
+            - code: 1
+              meaning: Configuration, registry, or required environment directories could not be read.
+            - code: 2
+              meaning: Invalid command line or conflicting layer filter flags.
+      - name: update
+        summary: Move installed git templates that follow a branch to its newest commit.
+        mode: non-interactive
+        positional-arguments:
+          - name: template
+            position: 0
+            required: false
+            description: Template to update; all installed git templates when absent.
+            value:
+              type: string
+        output:
+          modes:
+            - name: human-readable
+              description: Prints `updated <formal>`, `pinned <formal>`, and any lapsed hook approval notices.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: Templates were checked and branch-following git templates updated.
+            - code: 1
+              meaning: The template was not found in the user registry or fetching failed.
+            - code: 2
+              meaning: Invalid command line.
+            - code: 5
+              meaning: The template name is ambiguous.
+      - name: remove
+        summary: Uninstall a template and delete its entry from the user registry.
+        mode: non-interactive
+        positional-arguments:
+          - name: template
+            position: 0
+            required: true
+            description: Template to uninstall.
+            value:
+              type: string
+        output:
+          modes:
+            - name: human-readable
+              description: Prints `removed <formal>`.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: The user registry entry was removed and unused cached git content uninstalled.
+            - code: 1
+              meaning: The template is not in the user registry or could not be removed.
+            - code: 2
+              meaning: Invalid command line.
+            - code: 5
+              meaning: The template name is ambiguous.
+      - name: alias
+        summary: Add or remove an alias in the user registry.
+        mode: non-interactive
+        positional-arguments:
+          - name: template
+            position: 0
+            required: false
+            description: Formal or short name of the template. Required unless `--remove` is given.
+            value:
+              type: string
+          - name: alias
+            position: 1
+            required: false
+            description: Alias to add. Required when `template` is given.
+            value:
+              type: string
+        options:
+          - name: remove
+            flags: [ -r, --remove ]
+            kind: option
+            conflicts-with: [ template, alias ]
+            description: Alias to remove.
+            value:
+              type: string
+              name: ALIAS
+        output:
+          modes:
+            - name: human-readable
+              description: Prints `added alias <alias> for <formal>` or `removed alias <alias>`.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: The alias was added or removed in the user registry.
+            - code: 1
+              meaning: The template is not in the user registry, the alias is invalid or already in use, or the alias to remove does not exist.
+            - code: 2
+              meaning: Invalid command line or conflicting operands with `--remove`.
+            - code: 5
+              meaning: The template name is ambiguous.
+      - name: trust
+        summary: Approve the installed hooks of a template so its apply runs them.
+        mode: non-interactive
+        positional-arguments:
+          - name: template
+            position: 0
+            required: true
+            description: Formal, short, or alias name of an installed template.
+            value:
+              type: string
+        output:
+          modes:
+            - name: human-readable
+              description: Prints `trusted <formal>` or `already trusted <formal>` on standard output and echoes the approved hook surface on standard error.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: The template's currently installed executable hook surface is approved.
+            - code: 1
+              meaning: The template is not in the user registry or its executable surface could not be read.
+            - code: 2
+              meaning: Invalid command line.
+            - code: 5
+              meaning: The template name is ambiguous.
+      - name: untrust
+        summary: Revoke approval of a template's hooks.
+        mode: non-interactive
+        positional-arguments:
+          - name: template
+            position: 0
+            required: true
+            description: Formal, short, or alias name of an installed template.
+            value:
+              type: string
+        output:
+          modes:
+            - name: human-readable
+              description: Prints `untrusted <formal>` or `already untrusted <formal>`.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: Approval was revoked and a denial recorded in the user registry.
+            - code: 1
+              meaning: The template is not in the user registry.
+            - code: 2
+              meaning: Invalid command line.
+            - code: 5
+              meaning: The template name is ambiguous.
+  - name: skills
+    summary: Read the agent skills embedded in toha.
+    mode: non-interactive
+    subcommands:
+      - name: list
+        summary: List the embedded skills as JSON objects with name and description.
+        mode: non-interactive
+        output:
+          modes:
+            - name: json
+              description: JSON array of objects with `name` and `description` fields.
+              machine-readable: true
+          exit-codes:
+            - code: 0
+              meaning: Embedded skills were listed.
+            - code: 1
+              meaning: Embedded skill metadata could not be read.
+            - code: 2
+              meaning: Invalid command line.
+      - name: view
+        summary: Print the SKILL.md of a skill, or another file of it.
+        mode: non-interactive
+        positional-arguments:
+          - name: name
+            position: 0
+            required: true
+            description: Name of the skill.
+            value:
+              type: string
+        options:
+          - name: path
+            flags: [ -p, --path ]
+            kind: option
+            conflicts-with: [ export ]
+            description: Path of a file inside the skill.
+            value:
+              type: path
+              name: PATH
+          - name: export
+            flags: [ -e, --export ]
+            kind: option
+            conflicts-with: [ path ]
+            description: Write the whole skill directory to `<PATH>/<NAME>/`.
+            value:
+              type: path
+              name: PATH
+        output:
+          modes:
+            - name: raw
+              description: Prints the requested file bytes to standard output, or writes nothing when `--export` is used.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: The skill file was printed or the skill directory was exported.
+            - code: 1
+              meaning: The skill or file was not found, or export failed.
+            - code: 2
+              meaning: Invalid command line or `--path` combined with `--export`.
+  - name: stage
+    summary: Run the interview for a template and save the answers without writing files.
+    mode: interactive
+    notes:
+      - Multiline input uses an editor, or lines ending with . when no editor is available.
+    positional-arguments:
+      - name: template
+        position: 0
+        required: true
+        description: Alias, short name, formal name, git address, or folder of the template.
+        value:
+          type: string
+      - name: path
+        position: 1
+        required: true
+        description: Target directory.
+        value:
+          type: directory
+    options:
+      - name: input
+        flags: [ --input ]
+        kind: option
+        repeatable: true
+        description: Read a JSON contract document and route by its exact $schema URI. Repeatable.
+        value:
+          type: path
+          name: FILE
+      - name: async
+        flags: [ -a, --async ]
+        kind: option
+        value-optional: true
+        description: >-
+          Emit the first question batch instead of prompting (the agent route).
+          With a file, writes the batch to the file and the instructions to
+          standard output; without a file, writes the batch and the instructions
+          to standard output.
+        value:
+          type: path
+          name: FILE
+      - name: trust
+        flags: [ --trust ]
+        kind: flag
+        description: >-
+          Capture the trusted environment values (user, hostname, editor, shell,
+          visual) this staged interview's templates reference. The grant is
+          discovered before any batch and carries through every later batch and
+          the apply.
+      - name: with
+        flags: [ --with ]
+        kind: option
+        repeatable: true
+        description: >-
+          Repeatable. Add a part to the default selection on a fresh apply, the
+          seed selection with --like, or the recorded selection on update.
+          Settles the part question even with --reanswer. The settled answer
+          must meet the question constraints.
+        value:
+          type: string
+          name: PART
+      - name: without
+        flags: [ --without ]
+        kind: option
+        repeatable: true
+        description: >-
+          Repeatable. Remove a part from the same selection as --with. Reject
+          unknown parts, a part named by both flags, a template without parts,
+          or a part answer supplied with either flag, before any question.
+          Stage preserves the flags and their selection through resume.
+        value:
+          type: string
+          name: PART
+      - name: update
+        flags: [ --update ]
+        kind: flag
+        conflicts-with: [ baseline, like ]
+        description: >-
+          Update the application's source and target from its applied record.
+          Replay its recorded answers and merge the requested revision against
+          a verified merge base. Requires a clean target and record. A missing
+          entry or unreproducible revision names --baseline.
+      - name: baseline
+        flags: [ --baseline ]
+        kind: flag
+        conflicts-with: [ update, like ]
+        description: Stage an update from an empty base.
+      - name: reanswer
+        flags: [ --reanswer ]
+        kind: flag
+        requires: [ update ]
+        description: Re-ask every recorded answer instead of replaying it.
+      - name: allow-downgrade
+        flags: [ --allow-downgrade ]
+        kind: flag
+        requires: [ update, baseline ]
+        description: >-
+          Confirm replacing the installed entry with a template that declares a
+          lower SemVer version. Requires --update or --baseline; any other mode
+          is a usage error. Without it a downgrade refuses, or asks on a direct
+          terminal apply without --answers. A stage records the confirmation for
+          its continue and apply.
+      - name: like
+        flags: [ --like ]
+        kind: option
+        value-optional: true
+        conflicts-with: [ update, baseline ]
+        description: >-
+          Seed defaults from an application of the same source at the named
+          repository-relative target. A bare flag opens a person-route picker;
+          other routes require a target. Staging copies the entry's answers and
+          parts. Seeded result documents name the seed target.
+        value:
+          type: string
+          name: SELECTOR
+          required: false
+    output:
+      modes:
+        - name: human-readable
+          description: >-
+            The person route: interactive prompts and messages, then the dry-run
+            plan and apply instructions at completion.
+          machine-readable: false
+        - name: batch-and-instructions
+          description: >-
+            The agent route selected by --async: the interview protocol batch
+            followed by plain-text instructions (with a file argument, the batch
+            is written to the file and only the instructions to standard output).
+          machine-readable: true
+      exit-codes:
+        - code: 0
+          meaning: >-
+            The interview is complete and staged, or a flow stop/abort ended it
+            (with `--async`, the `ended` result document is emitted; an abort
+            leaves nothing staged).
+        - code: 1
+          meaning: >-
+            The template failed to load, or an interview is already staged at
+            the path; the message names the commands that finish or replace it.
+            Or a `--like` selector could not be honoured while staging (it is
+            resolved and pinned at stage time) — unknown, ambiguous, wrong-source,
+            no application of the source, or a target not in git with an explicit
+            selector — reported as an `error` document of kind `record`.
+        - code: 2
+          meaning: >-
+            Invalid command line, or --input has no string $schema, an
+            unaccepted URI, or a duplicate route (exit 2).
+        - code: 4
+          meaning: The interview is staged and a question batch was emitted.
+        - code: 5
+          meaning: The template name is ambiguous.
+  - name: continue
+    summary: Continue a staged interview with an answers document or terminal prompts.
+    mode: interactive
+    notes:
+      - Multiline input uses an editor, or lines ending with . when no editor is available.
+    positional-arguments:
+      - name: path
+        position: 0
+        required: true
+        description: Target directory of the staged interview.
+        value:
+          type: directory
+      - name: answers
+        position: 1
+        required: false
+        description: >-
+          Identity-bearing answers document for the current batch, wrapping the
+          answers in `{"template": <formal>, "answers": {...}}`; `-` reads
+          standard input (the agent route). When absent, toha prompts in the
+          terminal for every remaining question (the person route) and shows the
+          dry-run plan at completion.
+        value:
+          type: path
+          name: FILE
+    options:
+      - name: input
+        flags: [ --input ]
+        kind: option
+        repeatable: true
+        conflicts-with: [ answers ]
+        description: Read a JSON contract document and route by its exact $schema URI. Repeatable.
+        value:
+          type: path
+          name: FILE
+    output:
+      modes:
+        - name: human-readable
+          description: >-
+            The person route (no answers document): interactive prompts and
+            messages, then the dry-run plan and apply instructions at completion.
+          machine-readable: false
+        - name: batch-and-instructions
+          description: >-
+            The agent route (with an answers document): the next question-batch
+            document followed by plain-text instructions while questions remain,
+            or the completion instructions only when the interview completes.
+          machine-readable: true
+      exit-codes:
+        - code: 0
+          meaning: >-
+            With an answers document the interview completed and only the
+            completion instructions (naming `apply PATH --dry-run` and `apply
+            PATH`) were written; without one, prompting completed and the dry-run
+            plan was shown. A flow stop/abort also ended it: with an answers
+            document the `ended` result document carries the `kind`; an abort
+            leaves nothing staged. There is no complete result document.
+        - code: 1
+          meaning: >-
+            No interview is staged at the path, or an answers document was given
+            for a complete interview, or for an interview a flow node already
+            ended; the message names the commands that fit. Or the staged record
+            does not replay against its template; the message states that the
+            staged interview cannot be resumed and why, and names `abort`
+            followed by `stage`. Or an expression in the template failed to
+            evaluate while answering; the message starts with `template error
+            in` and names the field and the expression. Or the staged record
+            copied an invalid `--like` application; the staged interview cannot be
+            resumed and an `error` document of kind `record` is reported. A seed
+            removed from the live applied record still resumes from its copy.
+        - code: 2
+          meaning: An --input has no string $schema, an unaccepted URI, or a duplicate route.
+        - code: 4
+          meaning: Questions remain or answers were rejected; the result holds the batch.
+  - name: abort
+    summary: Delete the staged interview for a target directory.
+    mode: non-interactive
+    positional-arguments:
+      - name: path
+        position: 0
+        required: true
+        description: Target directory of the staged interview.
+        value:
+          type: directory
+    output:
+      modes:
+        - name: human-readable
+          description: Prints nothing on success; reports guidance on standard error when no interview is staged.
+          machine-readable: false
+      exit-codes:
+        - code: 0
+          meaning: The staged interview for the target directory was deleted.
+        - code: 1
+          meaning: No interview is staged at the path or deletion failed.
+        - code: 2
+          meaning: Invalid command line.
+  - name: apply
+    summary: Write the files of a staged or new interview and run its hooks.
+    mode: interactive
+    notes:
+      - Multiline input uses an editor, or lines ending with . when no editor is available.
+    positional-arguments:
+      - name: template
+        position: 0
+        required: false
+        description: >-
+          Template to interview (the person route, `apply TEMPLATE PATH`): it
+          prompts the remaining questions in a terminal and applies, resuming an
+          interview of the same template staged at the path. With `--answers` the
+          same command is the scripted route (below). `apply PATH` without a
+          template is the agent route, which never prompts.
+        value:
+          type: string
+      - name: path
+        position: 1
+        required: true
+        description: Target directory.
+        value:
+          type: directory
+    options:
+      - name: input
+        flags: [ --input ]
+        kind: option
+        repeatable: true
+        description: Read a JSON contract document and route by its exact $schema URI. Repeatable.
+        value:
+          type: path
+          name: FILE
+      - name: dry-run
+        flags: [ -d, --dry-run ]
+        kind: flag
+        description: Print the files, messages, and hooks apply would produce, and change nothing.
+      - name: trust
+        flags: [ --trust ]
+        kind: flag
+        description: Run the hooks of this template for this run.
+      - name: force
+        flags: [ -f, --force ]
+        kind: flag
+        description: Overwrite existing files or replace drifted managed regions.
+      - name: answers
+        flags: [ -A, --answers ]
+        kind: option
+        description: >-
+          Identity-bearing answers document for the scripted route `apply
+          TEMPLATE PATH --answers FILE`, wrapping the answers in `{"template":
+          <formal>, "answers": {...}}`; `-` reads standard input. One shot: it
+          never stages and refuses, before reading the document, when an
+          interview is staged at the path.
+        value:
+          type: path
+          name: FILE
+      - name: with
+        flags: [ --with ]
+        kind: option
+        repeatable: true
+        description: >-
+          Repeatable. Add a part to the default selection on a fresh apply, the
+          seed selection with --like, or the recorded selection on update.
+          Settles the part question even with --reanswer. The settled answer
+          must meet the question constraints.
+        value:
+          type: string
+          name: PART
+      - name: without
+        flags: [ --without ]
+        kind: option
+        repeatable: true
+        description: >-
+          Repeatable. Remove a part from the same selection as --with. Reject
+          unknown parts, a part named by both flags, a template without parts,
+          or a part answer supplied with either flag, before any question.
+          Stage preserves the flags and their selection through resume.
+        value:
+          type: string
+          name: PART
+      - name: update
+        flags: [ --update ]
+        kind: flag
+        conflicts-with: [ baseline, like ]
+        description: >-
+          Update the application's source and target from its applied record.
+          Replay its recorded answers and merge the requested revision against
+          a verified merge base. Requires a clean target and record. A missing
+          entry or unreproducible revision names --baseline.
+      - name: baseline
+        flags: [ --baseline ]
+        kind: flag
+        conflicts-with: [ update, like ]
+        description: >-
+          Update from an empty base: merge the whole render into the target,
+          three-way against nothing, adopting an existing project and recording
+          its application entry.
+      - name: reanswer
+        flags: [ --reanswer ]
+        kind: flag
+        requires: [ update ]
+        description: Re-ask every recorded answer instead of replaying it.
+      - name: allow-downgrade
+        flags: [ --allow-downgrade ]
+        kind: flag
+        requires: [ update, baseline ]
+        description: >-
+          Confirm replacing the installed entry with a template that declares a
+          lower SemVer version. Requires --update or --baseline; any other mode
+          is a usage error. Without it a downgrade refuses, or asks on a direct
+          terminal apply without --answers. A stage records the confirmation for
+          its continue and apply.
+      - name: like
+        flags: [ --like ]
+        kind: option
+        value-optional: true
+        conflicts-with: [ update, baseline ]
+        description: >-
+          Seed defaults from an application of the same source at the named
+          repository-relative target. A bare flag opens a person-route picker;
+          other routes require a target. Staging copies the entry's answers and
+          parts. Seeded result documents name the seed target.
+        value:
+          type: string
+          name: SELECTOR
+          required: false
+    output:
+      modes:
+        - name: human-readable
+          description: >-
+            The person route (`apply TEMPLATE PATH`) and the applied agent route
+            (`apply PATH` on a complete interview): prompts and messages as
+            needed, each written path as its file is written, then hook output.
+            Updates (--update or --baseline) print template and target, merge actions
+            and conflict kinds, messages, allowed hook failures, applied record outcome,
+            preview or already-current notices, and conflict resolution guidance.
+            They emit no JSON completion document.
+          machine-readable: false
+        - name: batch-and-instructions
+          description: >-
+            The agent route `apply PATH` on an incomplete interview: the current
+            question-batch document followed by plain-text instructions, with
+            exit code 4. It never prompts, with or without a terminal.
+          machine-readable: true
+        - name: result
+          description: >-
+            The scripted route `apply TEMPLATE PATH --answers FILE`: exactly one
+            JSON result document on standard output for every outcome — `applied`,
+            `planned`, `questions`, `error`, or `ended` — and nothing else. An
+            uncaptured hook's stdout is forwarded to standard error so the result
+            document stays alone on standard output. A plain apply's `applied`
+            document carries a `record` member; an update (`--update` or
+            `--baseline`) carries a `record` and a `merge` member, and reports
+            `already-current` when the re-render equals the base.
+            A `planned` update includes interview and rendered `before-apply` messages in `messages`.
+            An `applied` update includes the template's rendered `after-apply` message in `messages` when present.
+            The `hooks` array in an `applied` update reports executed hook outcomes in order.
+          machine-readable: true
+      exit-codes:
+        - code: 0
+          meaning: >-
+            Files were written and every hook succeeded (the scripted route emits
+            the `applied` document; the person and agent routes print the file
+            lines), or a dry run completed (the scripted route emits the `planned`
+            document; other routes print the plan). An untrusted project update
+            previews without writing and exits 0; scripted updates emit planned
+            with trusted: false, while person and staged-agent updates print
+            completion prose and trust guidance on standard output. A flow
+            stop/abort ended a fresh generation; or a flow
+            dry-run showed the plan: the scripted route emits the
+            `ended` or `planned` document and other routes print a one-line notice
+            on standard error; nothing is written and an abort removes the staged
+            record.
+        - code: 1
+          meaning: >-
+            A file conflict, render failure, or hook failure; no interview is
+            staged at the path; an interview for another template is staged at
+            the path; the scripted route found an interview already staged (an
+            `error` document of kind `staged`); a flow abort could not remove the
+            staged record; a flow stop/abort ended a one-shot project update
+            (--update or --baseline), which reports the ended interview as an
+            error without writing; the staged record does not replay against its
+            template, and the message names `abort` followed by `stage`; or a
+            `--like` selector could not be honoured — unknown, ambiguous,
+            wrong-source, no application of the source, or a target not in git with
+            an explicit selector — reported as an `error` document of kind
+            `record`; or a program the template `requires` is not on `PATH`,
+            reported before the first question, and as an `error` document of
+            kind `requirement` on the scripted route. The scripted route
+            reports every failure as an `error`
+            result document; the person and agent routes report on standard
+            error.
+        - code: 2
+          meaning: >-
+            Invalid command line: a bare `--like` without a selector on the
+            script or agent route (a selector is required off the person route),
+            or `--like` combined with `--update` or `--baseline`; or an `--input`
+            has no string `$schema`, an unaccepted URI, or a duplicate route.
+            Scripted input usage errors retain kind `input` in the error document.
+        - code: 3
+          meaning: >-
+            A plain application (without --update or --baseline) has hooks and is
+            not trusted. The scripted route emits a
+            `planned` document with `trusted: false`; the person and agent routes
+            print the plan and name the `--trust` command on standard error.
+        - code: 4
+          meaning: >-
+            The interview is incomplete: `apply PATH` (the agent route) reports
+            the current batch with instructions without prompting, and the
+            scripted route emits a `questions` document.
+        - code: 5
+          meaning: >-
+            The template name is ambiguous; the scripted route emits an `error`
+            document of kind `ambiguous` listing the matches.

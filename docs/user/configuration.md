@@ -1,5 +1,5 @@
 ---
-title: Configuration
+title: Configure Toha
 order: 12
 product: toha
 relationships:
@@ -85,10 +85,7 @@ If a layer has no `templates-paths`, it uses that layer's default location:
 | System on Linux and macOS | `/usr/local/share/toha/` |
 | System on Windows | `%PROGRAMDATA%\toha\` |
 
-Toha combines paths from all layers in local, user, system order. One layer's
-paths do not hide another layer's paths. See
-[Template registries](/docs/toha/template-registries) for how installed
-names, aliases, and trust are recorded beside these paths.
+Toha combines paths from all layers in local, user, system order. One layer's paths do not hide another layer's paths. See [Manage template registries](template-registries.md) for how installed names, aliases, and trust are recorded beside these paths. Download a validated sample configuration file ([config.yml](examples/config.yml)) or read the generated schema and layer allowlist in [Configuration and registries](configuration-reference.md).
 
 ## Presets and template defaults
 

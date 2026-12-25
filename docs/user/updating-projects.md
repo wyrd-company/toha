@@ -1,6 +1,6 @@
 ---
-title: Updating projects
-order: 13
+title: Update generated projects
+order: 10
 product: toha
 relationships:
   describes: toha
@@ -11,7 +11,7 @@ relationships:
 
 Toha writes `.toha.json` at your repository root when an apply writes files.
 Commit it with the generated files. It records the template source, revision and
-declared version, answers, selected parts, render context and path ownership. Answers are kept as entered, including a user name in a `git` question's URL, so keep tokens out of answers; see [`git`: a repository for the target](/docs/toha/template-interviews#git-a-repository-for-the-target). Each application has
+declared version, answers, selected parts, render context and path ownership. Answers are kept as entered, including a user name in a `git` question's URL, so keep tokens out of answers; see [`git`: a repository for the target](template-interviews.md#git-a-repository-for-the-target). Each application has
 one entry, identified by its source and repository-relative target. Applying into
 `src/example` keeps the record at the repository root.
 
@@ -248,9 +248,4 @@ not remove a ref from a remote repository.
 toha apply ./note-template ./project/src/second --like src/first --answers answers.json
 ```
 
-A bare `--like` in a terminal lists applications to choose from. The result
-names the selected target. Read or edit `.toha.json` directly to inspect or remove
-entries. The applied record schemas, [line 1](https://github.com/wyrd-company/toha/blob/main/docs/specifications/applied-record-1.schema.yml)
-and [line 2](https://github.com/wyrd-company/toha/blob/main/docs/specifications/applied-record-2.schema.yml),
-are included in the Toha package; readers can vendor them without a Toha library
-or Git plumbing. Validate a record against the line its `$schema` names.
+A bare `--like` in a terminal lists applications to choose from; see [Generate into project subpaths](generating-into-subpaths.md) for the full `--like` workflow. Read or edit `.toha.json` directly to inspect or remove entries. For the complete field specification, see [Applied record](applied-record.md) or download the schemas ([line 1](definitions/applied-record.1.schema.yml) and [line 2](definitions/applied-record.2.schema.yml)) and a sample [answers.json](examples/answers.json) document. Validate a record against the line its `$schema` names.

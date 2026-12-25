@@ -155,8 +155,8 @@ description: >-
   The operator removes old refs with Git. There are no snapshots or init
   commands, no fetch refspec and no push configuration; Toha never pushes.
 
-  Schema publication. docs/specifications/applied-record-1.schema.yml and
-  docs/specifications/applied-record-2.schema.yml are the schema sources and are
+  Schema publication. docs/specifications/applied-record.1.schema.yml and
+  docs/specifications/applied-record.2.schema.yml are the schema sources and are
   included in Toha's package. Each URI is immutable: a schema change publishes
   the next line at its own path and earlier lines stay. Toha reads lines 1 and
   2 and writes the line selected above. Hosting is not required for readers,

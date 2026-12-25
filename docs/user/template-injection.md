@@ -1,5 +1,5 @@
 ---
-title: Injecting into existing files
+title: Inject into existing files
 order: 8
 product: toha
 relationships:
@@ -18,8 +18,9 @@ leaves every file unchanged, and it replaces each changed file atomically. A rul
 that changes nothing writes nothing. A rule fails when its target is missing
 unless you set `create: true`.
 
-For the inverse ownership, a generated file can reserve
-[user-editable sections](template-files.md#reserve-sections-for-user-edits).
+For the inverse ownership, a generated file can reserve [user-editable sections](template-files.md#reserve-sections-for-user-edits).
+
+![Previewing, injecting a managed region and JSON value, refusing drift, and restoring with --force](assets/template-injection.gif)
 
 ## A managed region
 
@@ -145,5 +146,4 @@ update config/app.toml (features)
 `inject` marks a region or value it would place, `update` one it would change,
 and the owner in parentheses is the region key or the typed path.
 
-For commands to run after writing files, continue with
-[Hooks and messages](/docs/toha/template-hooks).
+Download a complete injection example: [template.yml](examples/injection/template.yml) and [template/keep.txt](examples/injection/template/keep.txt). Because neither rule sets `create: true`, apply this example to a target directory that already contains `config/service.toml` with a `[service]` line and a JSON `package.json` file (for example `{"name": "demo"}`). For commands to run after writing files, continue with [Run hooks and show messages](template-hooks.md).
