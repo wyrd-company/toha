@@ -81,9 +81,9 @@ pub struct Change {
 pub enum Action {
     /// A new path was added to the target.
     Added,
-    /// An existing path was updated without a three-way content merge.
+    /// An existing path whose three-way merge result differs from HEAD and is absent from the candidate tree.
     Updated,
-    /// Operator and template changes were merged cleanly.
+    /// An existing path whose three-way merge result differs from HEAD and is present in the candidate tree.
     Merged,
     /// A path removed by the template was deleted.
     Deleted,

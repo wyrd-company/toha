@@ -197,7 +197,7 @@ $defs:
             uniqueItems: true
             items: {type: string, format: uri}
       input:
-        description: Human-readable label for the JSON contract document required by a `document` question.
+        description: Literal relative default-file path for a `document` question, resolved against the target directory.
         type: string
         minLength: 1
       prompt:

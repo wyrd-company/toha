@@ -54,8 +54,8 @@ The record validates at its JSON boundary. Whole-file and hook ownership retains
 | field | `Change.action: Action` | The kind of change made at this path. |
 | enum | `pub enum Action` | The action taken on a single path during an update merge. |
 | variant | `Action::Added` | A new path was added to the target. |
-| variant | `Action::Updated` | An existing path was updated without a three-way content merge. |
-| variant | `Action::Merged` | Operator and template changes were merged cleanly. |
+| variant | `Action::Updated` | An existing path whose three-way merge result differs from HEAD and is absent from the candidate tree. |
+| variant | `Action::Merged` | An existing path whose three-way merge result differs from HEAD and is present in the candidate tree. |
 | variant | `Action::Deleted` | A path removed by the template was deleted. |
 | variant | `Action::Conflicted(ConflictKind)` | The path has an unresolved conflict of the given kind. |
 | variant | `Action::NotPreviewed` | The path could not be previewed during a dry run. |
@@ -205,10 +205,10 @@ Applying a rendered `Plan` to a target directory, including writes, edits, git s
 | variant | `Applied::Written {files: Vec<TargetPath>, record: crate::applied::RecordOutcome, hooks_run: usize, hooks: Vec<HookReport>, after_apply: Option<String>, git: Option<GitReport>,}` | Files, edits, git setup, and hooks were applied to the target. |
 | variant | `Applied::NeedsTrust(Plan)` | The plan contains hooks and was not marked `trusted`; returns the unapplied `Plan`. |
 | enum | `pub enum ApplyError` | Errors that can abort `Plan::apply` or `Plan::apply_reporting`. |
-| variant | `ApplyError::Conflicts(Vec<TargetPath>)` | One or more target files already exist and `force` is false. |
+| variant | `ApplyError::Conflicts(Vec<TargetPath>)` | One or more target files conflict (already exist without `force`, or differ outside owned regions/values on takeover). |
 | variant | `ApplyError::Io {path: PathBuf, source: std::io::Error,}` | An I/O error creating directories, reading, or writing target files. |
 | variant | `ApplyError::Symlink(TargetPath)` | A target path or hook working directory traverses a symbolic link. |
-| variant | `ApplyError::Hook {index: usize, hook: PlannedHook, outcome: HookOutcome,}` | A hook exited unsuccessfully without `allow_failure`. |
+| variant | `ApplyError::Hook {index: usize, hook: PlannedHook, outcome: HookOutcome,}` | A hook terminated by signal or exited nonzero without `allow_failure`. |
 | variant | `ApplyError::HookIo {index: usize, hook: PlannedHook, source: HookError,}` | Spawning or waiting on a hook process failed. |
 | variant | `ApplyError::Deferred(PlanError)` | A deferred hook or after-apply message failed to render, or its deferred `cwd` was invalid, in the apply loop. |
 | variant | `ApplyError::Drift(Vec<(TargetPath, RegionKey)>)` | An operator edited an owned region; `--force` would replace it. Writes nothing. Each entry is a `path (region)` pair. |
@@ -575,11 +575,11 @@ Interactive template interview state machine, answer validation, and default res
 | field | `Prompt.constraints: Constraints` | Rendered validation constraints for the answer. |
 | field | `Prompt.document: Option<Box<DocumentPrompt>>` | Schema and file metadata for `Document` prompts. |
 | struct | `pub struct DocumentPrompt` | Schema and input file metadata for a document prompt. |
-| field | `DocumentPrompt.target: Option<std::path::PathBuf>` | Optional target output path associated with the document. |
+| field | `DocumentPrompt.target: Option<std::path::PathBuf>` | Optional target directory against which `input` is resolved. |
 | field | `DocumentPrompt.schemas: Vec<String>` | Schema identifiers validating the document answer. |
-| field | `DocumentPrompt.input: std::path::PathBuf` | Relative input file path or schema input reference. |
+| field | `DocumentPrompt.input: std::path::PathBuf` | Relative default-file path for the document question. |
 | enum | `pub enum PromptKind` | Input type of a rendered `Prompt`. |
-| variant | `PromptKind::Document` | Structured JSON/YAML/TOML document validated against schemas. |
+| variant | `PromptKind::Document` | JSON object validated against schemas. |
 | variant | `PromptKind::Text` | Single-line text input. |
 | variant | `PromptKind::Multiline` | Multi-line text input. |
 | variant | `PromptKind::Git` | A one-line remote URL for the target repository; answered as text. |
@@ -794,7 +794,7 @@ Validated registry layers, discovery, and name resolution.
 | field | `Entry.name: String` | Short display name declared by the template manifest. |
 | field | `Entry.source: String` | Template source URL or local directory path. |
 | field | `Entry.reference: Option<String>` | Optional Git branch, tag, or commit ref recorded for the template. |
-| field | `Entry.commit: Option<String>` | Resolved Git commit hash or content digest for the installed revision. |
+| field | `Entry.commit: Option<String>` | Resolved Git commit SHA for an installed Git template. |
 | field | `Entry.path: PathBuf` | Local filesystem path to the installed template directory. |
 | field | `Entry.aliases: Vec<String>` | User-defined or local aliases that resolve to this entry. |
 | field | `Entry.approval: Option<ReviewDigest>` | The approved executable-surface digest. Approval authorizes the template's hooks only while its live digest still equals this value. |
@@ -815,7 +815,7 @@ Validated registry layers, discovery, and name resolution.
 | field | `Resolved.approval: Option<ReviewDigest>` | The effective approval digest for this entry, after layer merge. |
 | enum | `pub enum RegistryError` | Errors returned when loading, validating, modifying, or saving a registry. |
 | variant | `RegistryError::Io {path: PathBuf, source: std::io::Error,}` | An I/O error occurred while reading or writing a registry file or directory. |
-| variant | `RegistryError::Parse {path: PathBuf, message: String,}` | A YAML or JSON parsing error occurred for a registry or manifest file. |
+| variant | `RegistryError::Parse {path: PathBuf, message: String,}` | A YAML parsing error occurred for a registry file. |
 | variant | `RegistryError::Schema {path: PathBuf, instance_path: String, message: String,}` | A registry file failed validation against the embedded JSON Schema. |
 | variant | `RegistryError::AliasConflict {alias: String, formal: String,}` | An alias duplicates another alias or an existing formal template name. |
 | variant | `RegistryError::NotFound(String)` | The requested template formal name or alias does not exist in the registry. |
@@ -1053,7 +1053,7 @@ Template manifest loading, validation, and compiled representation.
 | variant | `Node::Computed(Computed)` | A derived value computed from an expression without prompting. |
 | variant | `Node::Group(Group)` | A named group of child nodes sharing an optional `when` condition. |
 | variant | `Node::Message(Message)` | A rendered message emitted when reached during the interview. |
-| variant | `Node::Hook(HookNode)` | A command or script hook executed during the interview. |
+| variant | `Node::Hook(HookNode)` | A command or script hook queued when reached during the interview and executed during apply. |
 | variant | `Node::Flow(FlowNode)` | A flow-control directive that alters interview progression. |
 | struct | `pub struct FlowNode` | A control node: a peer of message/hook/computed. It has no id, records no answer, and fires once at its position when its `when` is true (or always, when `when` is absent). The action is declared data, never inferred. |
 | field | `FlowNode.when: Option<Expr>` | Reused `when`; `None` ⇒ always fires at its position. |
@@ -1063,8 +1063,8 @@ Template manifest loading, validation, and compiled representation.
 | variant | `FlowAction::Stop` | End the interview: write no files, run no hooks. |
 | variant | `FlowAction::Abort` | Stop, and additionally remove the target's staged record. |
 | variant | `FlowAction::DryRun` | Complete normally but suppress the apply (plan only). |
-| variant | `FlowAction::Skip(SkipScope)` | Skip remaining questions within the given scope. |
-| enum | `pub enum SkipScope` | Scope of questions skipped by a `FlowAction::Skip` directive. |
+| variant | `FlowAction::Skip(SkipScope)` | Skip remaining interview nodes within the given scope. |
+| enum | `pub enum SkipScope` | Scope of interview nodes skipped by a `FlowAction::Skip` directive. |
 | variant | `SkipScope::Rest` | Skip every remaining question in the interview. |
 | variant | `SkipScope::Group` | Skip the remaining siblings of the enclosing group; a load error at the top level, which names `{ skip: rest }`. |
 | struct | `pub struct Question` | Interactive prompt node definition in an interview. |
@@ -1079,7 +1079,7 @@ Template manifest loading, validation, and compiled representation.
 | field | `Question.format: Option<Expr>` | Optional expression applied to transform the accepted answer. |
 | field | `Question.when: Option<Expr>` | Optional guard expression controlling whether this question is asked. |
 | enum | `pub enum QuestionKind` | Kind-specific configuration for a `Question`. |
-| variant | `QuestionKind::Document {contract: crate::document::DocumentQuestion,}` | Structured JSON/YAML/TOML document validated against schemas. |
+| variant | `QuestionKind::Document {contract: crate::document::DocumentQuestion,}` | JSON object validated against schemas. |
 | variant | `QuestionKind::Text {default: Option<Tmpl>,}` | Single-line text input. |
 | variant | `QuestionKind::Multiline {default: Option<Tmpl>,}` | Multi-line text input. |
 | variant | `QuestionKind::Git {default: Option<Tmpl>,}` | The target repository's remote URL. A reached `git` question makes the apply initialize the target as a git repository; a non-empty answer adds it as the `origin` remote. |
@@ -1391,9 +1391,9 @@ Shared application preparation, owned interview replay and plan/application boun
 | method | `Session::plan(&self, completed: &Completed) -> Result<Plan, OperationError>` | Build an apply `Plan` from a completed interview in this session. |
 | method | `Session::apply(&self, completed: &Completed, options: ApplyOptions, dry_run: bool, runner: &dyn crate::hook::HookRunner, store: Option<&Store>) -> Result<ApplicationResult, OperationError>` | Plan/preview/apply through the same engine and caller runner. Store cleanup occurs only after a successful write. |
 | method | `Session::apply_plan(&self, plan: Plan, options: ApplyOptions, runner: &dyn crate::hook::HookRunner, store: Option<&Store>, report: &mut dyn FnMut(&crate::TargetPath)) -> Result<Applied, OperationError>` | Apply an already inspected plan with caller-owned progress presentation. |
-| enum | `pub enum ApplicationResult` | Outcome of `Session::apply`, either a dry-run plan or a written application. |
+| enum | `pub enum ApplicationResult` | Outcome of `Session::apply`, either a dry-run plan or an apply result (written or awaiting trust). |
 | variant | `ApplicationResult::Planned(Plan)` | Dry-run plan produced without modifying the target. |
-| variant | `ApplicationResult::Applied(Applied)` | Application result after running the plan. |
+| variant | `ApplicationResult::Applied(Applied)` | Result of applying the plan (written or awaiting trust for hooks). |
 | fn | `pub fn build_plan(template: &Template, completed: &Completed, target: &CanonicalTarget, formal: &str, commit: &str) -> Result<Plan, OperationError>` | Validate context alignment, build a `Plan`, and record the template identity. |
 | fn | `pub fn classify_paths(plan: &Plan, target: &CanonicalTarget, force: bool) -> Result<Vec<crate::protocol::PlannedPath>, crate::ApplyError>` | Classifies each planned write against the target's current bytes before any write: `create`/`overwrite`/`conflict` for a whole-file rule, `inject`/ `update` for an edit (by whether the region or value is present), carrying the region key or JSON path an edit governs. A whole-file rule that a path also edits keeps its create/overwrite action; the edit folds into the generated image and is not classified against the not-yet-written target. An unchanged edit is omitted, as it writes nothing. |
 | struct | `pub struct Preparation` | A template whose requirements and document inputs have been admitted before environment access. |
@@ -1466,7 +1466,7 @@ Prepared template upgrades with explicit host inputs and an injected hook runner
 | fn | `pub fn to_raw_staged(stored: &[IndexMap<String, Value>]) -> Result<Vec<IndexMap<Id, RawAnswer>>, String>` | A staged record's stored submissions as the interview's raw answers. |
 | fn | `pub fn effective_dry_run(dry_run: bool, completed: &crate::Completed) -> bool` | Whether an update route's merge is a dry run: the invocation's `--dry-run` composes with a completed interview's own `flow: dry-run` disposition by union, either suppresses the write, matching the scripted and agent-apply routes (`main.rs`'s `scripted_completed` and fresh-apply resume). |
 | method | `Prepared::version_change(&self) -> VersionChange` | The replaced entry's recorded version and the incoming declaration. |
-| method | `Prepared::finish(self, target: &crate::staging::CanonicalTarget, completed: &crate::Completed, dry_run: bool, runner: &dyn crate::hook::HookRunner) -> Result<(Merged, UpdateReport), MergeError>` | Preview or apply using the caller's runner. Flow dry-run always wins over a write request. Capture environment inputs, enforce trust, and finish preparing the update. |
+| method | `Prepared::finish(self, target: &crate::staging::CanonicalTarget, completed: &crate::Completed, dry_run: bool, runner: &dyn crate::hook::HookRunner) -> Result<(Merged, UpdateReport), MergeError>` | Preview or apply using the caller's runner. Flow dry-run always wins over a write request. |
 | method | `Prepared::finish_with_options(self, target: &crate::staging::CanonicalTarget, completed: &crate::Completed, options: UpdateOptions, runner: &dyn crate::hook::HookRunner) -> Result<(Merged, UpdateReport), MergeError>` | Preview or apply with an explicit, invocation-local region force choice. |
 | const | `pub const BASELINE_MARKER: &str = "@baseline"` | The baseline marker is distinct from a serialized application object. |
 | fn | `pub fn is_staged_update(saved: &StagedRecord) -> bool` | Whether a staged record is an update (it carries a base). |

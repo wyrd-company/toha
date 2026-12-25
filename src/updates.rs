@@ -874,7 +874,6 @@ impl Prepared {
     }
 
     /// Preview or apply using the caller's runner. Flow dry-run always wins over a write request.
-    /// Capture environment inputs, enforce trust, and finish preparing the update.
     pub fn finish(
         self,
         target: &crate::staging::CanonicalTarget,

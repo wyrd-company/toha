@@ -85,7 +85,7 @@ struct EditedTarget {
 /// Errors that can abort `Plan::apply` or `Plan::apply_reporting`.
 #[derive(Debug, thiserror::Error)]
 pub enum ApplyError {
-    /// One or more target files already exist and `force` is false.
+    /// One or more target files conflict (already exist without `force`, or differ outside owned regions/values on takeover).
     #[error("conflicting files:{}", conflict_lines(.0))]
     Conflicts(Vec<TargetPath>),
     /// An I/O error creating directories, reading, or writing target files.
@@ -99,7 +99,7 @@ pub enum ApplyError {
     /// A target path or hook working directory traverses a symbolic link.
     #[error("target path contains symlink: {0}")]
     Symlink(TargetPath),
-    /// A hook exited unsuccessfully without `allow_failure`.
+    /// A hook terminated by signal or exited nonzero without `allow_failure`.
     #[error("hook {index} failed: {hook:?}, outcome: {outcome:?}")]
     Hook {
         /// Zero-based index of the hook in the plan.

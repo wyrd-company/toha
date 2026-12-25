@@ -128,7 +128,7 @@ $defs:
           required: [ path, action ]
           properties:
             path:
-              description: Target-relative path affected by the merge.
+              description: Repository-relative path affected by the merge.
               type: string
             action:
               description: Merge action taken for the path.
@@ -137,7 +137,7 @@ $defs:
               description: Conflict kind present when `action` is `conflicted`.
               $ref: "#/$defs/conflict_kind"
       conflicted:
-        description: List of target-relative paths left with unresolved merge conflicts.
+        description: List of repository-relative paths left with unresolved merge conflicts.
         type: array
         items:
           type: string

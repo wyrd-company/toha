@@ -165,8 +165,8 @@ The result of an update's three-way merge from the base: each changed path with 
 | `changes` | Yes | array of `object` |  | Per-path outcomes produced by the three-way merge. |
 | `changes[].action` | Yes | `merge_action` |  | Merge action taken for the path. |
 | `changes[].conflict` | No | `conflict_kind` |  | Conflict kind present when `action` is `conflicted`. |
-| `changes[].path` | Yes | `string` |  | Target-relative path affected by the merge. |
-| `conflicted` | Yes | array of `string` |  | List of target-relative paths left with unresolved merge conflicts. |
+| `changes[].path` | Yes | `string` |  | Repository-relative path affected by the merge. |
+| `conflicted` | Yes | array of `string` |  | List of repository-relative paths left with unresolved merge conflicts. |
 
 ### `merge_action`
 

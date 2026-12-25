@@ -438,11 +438,11 @@ pub struct Prompt {
 /// Schema and input file metadata for a document prompt.
 #[derive(Debug, Clone)]
 pub struct DocumentPrompt {
-    /// Optional target output path associated with the document.
+    /// Optional target directory against which `input` is resolved.
     pub target: Option<std::path::PathBuf>,
     /// Schema identifiers validating the document answer.
     pub schemas: Vec<String>,
-    /// Relative input file path or schema input reference.
+    /// Relative default-file path for the document question.
     pub input: std::path::PathBuf,
 }
 #[derive(Debug)]
@@ -471,7 +471,7 @@ enum PreparedDefaultSource {
 /// Input type of a rendered `Prompt`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptKind {
-    /// Structured JSON/YAML/TOML document validated against schemas.
+    /// JSON object validated against schemas.
     Document,
     /// Single-line text input.
     Text,

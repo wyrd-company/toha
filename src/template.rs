@@ -323,7 +323,7 @@ pub enum Node {
     Group(Group),
     /// A rendered message emitted when reached during the interview.
     Message(Message),
-    /// A command or script hook executed during the interview.
+    /// A command or script hook queued when reached during the interview and executed during apply.
     Hook(HookNode),
     /// A flow-control directive that alters interview progression.
     Flow(FlowNode),
@@ -349,10 +349,10 @@ pub enum FlowAction {
     Abort,
     /// Complete normally but suppress the apply (plan only).
     DryRun,
-    /// Skip remaining questions within the given scope.
+    /// Skip remaining interview nodes within the given scope.
     Skip(SkipScope),
 }
-/// Scope of questions skipped by a `FlowAction::Skip` directive.
+/// Scope of interview nodes skipped by a `FlowAction::Skip` directive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkipScope {
     /// Skip every remaining question in the interview.
@@ -388,7 +388,7 @@ pub struct Question {
 /// Kind-specific configuration for a `Question`.
 #[derive(Debug)]
 pub enum QuestionKind {
-    /// Structured JSON/YAML/TOML document validated against schemas.
+    /// JSON object validated against schemas.
     Document {
         /// Schema and input contract for the document question.
         contract: crate::document::DocumentQuestion,

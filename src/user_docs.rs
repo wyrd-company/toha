@@ -2600,9 +2600,21 @@ fn generated_schema_and_rust_references_are_complete() {
                 }
             }
             if matches!(kind.as_str(), "struct" | "enum") {
-                for method in parse_rustdoc_inherent_methods(&item_html) {
+                for (method, impl_mod) in parse_rustdoc_inherent_methods(&item_html) {
                     checked_methods += 1;
-                    if !rust_doc_has_method(&rust_doc, name, &method) {
+                    let target_section = match impl_mod.as_deref() {
+                        Some(m) => match rust_doc_module_section(&rust_doc, m) {
+                            Some(slice) => slice,
+                            None => {
+                                missing_rust_items.push(format!(
+                                    "{display_path}::{method} (missing section ## `toha::{m}`)"
+                                ));
+                                continue;
+                            }
+                        },
+                        None => section_slice,
+                    };
+                    if !rust_doc_has_method(target_section, name, &method) {
                         missing_rust_items.push(format!(
                             "{display_path}::{method} (missing inherent method row)"
                         ));
@@ -2808,7 +2820,15 @@ fn parse_rustdoc_struct_fields(html: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn parse_rustdoc_inherent_methods(html: &str) -> BTreeSet<String> {
+fn rust_doc_module_section<'a>(rust_doc: &'a str, top_mod: &str) -> Option<&'a str> {
+    let heading = format!("## `toha::{top_mod}`");
+    let start = rust_doc.find(&heading)?;
+    let rest = &rust_doc[start + heading.len()..];
+    let end = rest.find("\n## ").unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
+fn parse_rustdoc_inherent_methods(html: &str) -> BTreeSet<(String, Option<String>)> {
     let Some(start) = html.find("id=\"implementations-list\"") else {
         return BTreeSet::new();
     };
@@ -2822,10 +2842,35 @@ fn parse_rustdoc_inherent_methods(html: &str) -> BTreeSet<String> {
     .filter_map(|marker| tail.find(marker))
     .min()
     .unwrap_or(tail.len());
-    extract_html_ids_with_prefix(&tail[..end], "method.")
-        .into_iter()
-        .map(|m| m.split('-').next().unwrap_or(&m).to_owned())
-        .collect()
+    let mut out = BTreeSet::new();
+    let mut rest = &tail[..end];
+    let needle = "id=\"method.";
+    while let Some(pos) = rest.find(needle) {
+        rest = &rest[pos + needle.len()..];
+        let Some(id_end) = rest.find('"') else {
+            break;
+        };
+        let raw_id = &rest[..id_end];
+        rest = &rest[id_end + 1..];
+        let method = raw_id.split('-').next().unwrap_or(raw_id);
+        if method.is_empty() {
+            continue;
+        }
+        let section_end = rest.find("</section>").unwrap_or(rest.len());
+        let section_body = &rest[..section_end];
+        let source_mod = section_body.find("src/toha/").and_then(|src_pos| {
+            let after = &section_body[src_pos + "src/toha/".len()..];
+            let href_end = after.find(['"', '#']).unwrap_or(after.len());
+            let rel = &after[..href_end];
+            if let Some((dir, _)) = rel.split_once('/') {
+                Some(dir.to_owned())
+            } else {
+                rel.strip_suffix(".rs.html").map(str::to_owned)
+            }
+        });
+        out.insert((method.to_owned(), source_mod));
+    }
+    out
 }
 
 fn parse_rustdoc_trait_members(html: &str) -> BTreeSet<(&'static str, String)> {
@@ -2917,14 +2962,17 @@ fn reference_description_and_rustdoc_member_guards_catch_omissions() {
         parse_rustdoc_enum_variants(enum_html),
         BTreeSet::from(["Alpha".to_owned(), "Beta".to_owned()])
     );
-    let struct_html = r#"<span id="structfield.0"></span><span id="structfield.name"></span><div id="implementations-list"><section id="method.build"></section><section id="method.apply"></section></div><h2 id="trait-implementations"></h2><section id="method.fmt"></section>"#;
+    let struct_html = r#"<span id="structfield.0"></span><span id="structfield.name"></span><div id="implementations-list"><section id="method.build"><a class="src rightside" href="../../src/toha/plan.rs.html#1">Source</a></section><section id="method.apply"><a class="src rightside" href="../../src/toha/apply.rs.html#1">Source</a></section></div><h2 id="trait-implementations"></h2><section id="method.fmt"></section>"#;
     assert_eq!(
         parse_rustdoc_struct_fields(struct_html),
         BTreeSet::from(["name".to_owned()])
     );
     assert_eq!(
         parse_rustdoc_inherent_methods(struct_html),
-        BTreeSet::from(["apply".to_owned(), "build".to_owned()])
+        BTreeSet::from([
+            ("apply".to_owned(), Some("apply".to_owned())),
+            ("build".to_owned(), Some("plan".to_owned())),
+        ])
     );
     let trait_html = r#"<h2 id="required-methods"></h2><section id="tymethod.run"></section><section id="associatedtype.Item"></section><h2 id="implementors"></h2><section id="method.ignored"></section>"#;
     assert_eq!(
@@ -2935,11 +2983,15 @@ fn reference_description_and_rustdoc_member_guards_catch_omissions() {
         ])
     );
 
-    // 4. Method matcher distinguishes exact method names and nested generics.
-    let rust_doc = "| method | `Plan::apply_reporting(&self)` | Reports. |\n| method | `Env<'a, Box<T>>::finish<U>(&self)` | Finishes. |\n";
-    assert!(!rust_doc_has_method(rust_doc, "Plan", "apply"));
-    assert!(rust_doc_has_method(rust_doc, "Plan", "apply_reporting"));
-    assert!(rust_doc_has_method(rust_doc, "Env", "finish"));
+    // 4. Method matcher distinguishes exact method names, nested generics, and owning modules.
+    let rust_doc = "## `toha::operations`\n\n| method | `Plan::apply_reporting(&self)` | Reports. |\n| method | `Env<'a, Box<T>>::finish<U>(&self)` | Finishes. |\n\n## `toha::updates`\n\n| method | `Preparation::new()` | Prepares an update. |\n";
+    let ops_slice = rust_doc_module_section(rust_doc, "operations").unwrap();
+    let updates_slice = rust_doc_module_section(rust_doc, "updates").unwrap();
+    assert!(!rust_doc_has_method(ops_slice, "Plan", "apply"));
+    assert!(rust_doc_has_method(ops_slice, "Plan", "apply_reporting"));
+    assert!(rust_doc_has_method(ops_slice, "Env", "finish"));
+    assert!(!rust_doc_has_method(ops_slice, "Preparation", "new"));
+    assert!(rust_doc_has_method(updates_slice, "Preparation", "new"));
 }
 
 #[test]

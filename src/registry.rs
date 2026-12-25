@@ -32,7 +32,7 @@ pub struct Entry {
     /// Optional Git branch, tag, or commit ref recorded for the template.
     #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
-    /// Resolved Git commit hash or content digest for the installed revision.
+    /// Resolved Git commit SHA for an installed Git template.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
     /// Local filesystem path to the installed template directory.
@@ -110,7 +110,7 @@ pub enum RegistryError {
         #[source]
         source: std::io::Error,
     },
-    /// A YAML or JSON parsing error occurred for a registry or manifest file.
+    /// A YAML parsing error occurred for a registry file.
     #[error("{path}: {message}")]
     Parse {
         /// Path to the file that failed to parse.

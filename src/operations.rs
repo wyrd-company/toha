@@ -606,14 +606,14 @@ impl Session {
     }
 }
 
-/// Outcome of `Session::apply`, either a dry-run plan or a written application.
+/// Outcome of `Session::apply`, either a dry-run plan or an apply result (written or awaiting trust).
 #[allow(clippy::large_enum_variant)]
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum ApplicationResult {
     /// Dry-run plan produced without modifying the target.
     Planned(Plan),
-    /// Application result after running the plan.
+    /// Result of applying the plan (written or awaiting trust for hooks).
     Applied(Applied),
 }
 

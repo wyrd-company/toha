@@ -68,7 +68,7 @@ $defs:
         additionalProperties:
           $ref: "#/$defs/entry"
   local-registry:
-    description: Top-level schema of a local `templates.yml` overlay that adds aliases only.
+    description: Top-level schema of a local `templates.yml` overlay that overrides aliases only.
     type: object
     additionalProperties: false
     properties:
@@ -80,5 +80,5 @@ $defs:
           additionalProperties: false
           properties:
             aliases:
-              description: Additional local aliases for the named template.
+              description: Local aliases replacing lower-layer aliases for the named template.
               $ref: "#/$defs/aliases"

@@ -25,7 +25,7 @@ properties:
       $ref: '#/$defs/application'
 $defs:
   path:
-    description: Normalized repository-relative POSIX file path without leading slashes, drive letters, `.`, `..`, or `.git` segments.
+    description: Normalized relative POSIX path without leading slashes, drive letters, `.`, `..`, or `.git` segments.
     type: string
     minLength: 1
     pattern: '^(?!/)(?!.*\\)(?!.*(?:^|/)[a-zA-Z]:)(?!.*(?:^|/)(?:\.{1,2}|\.git)(?:/|$))(?!.*//)(?!.*\/$).+$'
@@ -208,7 +208,7 @@ $defs:
         description: Additional historical render inputs needed to reproduce the merge base.
         $ref: '#/$defs/render_inputs'
       paths:
-        description: Map of repository-relative file paths to their recorded ownership entries.
+        description: Map of target-relative file paths to their recorded ownership entries.
         type: object
         propertyNames: {$ref: '#/$defs/path'}
         additionalProperties: {$ref: '#/$defs/ownership'}

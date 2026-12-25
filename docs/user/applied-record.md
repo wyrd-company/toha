@@ -45,7 +45,7 @@ One recorded application of a template source at a repository-relative target pa
 | `context` | Yes | `context` |  | Reserved context values captured for reproducible merge-base rendering. |
 | `generated` | Yes | `string` | minLength 1 | Timestamp captured when the application was generated. |
 | `parts` | Yes | array of `string` | uniqueItems | Selected part identifiers recorded for the application. |
-| `paths` | Yes | map of `ownership` | keys `path` | Map of repository-relative file paths to their recorded ownership entries. |
+| `paths` | Yes | map of `ownership` | keys `path` | Map of target-relative file paths to their recorded ownership entries. |
 | `render_inputs` | No | `render_inputs` |  | Additional historical render inputs needed to reproduce the merge base. |
 | `source` | Yes | `string` | minLength 1 | Canonical source identity of the applied template. |
 | `target` | Yes | const `.` or `path` |  | Repository-relative target directory path, or `.` for the repository root. |
@@ -109,7 +109,7 @@ Matches one of the following variants for `ownership`:
 
 ### `path`
 
-Normalized repository-relative POSIX file path without leading slashes, drive letters, `.`, `..`, or `.git` segments.
+Normalized relative POSIX path without leading slashes, drive letters, `.`, `..`, or `.git` segments.
 
 Type: `string`. Constraints: pattern `^(?!/)(?!.*\\)(?!.*(?:^|/)[a-zA-Z]:)(?!.*(?:^|/)(?:\.{1,2}|\.git)(?:/|$))(?!.*//)(?!.*\/$).+$`, minLength 1.
 

@@ -154,12 +154,12 @@ Installed template record stored in a system or user `templates.yml` registry.
 
 ### `local-registry`
 
-Top-level schema of a local `templates.yml` overlay that adds aliases only.
+Top-level schema of a local `templates.yml` overlay that overrides aliases only.
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `templates` | No | map of `object` |  | Aliases keyed by formal template name. |
-| `templates.<key>.aliases` | No | `aliases` |  | Additional local aliases for the named template. |
+| `templates.<key>.aliases` | No | `aliases` |  | Local aliases replacing lower-layer aliases for the named template. |
 
 ### `registry`
 

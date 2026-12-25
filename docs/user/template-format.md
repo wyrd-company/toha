@@ -239,7 +239,7 @@ Interactive or scripted prompt that collects and validates one answer.
 | `description` | No | `template` |  | Optional help text shown beneath the prompt. |
 | `format` | No | `expression` |  | Expression over `value` that transforms the answer. |
 | `id` | Yes | `identifier` |  | Unique question identifier stored in the answers map and Jinja context. |
-| `input` | No | `string` | minLength 1 | Human-readable label for the JSON contract document required by a `document` question. |
+| `input` | No | `string` | minLength 1 | Literal relative default-file path for a `document` question, resolved against the target directory. |
 | `loop` | No | `object` | closed object | Bounds for collecting repeated text answers into a list. |
 | `loop.max` | No | `integer-or-expression` |  | Maximum number of entries allowed in the loop. |
 | `loop.min` | No | `integer-or-expression` |  | Minimum number of entries required in the loop. |
