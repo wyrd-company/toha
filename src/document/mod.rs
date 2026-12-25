@@ -14,9 +14,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Contract and optional admitted JSON value for a document question.
 #[derive(Debug)]
 pub struct DocumentQuestion {
+    /// Relative path inside the target where a default document file is sought.
     pub input: PathBuf,
+    /// Accepted JSON Schema `$schema` URIs for this question.
     pub schemas: Vec<String>,
     validators: Vec<Validator>,
     /// The admitted document for this run, captured before the pure interview.
@@ -52,9 +55,11 @@ impl DocumentQuestion {
             target: None,
         })
     }
+    /// Return the admitted JSON document value, if one has been loaded.
     pub fn admitted(&self) -> Option<&Value> {
         self.value.as_ref()
     }
+    /// Validate `value` as a JSON object matching one of this question's schemas.
     pub fn validate(&self, value: &Value) -> Result<(), String> {
         if !value.is_object() {
             return Err("must be a JSON object".into());
@@ -77,8 +82,10 @@ impl DocumentQuestion {
 /// Admission distinguishes command usage from a selected document's run error.
 #[derive(Debug, thiserror::Error)]
 pub enum PrepareError {
+    /// Caller-supplied document flags or schema routing was invalid.
     #[error("{0}")]
     Usage(String),
+    /// Reading, validating, or locating a document failed during execution.
     #[error("{0}")]
     Run(String),
 }
@@ -93,6 +100,7 @@ impl From<&str> for PrepareError {
     }
 }
 impl PrepareError {
+    /// Return whether this error represents invalid command usage.
     pub fn is_usage(&self) -> bool {
         matches!(self, Self::Usage(_))
     }

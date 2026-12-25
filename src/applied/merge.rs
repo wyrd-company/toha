@@ -28,14 +28,18 @@ use crate::applied::record::{Application, Origin, RepoPath, Revision};
 /// The base an update merges from.
 #[allow(clippy::large_enum_variant)]
 pub enum Base {
+    /// Merge from a previously recorded and restored application.
     Application(Application),
+    /// Merge from an empty base, as used for `--baseline`.
     Empty,
 }
 
 /// Options for an update merge.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MergeOptions {
+    /// Whether template hooks are authorized to execute.
     pub trusted: bool,
+    /// Compute planned changes without modifying the working tree or index.
     pub dry_run: bool,
 }
 
@@ -43,14 +47,22 @@ pub struct MergeOptions {
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum Merged {
+    /// The target already matches the candidate application.
     AlreadyCurrent,
+    /// The candidate plan contains hooks that require explicit trust before running.
     NeedsTrust,
+    /// Dry-run result listing the changes that would be applied.
     Planned {
+        /// The planned repository-relative path changes.
         changes: Vec<Change>,
     },
+    /// The merge wrote changes and updated the index and applied record.
     Written {
+        /// The repository-relative path of the updated applied record.
         record: String,
+        /// The repository-relative path changes applied.
         changes: Vec<Change>,
+        /// Repository-relative paths left with unresolved merge conflicts.
         conflicted: Vec<RepoPath>,
     },
 }
@@ -58,27 +70,43 @@ pub enum Merged {
 /// One path the update changed, and how.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
+    /// The repository-relative path affected by the update.
     pub path: RepoPath,
+    /// The kind of change made at this path.
     pub action: Action,
 }
 
+/// The action taken on a single path during an update merge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    /// A new path was added to the target.
     Added,
+    /// An existing path was updated without a three-way content merge.
     Updated,
+    /// Operator and template changes were merged cleanly.
     Merged,
+    /// A path removed by the template was deleted.
     Deleted,
+    /// The path has an unresolved conflict of the given kind.
     Conflicted(ConflictKind),
+    /// The path could not be previewed during a dry run.
     NotPreviewed,
 }
 
+/// Classification of an unresolved conflict produced by an update merge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConflictKind {
+    /// Overlapping text edits between operator and template.
     Content,
+    /// Both operator and template added the same path differently.
     AddAdd,
+    /// One side modified the path while the other deleted it.
     ModifyDelete,
+    /// One side has a file and the other has a directory at the same path.
     FileDirectory,
+    /// Conflicting changes to a binary file.
     Binary,
+    /// A path whose git attributes configure a merge or filter driver.
     Driver,
 }
 
@@ -87,16 +115,22 @@ pub enum ConflictKind {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum MergeError {
+    /// The update was prepared for a different target directory.
     #[error("the update was prepared for another target")]
     WrongTarget,
+    /// A git operation failed during the merge.
     #[error("git error during merge: {0}")]
     Git(String),
+    /// Building or applying the candidate template failed.
     #[error("git error during merge: apply: {0}")]
     Apply(Box<crate::ApplyError>),
+    /// One or more paths to be added already exist as untracked entries on disk.
     #[error("a path the update would write is occupied: {0:?}")]
     Occupied(Vec<RepoPath>),
+    /// The repository `HEAD`, index, or working tree changed during the update.
     #[error("the target or index changed during the update")]
     Changed,
+    /// A filesystem or locking I/O error occurred.
     #[error("{0}")]
     Io(String),
     /// The operation's [stop signal](crate::stop) fired. The update wrote
@@ -117,7 +151,9 @@ fn git(err: impl std::fmt::Display) -> MergeError {
 
 /// The resolved identity of the candidate application.
 pub struct RecordInputs {
+    /// The formal template reference string.
     pub template: String,
+    /// The resolved template revision.
     pub revision: Revision,
 }
 
@@ -143,7 +179,9 @@ pub fn merge_apply(
 /// remain private to the apply loop.
 #[derive(Debug, Default)]
 pub struct UpdateReport {
+    /// Messages emitted during the interview and template application.
     pub messages: Vec<String>,
+    /// Outcomes of hooks executed while building the candidate application.
     pub hooks: Vec<crate::apply::HookReport>,
 }
 

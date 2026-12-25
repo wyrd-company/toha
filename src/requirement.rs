@@ -16,7 +16,9 @@ use std::{
 /// hint that tells the caller how to install it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Requirement {
+    /// Bare executable name required on `PATH`.
     pub program: String,
+    /// Optional installation hint shown when the executable is missing.
     pub hint: Option<String>,
 }
 
@@ -24,7 +26,9 @@ pub struct Requirement {
 /// declaration order.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub struct MissingRequirements {
+    /// Name of the template whose requirements could not be satisfied.
     pub template: String,
+    /// Required programs not found on `PATH`, in declaration order.
     pub missing: Vec<Requirement>,
 }
 impl fmt::Display for MissingRequirements {

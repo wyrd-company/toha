@@ -22,6 +22,7 @@ use std::path::Path;
 pub struct UpdateOptions {
     /// Explicitly replace a drifted managed region in this invocation.
     pub force: bool,
+    /// Preview the merge without writing files or updating the applied record.
     pub dry_run: bool,
 }
 /// The base an update merges from.
@@ -33,34 +34,53 @@ pub enum UpdateBase {
     /// An empty base: the whole render is merged, three-way against nothing.
     Baseline,
 }
+/// Errors returned while preparing, resuming, or validating an update.
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum UpdateError {
+    /// Environment admission or context assembly failed.
     Admission(Box<crate::operations::OperationError>),
+    /// An update error paired with configuration warnings collected before failure.
     WithWarnings {
+        /// Configuration warnings collected before the failure.
         warnings: Vec<String>,
+        /// Underlying update error.
         source: Box<UpdateError>,
     },
+    /// Generic update preparation or replay error.
     Error(String),
+    /// Template resolution failed.
     Resolve(crate::resolve::ResolveError),
+    /// One or more template requirements were not satisfied.
     Requirements(crate::MissingRequirements),
+    /// Opening or inspecting the target git project failed.
     Project(crate::applied::ProjectError),
+    /// Target directory is not inside a git repository.
     NotGit,
+    /// Target repository has uncommitted changes.
     DirtyTarget,
+    /// Recorded application entry changed after staging.
     StaleApplication,
     /// The installed entry a staged baseline pinned, or its absence, no longer
     /// matches the record.
     StaleBaseline,
+    /// Staged application JSON payload could not be parsed.
     InvalidApplication,
+    /// Restoring or rendering the historical merge base failed.
     Base {
+        /// Template source identifier.
         template: String,
+        /// Recorded template revision.
         revision: crate::applied::Revision,
+        /// Failure details.
         reason: String,
     },
     /// The entry's recorded template version differs from the declaration at
     /// its recorded revision, so its merge base cannot be trusted.
     VersionMismatch {
+        /// Relative path to the applied record file.
         record: String,
+        /// Recorded revision of the installed entry.
         revision: crate::applied::Revision,
         /// The entry's `template_version`, if any.
         recorded: Option<String>,
@@ -154,33 +174,52 @@ impl std::error::Error for UpdateError {
         }
     }
 }
+/// Host configuration, clock, privilege, and environment inputs for an update.
 #[derive(Debug)]
 pub struct Environment<'a, S: crate::context::FixedEnvironmentSource> {
+    /// Loaded Toha configuration.
     pub config: &'a crate::config::Config,
+    /// Template registry used to resolve template names.
     pub registry: &'a crate::registry::Registry,
+    /// Working directory used when resolving relative template paths.
     pub cwd: &'a Path,
+    /// Invocation timestamp used when rendering fresh templates.
     pub now: jiff::ZonedDateTime,
+    /// Captured host platform facts.
     pub host: crate::context::HostFacts,
+    /// Whether the caller runs with administrative privileges.
     pub is_admin: bool,
+    /// Source used to capture fixed environment values when admitted.
     pub source: &'a mut S,
 }
 /// The shared pieces after resolving the base and template: project, merge base,
 /// selected revision, render context, recorded submissions and trust grant.
 /// It retains a thread-local Git handle; construct and consume it in one worker.
 pub struct Prepared {
+    /// Open git project containing the target.
     pub project: Project,
+    /// Restored merge base for the three-way merge.
     pub merge_base: Base,
+    /// Base application being updated, or `None` for a baseline run.
     pub base_application: Option<Application>,
     /// The entry this run replaces: the update's base application, or the entry
     /// a baseline adopts over. `None` for a first adoption.
     installed: Option<Application>,
+    /// Resolved incoming template location and identity.
     pub resolved: ResolvedTemplate,
+    /// Loaded incoming template.
     pub template: Template,
+    /// Timestamp used for rendering the update.
     pub now: jiff::ZonedDateTime,
+    /// Invocation context projected into template evaluation.
     pub context: InvocationContext,
+    /// Flattened defaults resolved from presets and template configuration.
     pub configured_defaults: RawAnswers,
+    /// Recorded answer submissions from the base application.
     pub recorded: Vec<IndexMap<Id, RawAnswer>>,
+    /// Whether hooks and environment access are trusted for this run.
     pub trusted: bool,
+    /// Configuration warnings produced while resolving defaults.
     pub warnings: Vec<String>,
 }
 
@@ -192,10 +231,13 @@ pub struct Prepared {
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum PrepareMode {
+    /// One-shot update that evaluates effective trust immediately.
     Apply,
+    /// Staged update that carries or requires an explicit stage trust grant.
     Stage,
 }
 
+/// Open the project, resolve the base and template, and build a prepared update.
 #[allow(clippy::too_many_arguments)]
 pub fn prepare(
     base: &UpdateBase,
@@ -235,6 +277,7 @@ pub struct Preparation {
     warnings: Vec<String>,
 }
 impl Preparation {
+    /// Resolve the project, merge base, template, and configured defaults before capturing environment values.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         base: &UpdateBase,
@@ -312,6 +355,7 @@ impl Preparation {
         version_change(self.installed.as_ref(), &self.template)
     }
 
+    /// Capture environment inputs, enforce trust, and finish preparing the update.
     pub fn finish(
         self,
         trust: bool,
@@ -443,6 +487,7 @@ pub struct ResumeAdmission {
     base_application: Option<Application>,
     installed: Option<Application>,
 }
+/// Open the target project and verify that the pinned application or baseline still matches.
 pub fn admit_resume(
     saved: &StagedRecord,
     base: &UpdateBase,
@@ -485,6 +530,7 @@ pub fn admit_resume(
     })
 }
 
+/// Reconstruct a `Prepared` update from a previously admitted staged record.
 pub fn resume_admitted(
     admission: ResumeAdmission,
     saved: &StagedRecord,
@@ -828,6 +874,7 @@ impl Prepared {
     }
 
     /// Preview or apply using the caller's runner. Flow dry-run always wins over a write request.
+    /// Capture environment inputs, enforce trust, and finish preparing the update.
     pub fn finish(
         self,
         target: &crate::staging::CanonicalTarget,
@@ -900,6 +947,7 @@ pub fn stored_base(base: &UpdateBase, base_application: Option<&Application>) ->
         UpdateBase::Baseline => BASELINE_MARKER.to_owned(),
     }
 }
+/// Parse the staged base field into an `UpdateBase` variant.
 pub fn base_of(saved: &StagedRecord) -> Result<UpdateBase, String> {
     let value = saved.base.as_deref().ok_or("record is not an update")?;
     if value == BASELINE_MARKER {
@@ -960,22 +1008,31 @@ pub fn record(
 /// Serialize `record` and rebuild through `resume` for each subsequent request.
 pub struct UpdateSession {
     ended: Option<crate::Ended>,
+    /// Prepared update state and template.
     pub prepared: Prepared,
+    /// Staged update record persisted across requests.
     pub record: StagedRecord,
+    /// Canonical path to the target directory.
     pub target: crate::staging::CanonicalTarget,
 }
 
+/// Errors returned when starting, resuming, answering, or applying an `UpdateSession`.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SessionError {
+    /// Update preparation or resume error.
     #[error("{0}")]
     Update(#[from] UpdateError),
+    /// Shared session operation error.
     #[error("{0}")]
     Operation(#[from] crate::operations::OperationError),
+    /// Staged record persistence or replay error.
     #[error("{0}")]
     Staging(#[from] crate::staging::StagingError),
+    /// Three-way merge or write error.
     #[error("{0}")]
     Merge(#[from] MergeError),
+    /// Template or interview evaluation error.
     #[error("{0}")]
     Evaluation(#[from] crate::EvalError),
 }
@@ -1045,6 +1102,7 @@ impl UpdateSession {
         })
     }
 
+    /// Reload a staged update session from its persisted record and environment.
     #[allow(clippy::too_many_arguments, clippy::result_large_err)]
     pub fn resume(
         record: StagedRecord,
@@ -1086,6 +1144,7 @@ impl UpdateSession {
             ended: None,
         })
     }
+    /// Admit document inputs for unanswered questions in the active update session.
     pub fn admit_documents(
         &mut self,
         inputs: &[std::path::PathBuf],
@@ -1131,6 +1190,7 @@ impl UpdateSession {
         )
     }
 
+    /// Replay the staged update interview from recorded and staged submissions.
     pub fn replay(&self) -> Result<crate::applied::UpdateDrive<'_>, SessionError> {
         if let Some(ended) = &self.ended {
             return Ok(crate::applied::UpdateDrive::Ended(ended.clone()));
@@ -1150,6 +1210,7 @@ impl UpdateSession {
         )?)
     }
 
+    /// Compute the current protocol session state for this update.
     pub fn state(&self) -> Result<crate::operations::SessionState, SessionError> {
         use crate::{applied::UpdateDrive, operations::SessionState};
         Ok(match self.replay()? {
@@ -1198,6 +1259,7 @@ impl UpdateSession {
         })
     }
 
+    /// Submit answers for the current pending batch and advance the update interview.
     #[allow(clippy::result_large_err)]
     pub fn answer(
         &mut self,

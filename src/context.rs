@@ -203,8 +203,10 @@ impl PreviousApplication {
 /// A failure to assemble an [`InvocationContext`] from supplied facts.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ContextError {
+    /// Selected template had an empty formal name.
     #[error("selected template has an empty formal name")]
     EmptyFormalName,
+    /// Selected template had an empty short name.
     #[error("selected template has an empty short name")]
     EmptyShortName,
 }
@@ -248,6 +250,7 @@ impl InvocationContext {
         }
     }
 
+    /// Return the canonical target path for this invocation.
     pub fn target(&self) -> &CanonicalTarget {
         &self.target
     }
@@ -496,6 +499,7 @@ pub struct SelectedTemplate {
 }
 
 impl SelectedTemplate {
+    /// Construct a `SelectedTemplate` from its resolved names, aliases, and source.
     pub fn new(
         formal_name: String,
         short_name: String,
@@ -523,6 +527,7 @@ pub struct HostFacts {
 }
 
 impl HostFacts {
+    /// Construct `HostFacts` from explicit OS, architecture, and distribution values.
     pub fn new(
         os: String,
         arch: String,
@@ -657,6 +662,7 @@ pub struct ExecutionFacts {
 }
 
 impl ExecutionFacts {
+    /// Construct `ExecutionFacts` from admin and interactivity flags.
     pub fn new(is_admin: bool, is_interactive: bool) -> Self {
         Self {
             is_admin,
@@ -694,7 +700,9 @@ enum EnvField {
 /// five optional plaintext values. Its `Debug` is redacted.
 #[derive(Clone)]
 pub enum EnvironmentSnapshot {
+    /// No environment values were captured or admitted.
     Unavailable,
+    /// The five fixed environment values were captured.
     Captured(FixedEnvironment),
 }
 
@@ -761,6 +769,7 @@ pub struct FixedEnvironment {
 }
 
 impl FixedEnvironment {
+    /// Construct a `FixedEnvironment` from optional values for the five environment fields.
     pub fn new(
         user: Option<String>,
         hostname: Option<String>,
@@ -798,11 +807,12 @@ impl std::fmt::Debug for FixedEnvironment {
 /// implementation reads the process environment and native hostname; tests and
 /// direct callers supply their own.
 pub trait FixedEnvironmentSource {
+    /// Capture the five fixed environment values from the underlying source.
     fn capture(&mut self) -> FixedEnvironment;
 }
 
 /// One caller decision about environment access, combined with the immutable
-/// analysis need by [`admit`].
+/// analysis need by `admit`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EnvironmentDecision {
     /// No access; project five nulls.
@@ -835,12 +845,14 @@ pub struct RenderOrigin {
 }
 
 impl RenderOrigin {
+    /// Create a `RenderOrigin` from a template location description.
     pub fn new(location: impl Into<String>) -> Self {
         Self {
             location: location.into(),
         }
     }
 
+    /// Return the template location string.
     pub fn location(&self) -> &str {
         &self.location
     }
@@ -857,7 +869,9 @@ impl std::fmt::Display for RenderOrigin {
 /// private analysis mask; it is not exposed to callers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EnvironmentNeed {
+    /// The template does not reference any fixed environment value.
     None,
+    /// The template references a fixed environment value at the given origin.
     Needed(RenderOrigin),
 }
 
@@ -865,8 +879,12 @@ pub enum EnvironmentNeed {
 /// stage trust refusal; any other fault retains its typed detail.
 #[derive(Debug, thiserror::Error)]
 pub enum EnvironmentAdmissionError {
+    /// Template references a fixed environment value without stage trust.
     #[error("environment access at {reference} requires stage trust")]
-    TrustRequired { reference: RenderOrigin },
+    TrustRequired {
+        /// First template location that requires stage trust.
+        reference: RenderOrigin,
+    },
 }
 
 /// Combines the immutable analysis need with one caller decision, capturing the

@@ -36,6 +36,7 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
 
+/// Target and template metadata included in protocol result documents.
 #[derive(Debug, Clone)]
 pub struct Context {
     target: String,
@@ -44,6 +45,7 @@ pub struct Context {
     commit: Option<String>,
 }
 impl Context {
+    /// Creates a protocol context from a canonical target and a staged interview record.
     pub fn new(target: &CanonicalTarget, record: &StagedRecord) -> Self {
         Self::for_template(target, &record.template, &record.commit)
     }
@@ -160,6 +162,7 @@ fn prompt_schema(prompt: &Prompt) -> Value {
     }
     Value::Object(property)
 }
+/// Builds a `questions` protocol document containing JSON Schema properties and errors for `batch`.
 pub fn batch_document(batch: &Batch, context: &Context, errors: Option<&Rejections>) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();
@@ -199,15 +202,20 @@ pub fn batch_document(batch: &Batch, context: &Context, errors: Option<&Rejectio
 /// One written target and the action that produced it: `create`, `overwrite`,
 /// `inject`, or `update`. The CLI classifies each against the plan and target.
 pub struct AppliedFile {
+    /// The target-relative path of the written file.
     pub path: String,
+    /// The file action name (`create`, `overwrite`, `inject`, or `update`).
     pub action: String,
 }
 /// One hook that ran during a successful apply: its id when the hook declares
 /// one, its exit code, and whether it succeeded. Captured streams never appear
 /// here, so a result document carries no hook output bytes.
 pub struct AppliedHook {
+    /// The optional identifier declared by the hook.
     pub id: Option<String>,
+    /// The process exit code returned by the hook, if available.
     pub exit_code: Option<i32>,
+    /// Whether the hook exited successfully.
     pub success: bool,
 }
 impl From<&crate::apply::HookReport> for AppliedHook {
@@ -223,8 +231,11 @@ impl From<&crate::apply::HookReport> for AppliedHook {
 /// paths, the completed interview's messages, and the hooks that ran. The
 /// scripted route serializes it as the `applied` result document.
 pub struct ApplyReport {
+    /// Files written during the apply.
     pub files: Vec<AppliedFile>,
+    /// Messages emitted during the interview and apply.
     pub messages: Vec<String>,
+    /// Outcomes of hooks that ran during the apply.
     pub hooks: Vec<AppliedHook>,
     /// What the apply did for the template's `git` question, when reached.
     pub git: Option<GitSetup>,
@@ -269,7 +280,9 @@ pub fn applied_document(report: &ApplyReport, context: &Context) -> Value {
 /// Whether a planned apply's hooks would run without an extra grant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrustState {
+    /// Hooks are trusted and permitted to run.
     Trusted,
+    /// Hooks are not yet trusted and will not run without consent.
     Untrusted,
 }
 /// One planned hook previewed for a dry run: its rendered argument vector and
@@ -288,8 +301,11 @@ fn planned_hook_value(planned: &Planned<PlannedHook>) -> Value {
 /// path an edit governs. The CLI classifies each against the target before any
 /// write.
 pub struct PlannedPath {
+    /// The target-relative path of the planned write.
     pub path: String,
+    /// The planned action name for this path.
     pub action: String,
+    /// The region key or JSON path owned by an edit rule, if applicable.
     pub owner: Option<String>,
 }
 /// The `planned` result document: every planned path with its action, the
@@ -322,15 +338,25 @@ pub fn planned_document(
 /// document fault maps to exactly one kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
+    /// Invalid CLI arguments or input syntax.
     Input,
+    /// The submitted answers JSON document is invalid.
     Document,
+    /// The answers document template identity is missing, malformed, or mismatched.
     Identity,
+    /// Staged interview state is missing, invalid, or conflicts with the request.
     Staged,
+    /// Resolving, fetching, or loading the template source failed.
     Source,
+    /// Replaying prior answers or staged submissions failed.
     Replay,
+    /// Target file or directory conflicts prevent applying the template.
     Conflict,
+    /// Template rendering or injection failed.
     Render,
+    /// A template hook failed to run or exited non-zero.
     Hook,
+    /// Multiple templates matched and the selection is ambiguous.
     Ambiguous,
     /// A `--like` seed selector could not be honoured (unknown, ambiguous,
     /// wrong-source, absent, or no project). Exit 1.
@@ -363,8 +389,11 @@ impl ErrorKind {
 /// A scripted-route failure: its kind, a message, and the commands that finish,
 /// discard, or retry the request, when there are any.
 pub struct ResultError {
+    /// The machine-readable error classification.
     pub kind: ErrorKind,
+    /// The human-readable error message.
     pub message: String,
+    /// Suggested follow-up commands to recover or continue.
     pub commands: Vec<String>,
 }
 /// The `error` result document: a `kind`, a `message`, and optional `commands`.
@@ -403,31 +432,51 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     ))
     .expect("embedded protocol schema")
 });
+/// Errors returned when validating and submitting an answers document.
 #[derive(Debug, thiserror::Error)]
 pub enum SubmitDocumentError {
+    /// The answers document failed JSON, shape, or identity checks.
     #[error(transparent)]
     Document(#[from] AnswersDocumentError),
 
+    /// Evaluating the interview with the submitted answers failed.
     #[error(transparent)]
     Evaluation(#[from] EvalError),
 }
 
+/// Errors returned when parsing or verifying an external answers document.
 #[derive(Debug, thiserror::Error)]
 pub enum AnswersDocumentError {
+    /// The input text is not valid JSON.
     #[error("invalid JSON: {message}")]
-    Json { message: String },
+    Json {
+        /// The JSON parser error message.
+        message: String,
+    },
 
+    /// The JSON value does not match the expected answers envelope shape.
     #[error("invalid answers document: {message}")]
-    Shape { message: String },
+    Shape {
+        /// Description of the structural validation error.
+        message: String,
+    },
 
+    /// The answers document omits the required `template` member.
     #[error("answers document has no template identity")]
     MissingIdentity,
 
+    /// The `template` member is not a non-empty string.
     #[error("answers document template must be a non-empty string")]
     MalformedIdentity,
 
+    /// The declared `template` does not match the expected template.
     #[error("answers template {declared:?} does not match expected template {expected:?}")]
-    TemplateMismatch { declared: String, expected: String },
+    TemplateMismatch {
+        /// The template string declared in the answers document.
+        declared: String,
+        /// The expected formal template string.
+        expected: String,
+    },
 }
 
 /// Verify an answers envelope before admitting document question values.
@@ -529,12 +578,18 @@ fn parse_and_verify(
 /// document, or the same batch with the rejections of a refused document.
 #[allow(clippy::large_enum_variant)]
 pub enum DocumentStep<'a> {
+    /// The submission was accepted and the interview advanced.
     Accepted {
+        /// The next interview state.
         interview: Interview<'a>,
+        /// The accepted answer map to persist in the staged record.
         submission: IndexMap<String, Value>,
     },
+    /// The submission was rejected and the same batch remains pending.
     Rejected {
+        /// The pending batch returned for another attempt.
         pending: Box<Pending<'a>>,
+        /// Per-question validation rejections.
         rejections: Rejections,
     },
 }
@@ -588,27 +643,39 @@ pub fn answer_document_headless<'a>(
     let verified = parse_and_verify(expected_template, text)?;
     Ok(answer_headless(template, interview, verified.raw)?)
 }
+/// Returns the embedded interview protocol JSON Schema.
 pub fn protocol_schema() -> &'static Value {
     &SCHEMA
 }
 
+/// Outcome of driving an interview headlessly with a single answers document.
 #[allow(clippy::large_enum_variant)]
 pub enum Headless<'a> {
+    /// The interview finished and produced completed outputs.
     Completed {
+        /// The completed interview outputs.
         completed: Completed,
+        /// The answer batches accepted along the way.
         accepted: Vec<IndexMap<String, Value>>,
     },
+    /// The interview stopped at a batch that rejected or lacked required answers.
     Pending {
+        /// The pending batch requiring further input.
         pending: Box<Pending<'a>>,
+        /// Validation rejections from the pending batch.
         rejections: Rejections,
+        /// Answer batches accepted prior to the pending batch.
         accepted: Vec<IndexMap<String, Value>>,
     },
     /// A flow `stop`/`abort` ended the interview.
     Ended {
+        /// Details of the flow `stop` or `abort` step that ended the interview.
         ended: Ended,
+        /// Answer batches accepted before the interview ended.
         accepted: Vec<IndexMap<String, Value>>,
     },
 }
+/// Drives an interview through one or more batches using a single raw answers map.
 pub fn answer_headless<'a>(
     template: &Template,
     mut interview: Interview<'a>,

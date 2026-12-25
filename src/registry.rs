@@ -9,23 +9,35 @@ use std::{
     sync::LazyLock,
 };
 
+/// Registry layer that owns or contributed a template entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Layer {
+    /// System-wide read-only registry layer.
     System,
+    /// Writable per-user registry layer.
     User,
+    /// Project-local alias registry layer.
     Local,
+    /// Template discovered on disk without a persisted registry entry.
     Discovered,
 }
+/// A single template entry stored in a registry file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
+    /// Short display name declared by the template manifest.
     pub name: String,
+    /// Template source URL or local directory path.
     pub source: String,
+    /// Optional Git branch, tag, or commit ref recorded for the template.
     #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
+    /// Resolved Git commit hash or content digest for the installed revision.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// Local filesystem path to the installed template directory.
     pub path: PathBuf,
+    /// User-defined or local aliases that resolve to this entry.
     #[serde(default)]
     pub aliases: Vec<String>,
     /// The approved executable-surface digest. Approval authorizes the
@@ -42,8 +54,10 @@ pub struct Entry {
     #[serde(skip)]
     pub denied: bool,
 }
+/// Parsed contents of a single YAML template registry file.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RegistryFile {
+    /// Template entries keyed by formal template name.
     #[serde(default)]
     pub templates: IndexMap<String, Entry>,
     #[serde(skip)]
@@ -54,53 +68,92 @@ struct FieldPresence {
     aliases: bool,
     approval: bool,
 }
+/// A template entry produced after merging registry layers and discovery.
 #[derive(Debug, Clone)]
 pub struct Listed {
+    /// Canonical formal identifier for the template entry.
     pub formal_name: String,
+    /// Merged registry entry metadata.
     pub entry: Entry,
+    /// Highest-precedence registry layer that provided or overrides this entry.
     pub layer: Layer,
     /// The effective approval digest for this entry, after layer merge.
     pub approval: Option<ReviewDigest>,
 }
+/// Combined view of templates merged across layers and directory discovery.
 #[derive(Debug, Clone, Default)]
 pub struct Registry {
+    /// Effective template entries keyed by formal name.
     pub entries: IndexMap<String, Listed>,
 }
+/// A template entry resolved by alias, short name, or formal name.
 #[derive(Debug, Clone)]
 pub struct Resolved {
+    /// Canonical formal identifier for the resolved template.
     pub formal_name: String,
+    /// Merged registry entry metadata.
     pub entry: Entry,
+    /// Highest-precedence layer that supplied this entry.
     pub layer: Layer,
     /// The effective approval digest for this entry, after layer merge.
     pub approval: Option<ReviewDigest>,
 }
+/// Errors returned when loading, validating, modifying, or saving a registry.
 #[derive(Debug, thiserror::Error)]
 pub enum RegistryError {
+    /// An I/O error occurred while reading or writing a registry file or directory.
     #[error("{path}: {source}")]
     Io {
+        /// Path associated with the failing I/O operation.
         path: PathBuf,
+        /// Underlying standard I/O error.
         #[source]
         source: std::io::Error,
     },
+    /// A YAML or JSON parsing error occurred for a registry or manifest file.
     #[error("{path}: {message}")]
-    Parse { path: PathBuf, message: String },
-    #[error("{path}{instance_path}: {message}")]
-    Schema {
+    Parse {
+        /// Path to the file that failed to parse.
         path: PathBuf,
-        instance_path: String,
+        /// Parser error details.
         message: String,
     },
+    /// A registry file failed validation against the embedded JSON Schema.
+    #[error("{path}{instance_path}: {message}")]
+    Schema {
+        /// Path to the file that failed schema validation.
+        path: PathBuf,
+        /// JSON Pointer to the invalid field within the document.
+        instance_path: String,
+        /// Schema validation failure details.
+        message: String,
+    },
+    /// An alias duplicates another alias or an existing formal template name.
     #[error("alias {alias} conflicts with {formal}")]
-    AliasConflict { alias: String, formal: String },
+    AliasConflict {
+        /// Conflicting alias string.
+        alias: String,
+        /// Formal name of the template declaring the conflicting alias.
+        formal: String,
+    },
+    /// The requested template formal name or alias does not exist in the registry.
     #[error("template not found: {0}")]
     NotFound(String),
 }
+/// Errors returned when resolving a template name against a `Registry`.
 #[derive(Debug, thiserror::Error)]
 pub enum ResolveError {
+    /// No template matched the requested alias, short name, or formal name.
     #[error("template not found: {0}")]
     NotFound(String),
+    /// Multiple templates share the requested short name.
     #[error("ambiguous template name: {name}")]
-    Ambiguous { name: String, matches: Vec<String> },
+    Ambiguous {
+        /// Ambiguous short name that was queried.
+        name: String,
+        /// Formal names of all matching templates.
+        matches: Vec<String>,
+    },
 }
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     serde_norway::from_str(include_str!(
@@ -109,6 +162,7 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     .expect("embedded registry schema")
 });
 impl RegistryFile {
+    /// Load and schema-validate a registry file for `layer`, returning an empty file if absent.
     pub fn load(path: &Path, layer: Layer) -> Result<Self, RegistryError> {
         let text = match fs::read_to_string(path) {
             Ok(text) => text,
@@ -203,6 +257,7 @@ impl RegistryFile {
             Ok(file)
         }
     }
+    /// Return a copy with `entries` inserted or updated, preserving existing aliases and approvals when omitted.
     pub fn add(&self, entries: impl IntoIterator<Item = (String, Entry)>) -> Self {
         let mut next = self.clone();
         for (formal, mut entry) in entries {
@@ -225,6 +280,7 @@ impl RegistryFile {
         }
         next
     }
+    /// Return a copy with `formal`'s recorded commit updated to `commit`.
     pub fn set_commit(&self, formal: &str, commit: String) -> Result<Self, RegistryError> {
         let mut next = self.clone();
         next.templates
@@ -266,6 +322,7 @@ impl RegistryFile {
             .approval = granted;
         Ok(next)
     }
+    /// Return a copy with `formal` removed from the registry.
     pub fn remove(&self, formal: &str) -> Result<Self, RegistryError> {
         let mut next = self.clone();
         next.templates
@@ -274,6 +331,7 @@ impl RegistryFile {
         next.presence.shift_remove(formal);
         Ok(next)
     }
+    /// Return a copy with `alias` added to `formal` if not already present.
     pub fn add_alias(&self, formal: &str, alias: &str) -> Result<Self, RegistryError> {
         let mut next = self.clone();
         let entry = next
@@ -292,6 +350,7 @@ impl RegistryFile {
             .aliases = true;
         Ok(next)
     }
+    /// Return a copy with `alias` removed from whichever entry declares it.
     pub fn remove_alias(&self, alias: &str) -> Result<Self, RegistryError> {
         let mut next = self.clone();
         let (formal, entry) = next
@@ -309,6 +368,7 @@ impl RegistryFile {
             .aliases = true;
         Ok(next)
     }
+    /// Schema-validate and atomically persist this registry file to `path`.
     pub fn write_atomic(&self, path: &Path) -> Result<(), RegistryError> {
         let mut value = serde_json::to_value(self).map_err(|e| RegistryError::Parse {
             path: path.into(),
@@ -379,6 +439,7 @@ struct LocalEntry {
     aliases: Vec<String>,
 }
 impl Registry {
+    /// Merge system, user, and local registry layers and verify there are no alias conflicts.
     pub fn merge(
         system: &RegistryFile,
         user: &RegistryFile,
@@ -438,6 +499,7 @@ impl Registry {
         result.check_aliases()?;
         Ok(result)
     }
+    /// Apply local-layer aliases to entries already in `self` and return any `(alias, formal)` pairs for missing templates.
     pub fn apply_local_aliases(
         &mut self,
         local: &RegistryFile,
@@ -464,6 +526,7 @@ impl Registry {
         self.check_aliases()?;
         Ok(missing)
     }
+    /// Verify that no alias duplicates another alias or any formal template name in `self`.
     pub fn check_aliases(&self) -> Result<(), RegistryError> {
         let mut used = IndexMap::new();
         for (formal, entry) in &self.entries {
@@ -480,6 +543,7 @@ impl Registry {
         }
         Ok(())
     }
+    /// Scan `paths` for unregistered template directories containing `template.yml`, skipping `user_data/repos`.
     pub fn discover(&mut self, paths: &[PathBuf], user_data: &Path) -> Result<(), RegistryError> {
         for root in paths {
             let dirs = match fs::read_dir(root) {
@@ -550,6 +614,7 @@ impl Registry {
         }
         self.check_aliases()
     }
+    /// Resolve `name` by alias first, then unique short name, then formal name.
     pub fn resolve(&self, name: &str) -> Result<Resolved, ResolveError> {
         let aliases: Vec<_> = self
             .entries

@@ -29,11 +29,15 @@ pub use replay::{UpdateDrive, drive_update, drive_update_resume};
 /// Whether an apply wrote its repository's record.
 #[derive(Debug)]
 pub enum RecordOutcome {
+    /// The applied record was written at the given repository-relative path.
     Written(String),
+    /// No applied record was written because the target is not inside a git repository.
     NotGit,
+    /// No applied record was written because no record identity was attached to the plan.
     Internal,
 }
 
+/// Validates and returns the repository-relative applied record path under `root`.
 pub fn validate_record_path(root: &std::path::Path) -> Result<String, ProjectError> {
     project::record_relative(root)
 }

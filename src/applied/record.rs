@@ -76,6 +76,7 @@ impl RepoPath {
         self.0 == "."
     }
 
+    /// Returns the repository-relative path as a string slice.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -102,6 +103,7 @@ impl CommitId {
         }
     }
 
+    /// Returns the lowercase 40-hex commit id as a string slice.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -112,6 +114,7 @@ impl CommitId {
 pub struct ContentDigest(String);
 
 impl ContentDigest {
+    /// Parses a lowercase 64-hex SHA-256 content digest.
     pub fn parse(text: &str) -> Result<Self, RecordError> {
         if text.len() == 64
             && text
@@ -124,6 +127,7 @@ impl ContentDigest {
         }
     }
 
+    /// Returns the lowercase SHA-256 digest as a string slice.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -162,12 +166,14 @@ impl FrozenNow {
         Self(instant, text)
     }
 
+    /// Parses a zoned date-time string into a frozen instant.
     pub fn parse(text: &str) -> Result<Self, RecordError> {
         text.parse::<jiff::ZonedDateTime>()
             .map(|instant| Self(instant, text.to_owned()))
             .map_err(|_| RecordError::Instant(text.to_owned()))
     }
 
+    /// Returns the underlying zoned date-time value.
     pub fn get(&self) -> &jiff::ZonedDateTime {
         &self.0
     }
@@ -186,7 +192,9 @@ pub enum Origin {
     Toha,
     /// A file Toha edits inside, owning the listed region keys and JSON paths.
     Edit {
+        /// Region keys owned by Toha in this file.
         regions: Vec<String>,
+        /// JSON paths owned by Toha in this file.
         values: Vec<String>,
     },
     /// A file a hook created or changed.
@@ -213,29 +221,35 @@ impl PathOwnership {
         }
     }
 
+    /// Attaches the captured git blob object id when the origin is not `Origin::Edit`.
     pub fn with_blob(mut self, blob: gix::ObjectId) -> Self {
         if !matches!(self.origin, Origin::Edit { .. }) {
             self.blob = Some(blob);
         }
         self
     }
+    /// Attaches the captured git tree entry mode when the origin is not `Origin::Edit`.
     pub fn with_mode(mut self, mode: gix::objs::tree::EntryKind) -> Self {
         if !matches!(self.origin, Origin::Edit { .. }) {
             self.mode = Some(mode);
         }
         self
     }
+    /// Returns the captured git tree entry mode, if recorded.
     pub fn mode(&self) -> Option<gix::objs::tree::EntryKind> {
         self.mode
     }
+    /// Returns the captured git blob object id, if recorded.
     pub fn blob(&self) -> Option<gix::ObjectId> {
         self.blob
     }
 
+    /// Returns the target-relative path of this entry.
     pub fn path(&self) -> &TargetPath {
         &self.path
     }
 
+    /// Returns the ownership origin recorded for this path.
     pub fn origin(&self) -> &Origin {
         &self.origin
     }
@@ -369,8 +383,11 @@ pub struct Application {
     revision: Revision,
     target: RepoPath,
     generated: FrozenNow,
+    /// Part names selected for this application.
     pub parts: Vec<String>,
+    /// Recorded interview answers keyed by question id.
     pub answers: BTreeMap<String, Value>,
+    /// Recorded context values keyed by variable name.
     pub context: BTreeMap<String, Value>,
     paths: Vec<PathOwnership>,
     pub(crate) files: BTreeMap<String, (gix::ObjectId, gix::objs::tree::EntryKind)>,
@@ -403,6 +420,7 @@ impl fmt::Debug for Application {
 }
 
 impl Application {
+    /// Creates a new application entry from its template identity, inputs, and owned paths.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         template: String,
@@ -456,24 +474,31 @@ impl Application {
                     .unwrap_or(crate::inject::MarkerStyle::line("#"))
             })
     }
+    /// Returns the formal template reference string.
     pub fn template(&self) -> &str {
         &self.template
     }
+    /// Returns the normalized template source identity.
     pub fn source(&self) -> &str {
         &self.source
     }
+    /// Returns the template revision recorded for this application.
     pub fn revision(&self) -> &Revision {
         &self.revision
     }
+    /// Returns the target directory path relative to the repository root.
     pub fn target(&self) -> &RepoPath {
         &self.target
     }
+    /// Returns the frozen render timestamp for this application.
     pub fn generated(&self) -> &FrozenNow {
         &self.generated
     }
+    /// Returns the captured path ownership entries for this application.
     pub fn paths(&self) -> &[PathOwnership] {
         &self.paths
     }
+    /// Returns the recorded answers wrapped as a single submission map.
     pub fn submissions(&self) -> Vec<IndexMap<String, Value>> {
         vec![
             self.answers
@@ -482,6 +507,7 @@ impl Application {
                 .collect(),
         ]
     }
+    /// Serializes this application entry to its JSON value representation.
     pub fn to_value(&self) -> Value {
         let mut paths = serde_json::Map::new();
         for entry in &self.paths {
@@ -678,9 +704,11 @@ impl AppliedRecord {
         }
         Ok(Self { applications, line })
     }
+    /// Returns the application entries recorded in this file.
     pub fn applications(&self) -> &[Application] {
         &self.applications
     }
+    /// Inserts or replaces the application matching the same target and source, keeping entries sorted.
     pub fn replace(&mut self, app: Application) {
         self.applications
             .retain(|a| a.target != app.target || a.source != app.source);
@@ -698,6 +726,7 @@ impl AppliedRecord {
             self.line
         }
     }
+    /// Validates and serializes the applied record to pretty-printed JSON bytes with a trailing newline.
     pub fn to_json_bytes(&self) -> Result<Vec<u8>, RecordError> {
         let mut applications: Vec<_> = self.applications.iter().collect();
         applications.sort_by(|a, b| (&a.target, &a.source).cmp(&(&b.target, &b.source)));
@@ -735,6 +764,7 @@ pub(crate) struct CapturedBlob {
 fn git_error(err: impl fmt::Display) -> RecordError {
     RecordError::Git(err.to_string())
 }
+/// Extracts the versionless source identity from a formal template reference.
 pub fn source_identity(formal: &str) -> String {
     if formal.starts_with('/')
         || formal.starts_with('\\')
@@ -752,28 +782,50 @@ pub fn source_identity(formal: &str) -> String {
     }
 }
 
+/// Errors returned when parsing, validating, or reading an applied record.
 #[derive(Debug, thiserror::Error)]
 pub enum RecordError {
+    /// The record bytes are not valid JSON.
     #[error("applied record is not valid JSON (line {line}, column {column})", line=.0.line(), column=.0.column())]
     Json(#[source] serde_json::Error),
+    /// The record fails JSON Schema validation at the given JSON pointer.
     #[error("applied record fails its schema at {0}")]
     Schema(String),
+    /// The record contains more than one entry for the same target and source.
     #[error("applied record repeats a source and target pair")]
     Duplicate,
+    /// The declared `source` field does not match the formal `template` reference.
     #[error("record source {declared} does not match template {template}")]
-    Source { template: String, declared: String },
+    Source {
+        /// The formal template reference.
+        template: String,
+        /// The declared source identity.
+        declared: String,
+    },
+    /// A recorded git commit id is not a valid 40-hex SHA-1.
     #[error("invalid template commit: {0}")]
     Commit(String),
+    /// A recorded content digest is not a valid lowercase 64-hex SHA-256.
     #[error("invalid content digest: {0}")]
     ContentDigest(String),
+    /// An application entry specifies both `commit` and `content_digest`.
     #[error("application cannot carry both a commit and content digest")]
     ConflictingRevision,
+    /// A recorded render timestamp cannot be parsed.
     #[error("invalid render instant: {0}")]
     Instant(String),
+    /// A recorded target or repository path is invalid.
     #[error("invalid record path {path}: {message}")]
-    Path { path: String, message: String },
+    Path {
+        /// The invalid path string.
+        path: String,
+        /// The validation error message.
+        message: String,
+    },
+    /// No application entry was found for the requested template source.
     #[error("no application of {0}; use apply TEMPLATE PATH --baseline to re-baseline")]
     Unknown(String),
+    /// Reading git state or files for the applied record failed.
     #[error("cannot read applied record: {0}")]
     Git(String),
 }

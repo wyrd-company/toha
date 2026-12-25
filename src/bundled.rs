@@ -36,8 +36,11 @@ static DEMO: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/docs/examples/demo
 /// entry; never consulted by resolution.
 #[derive(Debug)]
 pub struct BundledRow {
+    /// Reserved formal name of the bundled demo template.
     pub formal: &'static str,
+    /// Short name declared by the bundled demo template.
     pub short: &'static str,
+    /// Always `false`, because the bundled demo carries no approval digest.
     pub trusted: bool,
 }
 

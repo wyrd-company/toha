@@ -9,12 +9,15 @@ use std::{
     sync::LazyLock,
 };
 
+/// Validated identifier for a reusable configuration preset.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PresetName(String);
 impl PresetName {
+    /// Validate and construct a `PresetName` from `value`.
     pub fn parse(value: &str) -> Result<Self, String> {
         Id::parse(value).map(|_| Self(value.into()))
     }
+    /// Return the underlying preset name string slice.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -24,61 +27,103 @@ impl fmt::Display for PresetName {
         self.0.fmt(f)
     }
 }
+/// Source of a template question's default value in configuration.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DefaultSource {
+    /// Reference to a named entry in `presets`.
     Ref(PresetName),
+    /// Inline literal JSON value.
     Literal(Value),
 }
+/// Configuration layer from which an entry originated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigLayer {
+    /// System-wide configuration file.
     System,
+    /// Per-user configuration file.
     User,
+    /// Project-local configuration file.
     Local,
 }
+/// Provenance of a configuration entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigOrigin {
+    /// Layer that defined the entry.
     pub layer: ConfigLayer,
+    /// Path to the configuration file that defined the entry.
     pub path: PathBuf,
 }
+/// A configuration value paired with the layer and file that supplied it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfigEntry<T> {
+    /// Effective configuration value.
     pub value: T,
+    /// Layer and file path where this value was defined.
     pub origin: ConfigOrigin,
 }
 
+/// Explicit filesystem locations used to load layered configuration.
 #[derive(Debug, Clone)]
 pub struct ConfigPaths {
+    /// Path to the system configuration file.
     pub system_config: PathBuf,
+    /// Path to the user configuration file.
     pub user_config: PathBuf,
+    /// Optional explicit path overriding the project-local configuration file.
     pub local_config_override: Option<PathBuf>,
+    /// Default system templates data directory.
     pub system_data: PathBuf,
+    /// Default user templates data directory.
     pub user_data: PathBuf,
+    /// Cache directory path.
     pub cache: PathBuf,
+    /// User home directory used for tilde (`~`) expansion.
     pub home: PathBuf,
 }
+/// Merged configuration resolved across system, user, and local layers.
 #[derive(Debug, Clone)]
 pub struct Config {
+    /// Ordered search paths for discovering local, user, and system templates.
     pub templates_paths: Vec<PathBuf>,
+    /// Search paths contributed by the local configuration layer.
     pub local_templates_paths: Vec<PathBuf>,
+    /// Named preset values keyed by `PresetName`.
     pub presets: IndexMap<PresetName, ConfigEntry<Value>>,
+    /// Per-template question default sources keyed by formal template name and question `Id`.
     pub template_defaults: IndexMap<String, IndexMap<Id, ConfigEntry<DefaultSource>>>,
+    /// Short host prefix mappings (for example `gh`) to base repository URLs.
     pub hosts: IndexMap<String, String>,
+    /// Filename used when searching the working directory for local configuration.
     pub local_config_name: String,
 }
+/// Errors returned while reading, parsing, or schema-validating configuration files.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
+    /// An I/O error occurred while reading a configuration file.
     #[error("{path}: {source}")]
     Io {
+        /// Path to the configuration file that could not be read.
         path: PathBuf,
+        /// Underlying standard I/O error.
         #[source]
         source: std::io::Error,
     },
+    /// A configuration file failed YAML parsing or semantic validation.
     #[error("{path}: {message}")]
-    Parse { path: PathBuf, message: String },
+    Parse {
+        /// Path to the invalid configuration file.
+        path: PathBuf,
+        /// Parser or validation error message.
+        message: String,
+    },
+    /// A configuration file failed validation against the embedded JSON Schema.
     #[error("{path}{instance_path}: {message}")]
     Schema {
+        /// Path to the configuration file that failed schema validation.
         path: PathBuf,
+        /// JSON Pointer to the invalid field within the document.
         instance_path: String,
+        /// Schema validation failure details.
         message: String,
     },
 }
@@ -154,6 +199,7 @@ fn paths(layer: &Layer, file: &Path, default: PathBuf, home: &Path) -> Vec<PathB
         |values| values.iter().map(|v| path(v, file, home)).collect(),
     )
 }
+/// Load and merge system, user, and local configuration files for `dirs` and `cwd`.
 pub fn load(dirs: &ConfigPaths, cwd: &Path) -> Result<Config, ConfigError> {
     let system = read(&dirs.system_config, "shared-config")?;
     let user = read(&dirs.user_config, "shared-config")?;

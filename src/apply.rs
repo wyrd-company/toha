@@ -2,6 +2,8 @@
 // relationships:
 //   implements: architecture
 // ---
+//! Applying a rendered `Plan` to a target directory, including writes, edits, git setup, and hooks.
+
 use crate::{
     git_target::{GitReport, GitTargetError},
     hook::{HookError, HookOutcome, HookResults, HookRunner, decode},
@@ -16,9 +18,12 @@ use crate::{
 #[cfg(test)]
 use std::path::Path;
 use std::{fmt, fs, io::Write, path::PathBuf};
+/// Flags controlling conflict handling and hook trust during `Plan::apply`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ApplyOptions {
+    /// Overwrite conflicting files and drifted managed regions.
     pub force: bool,
+    /// Permit hooks in the plan to execute.
     pub trusted: bool,
 }
 /// One hook that ran to completion during a successful apply: its id when the
@@ -27,22 +32,33 @@ pub struct ApplyOptions {
 /// streams never appear here, so no hook output bytes leave the apply.
 #[derive(Debug, Clone)]
 pub struct HookReport {
+    /// Declared result identifier of the hook, if any.
     pub id: Option<Id>,
+    /// Process exit code, or `None` if terminated by a signal.
     pub exit_code: Option<i32>,
+    /// Whether the hook exited with success.
     pub success: bool,
 }
+/// Outcome of calling `Plan::apply` or `Plan::apply_reporting`.
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum Applied {
+    /// Files, edits, git setup, and hooks were applied to the target.
     Written {
+        /// Target-relative paths of files and directories written during this apply.
         files: Vec<TargetPath>,
+        /// Outcome of writing the applied template record.
         record: crate::applied::RecordOutcome,
+        /// Total number of hooks executed.
         hooks_run: usize,
+        /// Per-hook execution reports in run order.
         hooks: Vec<HookReport>,
+        /// Rendered after-apply message, if any.
         after_apply: Option<String>,
         /// What the apply did for the template's `git` question, when reached.
         git: Option<GitReport>,
     },
+    /// The plan contains hooks and was not marked `trusted`; returns the unapplied `Plan`.
     NeedsTrust(Plan),
 }
 /// One indented target path per line, each after a line break.
@@ -66,27 +82,41 @@ struct EditedTarget {
     image: Option<Vec<u8>>,
     whole_file: Option<usize>,
 }
+/// Errors that can abort `Plan::apply` or `Plan::apply_reporting`.
 #[derive(Debug, thiserror::Error)]
 pub enum ApplyError {
+    /// One or more target files already exist and `force` is false.
     #[error("conflicting files:{}", conflict_lines(.0))]
     Conflicts(Vec<TargetPath>),
+    /// An I/O error creating directories, reading, or writing target files.
     #[error("{path}: {source}")]
     Io {
+        /// Filesystem path associated with the error.
         path: PathBuf,
+        /// Underlying operating system error.
         source: std::io::Error,
     },
+    /// A target path or hook working directory traverses a symbolic link.
     #[error("target path contains symlink: {0}")]
     Symlink(TargetPath),
+    /// A hook exited unsuccessfully without `allow_failure`.
     #[error("hook {index} failed: {hook:?}, outcome: {outcome:?}")]
     Hook {
+        /// Zero-based index of the hook in the plan.
         index: usize,
+        /// Planned hook that failed.
         hook: PlannedHook,
+        /// Process outcome without captured byte streams in `Debug`.
         outcome: HookOutcome,
     },
+    /// Spawning or waiting on a hook process failed.
     #[error("hook {index} failed: {hook:?}: {source}")]
     HookIo {
+        /// Zero-based index of the hook in the plan.
         index: usize,
+        /// Planned hook that failed to launch.
         hook: PlannedHook,
+        /// Underlying hook runner error.
         source: HookError,
     },
     /// A deferred hook or after-apply message failed to render, or its deferred
@@ -102,7 +132,12 @@ pub enum ApplyError {
     Region(#[from] RegionError),
     /// A user-section marker or ownership overlap could not be resolved.
     #[error("user sections in {path}: {message}")]
-    UserSections { path: TargetPath, message: String },
+    UserSections {
+        /// Target file containing invalid or overlapping user sections.
+        path: TargetPath,
+        /// Diagnostic describing the user-section failure.
+        message: String,
+    },
     /// A JSON-family edit could not be resolved against the target.
     #[error("{0}")]
     Json(#[from] JsonEditError),
@@ -110,8 +145,11 @@ pub enum ApplyError {
     /// the hook index, its id, and the fault's position.
     #[error("hook {index} `{id}` output: {fault}")]
     HookOutput {
+        /// Zero-based index of the hook in the plan.
         index: usize,
+        /// Declared result identifier of the hook.
         id: Id,
+        /// Byte-free description of the decoding or JSON parse fault.
         fault: OutputFault,
     },
     /// The applied record could not be captured or written.
@@ -143,11 +181,19 @@ impl From<crate::stop::Stopped> for ApplyError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OutputFault {
     /// The captured stream was not valid UTF-8, first invalid at `valid_up_to`.
-    NotUtf8 { valid_up_to: usize },
+    NotUtf8 {
+        /// Byte index of the first invalid UTF-8 sequence.
+        valid_up_to: usize,
+    },
     /// `parse: json` on an exit-0 hook whose stdout was empty.
     Empty,
     /// `parse: json` on an exit-0 hook whose stdout was not valid JSON.
-    NotJson { line: usize, column: usize },
+    NotJson {
+        /// One-based line number of the JSON syntax error.
+        line: usize,
+        /// One-based column number of the JSON syntax error.
+        column: usize,
+    },
 }
 impl fmt::Display for OutputFault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -169,6 +215,7 @@ impl fmt::Display for OutputFault {
     }
 }
 impl Plan {
+    /// Applies this plan to `target` using `options` and `runner`, returning the outcome.
     // `ApplyError::Hook` intentionally carries the planned hook and its outcome
     // for diagnostics; the crate accepts the resulting large `Err`, as elsewhere.
     #[allow(clippy::result_large_err)]

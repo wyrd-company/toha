@@ -15,35 +15,55 @@ pub(crate) use credentials::{Supplied, current_resolver};
 mod ssh_key;
 pub use ssh_key::{SshKey, SshKeyError, with_ssh_key};
 pub(crate) use ssh_key::{current_ssh_key, for_remote as ssh_key_for_remote};
+/// Mapping from short host prefixes (such as `gh`) to base Git repository URLs.
 pub type Hosts = IndexMap<String, String>;
+/// Parsed target specification for a template source or named lookup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Address {
+    /// Remote or local Git repository with optional ref and subdirectory path.
     Git {
+        /// Repository URL or local `file://` URL.
         repo: String,
+        /// Optional branch, tag, or commit reference following `@`.
         reference: Option<String>,
+        /// Optional subdirectory path within the repository following `#`.
         path: Option<String>,
     },
+    /// Canonicalized local filesystem directory path.
     Folder(PathBuf),
+    /// Unqualified template alias, short name, or formal name.
     Name(String),
 }
+/// Classification of the Git reference checked out during a fetch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefKind {
+    /// Named Git branch.
     Branch,
+    /// Named Git tag.
     Tag,
+    /// Explicit commit hash.
     Commit,
+    /// Repository's default branch when no reference was specified.
     DefaultBranch,
 }
+/// Metadata describing a completed Git template fetch.
 #[derive(Debug, Clone)]
 pub struct Fetched {
+    /// Full 40-character hexadecimal commit hash checked out at `HEAD`.
     pub commit: String,
+    /// Kind of Git reference that was resolved.
     pub reference_kind: RefKind,
 }
+/// Errors returned while parsing template addresses or fetching Git sources.
 #[derive(Debug, thiserror::Error)]
 pub enum SourceError {
+    /// Input string or address could not be parsed or refused an inline password.
     #[error("invalid template address: {0}")]
     Address(String),
+    /// Filesystem I/O error with its associated path.
     #[error("{0}: {1}")]
     Io(PathBuf, #[source] std::io::Error),
+    /// Git operation failed while inspecting or cloning a repository.
     #[error("git fetch failed: {0}")]
     Git(String),
     /// The operation's [stop signal](crate::stop) fired.
@@ -85,6 +105,7 @@ fn split_git(value: &str) -> Result<(&str, Option<String>, Option<String>), Sour
     }
     Ok((repo, reference, path))
 }
+/// Parse `arg` into a Git address, local folder path, or template name using `hosts`, `cwd`, and `home`.
 pub fn parse(arg: &str, hosts: &Hosts, cwd: &Path, home: &Path) -> Result<Address, SourceError> {
     if arg.contains("://") || arg.starts_with("git@") {
         if has_password(arg) {
@@ -143,6 +164,7 @@ pub fn parse(arg: &str, hosts: &Hosts, cwd: &Path, home: &Path) -> Result<Addres
     Ok(Address::Name(arg.into()))
 }
 impl Address {
+    /// Return the normalized formal template identifier for this address using `hosts`.
     pub fn formal_name(&self, hosts: &Hosts) -> String {
         match self {
             Self::Name(name) => name.clone(),
@@ -286,12 +308,14 @@ pub(crate) fn redacted(message: &str, repo: &str) -> String {
     }
     message
 }
+/// Return the cache directory path where `address` at `commit` is stored under `cache`.
 pub fn cache_path(cache: &Path, address: &Address, hosts: &Hosts, commit: &str) -> PathBuf {
     cache
         .join("sources")
         .join(install_key(&address.formal_name(hosts)))
         .join(commit)
 }
+/// Convert a formal template name into a filesystem-safe directory key.
 pub fn install_key(formal: &str) -> String {
     formal
         .split('#')

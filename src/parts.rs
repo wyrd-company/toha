@@ -13,11 +13,15 @@ use serde::{Deserialize, Serialize};
 /// Part flags and the copied selection they modify. Kept in staged interviews.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Selection {
+    /// Part names explicitly enabled with `--with`.
     pub with: Vec<String>,
+    /// Part names explicitly excluded with `--without`.
     pub without: Vec<String>,
+    /// Previously selected parts carried over from a staged or baseline interview.
     pub base: Option<Vec<String>>,
 }
 impl Selection {
+    /// Returns whether any `--with` or `--without` flag was supplied.
     pub fn is_present(&self) -> bool {
         !self.with.is_empty() || !self.without.is_empty()
     }

@@ -27,8 +27,13 @@ pub struct Project {
 /// Whether a target is clean, or the repository-relative paths that are not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cleanliness {
+    /// The target and applied record have no uncommitted or untracked changes.
     Clean,
-    Dirty { paths: Vec<RepoPath> },
+    /// One or more repository-relative paths under the target or record are dirty.
+    Dirty {
+        /// Repository-relative paths with uncommitted or untracked changes.
+        paths: Vec<RepoPath>,
+    },
 }
 
 impl Project {
@@ -161,6 +166,7 @@ impl Project {
     pub fn record_relative(&self) -> Result<String, ProjectError> {
         record_relative(self.repo.workdir().ok_or(ProjectError::Bare)?)
     }
+    /// Returns the absolute filesystem path to the repository's applied record file.
     pub fn record_path(&self) -> Result<std::path::PathBuf, ProjectError> {
         Ok(self
             .repo
@@ -168,6 +174,7 @@ impl Project {
             .ok_or(ProjectError::Bare)?
             .join(self.record_relative()?))
     }
+    /// Reads and validates the repository's applied record, returning an empty record if none exists.
     pub fn read_record(&self) -> Result<AppliedRecord, ProjectError> {
         let path = self.record_path()?;
         match std::fs::read(&path) {
@@ -196,9 +203,11 @@ impl Project {
             Err(e) => Err(ProjectError::Io(format!("{}: {e}", path.display()))),
         }
     }
+    /// Returns all application entries stored in the repository's applied record.
     pub fn applications(&self) -> Result<Vec<Application>, ProjectError> {
         Ok(self.read_record()?.applications().to_vec())
     }
+    /// Reconstructs transient base file entries and region markers for `application` from `plan`.
     pub fn restore_base(
         &self,
         application: &mut Application,
@@ -206,6 +215,7 @@ impl Project {
     ) -> Result<(), ProjectError> {
         super::capture::restore_base(self, application, plan).map_err(ProjectError::Record)
     }
+    /// Returns the installed application for `source` at this project's target, or an error if absent.
     pub fn application(&self, source: &str) -> Result<Application, ProjectError> {
         self.applications()?
             .into_iter()
@@ -221,6 +231,7 @@ impl Project {
             .into_iter()
             .find(|a| a.target() == &self.rel && a.source() == source))
     }
+    /// Returns serialized JSON bytes of the applied record updated with `application`.
     pub fn record_bytes_with(&self, application: Application) -> Result<Vec<u8>, ProjectError> {
         let mut record = self.read_record()?;
         record.replace(application);
@@ -233,6 +244,7 @@ impl Project {
             ))
         })
     }
+    /// Atomically writes the applied record updated with `application` to disk.
     pub fn write_application(&self, application: Application) -> Result<(), ProjectError> {
         let bytes = self.record_bytes_with(application)?;
         let path = self.record_path()?;
@@ -255,6 +267,7 @@ impl Project {
             .map_err(|e| ProjectError::Io(format!("{}: {e}", path.display())))?;
         Ok(())
     }
+    /// Fails if the applied record file has uncommitted or untracked changes relative to `HEAD`.
     pub fn ensure_record_clean(&self) -> Result<(), ProjectError> {
         let relative = self.record_relative()?;
         let mut changes = self
@@ -387,22 +400,31 @@ fn is_not_a_repository(err: &gix::discover::upwards::Error) -> bool {
 /// diagnostic and never an answer value or a file's content.
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
+    /// Opening or discovering the git repository failed.
     #[error("cannot open the repository: {0}")]
     Open(String),
+    /// The git repository is bare and has no working tree.
     #[error("the repository has no working tree")]
     Bare,
+    /// The target directory is outside the repository working tree.
     #[error("the target is outside the repository working tree: {0}")]
     Outside(String),
+    /// Inspecting git repository status failed.
     #[error("cannot read repository status: {0}")]
     Status(String),
+    /// Updating in-memory git configuration failed.
     #[error("cannot adjust in-memory git configuration: {0}")]
     Config(String),
+    /// A repository or record path is invalid.
     #[error("invalid repository path: {0}")]
     Path(String),
+    /// A filesystem I/O error or validation failure occurred.
     #[error("{0}")]
     Io(String),
+    /// The named git remote does not exist.
     #[error("no remote named {0}")]
     RemoteMissing(String),
+    /// Parsing or validating the applied record failed.
     #[error(transparent)]
     Record(#[from] RecordError),
 }

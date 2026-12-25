@@ -2,6 +2,7 @@
 // relationships:
 //   implements: architecture
 // ---
+//! Template manifest loading, validation, and compiled representation.
 use crate::context::{
     EnvironmentAdmissionError, EnvironmentDecision, EnvironmentNeed, EnvironmentSnapshot,
     FixedEnvironmentSource, RenderOrigin,
@@ -20,10 +21,12 @@ use std::{
     sync::LazyLock,
 };
 
+/// Validated lowercase ASCII identifier used for template keys, questions, and hooks.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(transparent)]
 pub struct Id(String);
 impl Id {
+    /// Parses and validates an identifier starting with `a-z` or `_` and containing only `a-z`, `0-9`, or `_`.
     pub fn parse(value: &str) -> Result<Self, String> {
         let mut chars = value.chars();
         if !matches!(chars.next(), Some('a'..='z' | '_'))
@@ -33,6 +36,7 @@ impl Id {
         }
         Ok(Self(value.into()))
     }
+    /// Returns the identifier as a string slice.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -43,26 +47,41 @@ impl fmt::Display for Id {
     }
 }
 
+/// Loaded and validated template definition ready to drive an interview and plan generation.
 #[derive(Debug)]
 pub struct Template {
+    /// Human-readable template name from `template.yml`.
     pub name: String,
+    /// Optional description of the template from `template.yml`.
     pub description: Option<String>,
+    /// Canonical path to the directory containing source files to copy or render.
     pub source_dir: PathBuf,
+    /// Static data entries declared under `data` in `template.yml`.
     pub data: IndexMap<Id, Value>,
+    /// Ordered interview nodes executed when gathering answers.
     pub interview: Vec<Node>,
+    /// Selected template parts applied during interview execution.
     pub part_selection: crate::parts::Selection,
+    /// Canonical path to the template root directory.
     pub root: PathBuf,
     /// The single include-confinement owner for this template's file bodies,
     /// created once from the canonical `root`. It is retained so a source-tree
     /// body compiled during a later load step, and every stored `files:` body,
     /// resolves includes against the same root without a runtime loader.
     pub partials: Partials,
+    /// Dynamic `files` rules that generate output files per item in a sequence.
     pub files: Vec<FileRule>,
+    /// Explicit `directories` rules created during apply.
     pub directories: Vec<DirectoryRule>,
+    /// File modification rules from `inject` in `template.yml`.
     pub inject: Vec<InjectRule>,
+    /// Glob patterns matching source paths excluded from generation.
     pub ignore: GlobSet,
+    /// Glob patterns matching source files copied verbatim without Jinja rendering.
     pub static_files: GlobSet,
+    /// Top-level hooks executed during apply.
     pub hooks: Vec<HookNode>,
+    /// Messages displayed before and after applying the template.
     pub messages: ApplyMessages,
     /// The programs that must be on `PATH` before the interview starts, in
     /// declaration order.
@@ -138,11 +157,16 @@ impl BuiltinReads {
 /// reopening the file.
 #[derive(Debug)]
 pub struct SourceEntry {
+    /// Path relative to the template source directory.
     pub relative: PathBuf,
+    /// Full path to the source file on disk.
     pub source: PathBuf,
+    /// Compiled path-segment templates used to compute the output path.
     pub segments: Vec<Tmpl>,
+    /// Compiled or static representation of the file contents.
     pub body: SourceBody,
 }
+/// Compiled representation of a source-tree file body.
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum SourceBody {
@@ -230,6 +254,7 @@ fn collect_hook_nodes(values: &[Value], out: &mut Vec<Value>) {
     }
 }
 impl Template {
+    /// Returns the question with the given `id`, searching recursively into groups.
     pub fn question(&self, id: &Id) -> Option<&Question> {
         fn find<'a>(nodes: &'a [Node], id: &Id) -> Option<&'a Question> {
             nodes.iter().find_map(|node| match node {
@@ -247,6 +272,7 @@ impl Template {
             _ => None,
         })
     }
+    /// Returns the list of part names answered for the template's part question.
     pub fn selected_parts(&self, completed: &crate::Completed) -> Vec<String> {
         self.part_question()
             .and_then(|q| completed.answers.get(&q.id))
@@ -256,6 +282,7 @@ impl Template {
             })
             .unwrap_or_default()
     }
+    /// Returns the identifiers of all document-type questions in interview order.
     pub fn document_question_ids(&self) -> Vec<Id> {
         fn collect(nodes: &[Node], out: &mut Vec<Id>) {
             for node in nodes {
@@ -272,6 +299,7 @@ impl Template {
         collect(&self.interview, &mut ids);
         ids
     }
+    /// Returns whether any question in the interview has the given `id`.
     pub fn has_question_id(&self, id: &Id) -> bool {
         fn contains(nodes: &[Node], id: &Id) -> bool {
             nodes.iter().any(|node| match node {
@@ -283,14 +311,21 @@ impl Template {
         contains(&self.interview, id)
     }
 }
+/// A single node within a template's interview tree.
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum Node {
+    /// An interactive prompt that collects an answer.
     Question(Question),
+    /// A derived value computed from an expression without prompting.
     Computed(Computed),
+    /// A named group of child nodes sharing an optional `when` condition.
     Group(Group),
+    /// A rendered message emitted when reached during the interview.
     Message(Message),
+    /// A command or script hook executed during the interview.
     Hook(HookNode),
+    /// A flow-control directive that alters interview progression.
     Flow(FlowNode),
 }
 /// A control node: a peer of message/hook/computed. It has no id, records no
@@ -302,8 +337,10 @@ pub struct FlowNode {
     pub when: Option<Expr>,
     /// Optional diagnostic name; the node has no id.
     pub label: Option<String>,
+    /// Flow-control action performed when this node fires.
     pub action: FlowAction,
 }
+/// Control-flow action executed by a `FlowNode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlowAction {
     /// End the interview: write no files, run no hooks.
@@ -312,8 +349,10 @@ pub enum FlowAction {
     Abort,
     /// Complete normally but suppress the apply (plan only).
     DryRun,
+    /// Skip remaining questions within the given scope.
     Skip(SkipScope),
 }
+/// Scope of questions skipped by a `FlowAction::Skip` directive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkipScope {
     /// Skip every remaining question in the interview.
@@ -322,80 +361,130 @@ pub enum SkipScope {
     /// top level, which names `{ skip: rest }`.
     Group,
 }
+/// Interactive prompt node definition in an interview.
 #[derive(Debug)]
 pub struct Question {
+    /// Unique identifier for this question and its answer.
     pub id: Id,
+    /// Template for the prompt text shown to the user.
     pub prompt: Tmpl,
+    /// Optional template for descriptive help text.
     pub description: Option<Tmpl>,
+    /// Optional template for input placeholder text.
     pub placeholder: Option<Tmpl>,
+    /// Expression or literal determining whether an answer is required.
     pub required: Typed<bool>,
+    /// Question input type and type-specific configuration.
     pub kind: QuestionKind,
+    /// Whether this multiselect question selects template parts.
     pub parts: bool,
+    /// Length and pattern validation constraints for the answer.
     pub validate: Validate,
+    /// Optional expression applied to transform the accepted answer.
     pub format: Option<Expr>,
+    /// Optional guard expression controlling whether this question is asked.
     pub when: Option<Expr>,
 }
+/// Kind-specific configuration for a `Question`.
 #[derive(Debug)]
 pub enum QuestionKind {
+    /// Structured JSON/YAML/TOML document validated against schemas.
     Document {
+        /// Schema and input contract for the document question.
         contract: crate::document::DocumentQuestion,
     },
+    /// Single-line text input.
     Text {
+        /// Optional template for the default text value.
         default: Option<Tmpl>,
     },
+    /// Multi-line text input.
     Multiline {
+        /// Optional template for the default text value.
         default: Option<Tmpl>,
     },
     /// The target repository's remote URL. A reached `git` question makes the
     /// apply initialize the target as a git repository; a non-empty answer
     /// adds it as the `origin` remote.
     Git {
+        /// Optional template for the default repository URL.
         default: Option<Tmpl>,
     },
+    /// Boolean yes/no confirmation prompt.
     Confirm {
+        /// Optional expression or literal for the default boolean value.
         default: Option<Typed<bool>>,
     },
+    /// Single-choice selection from a list of options.
     Select {
+        /// Expression or literal list of selectable option strings.
         options: Typed<Vec<String>>,
+        /// Optional template for the default selected option.
         default: Option<Tmpl>,
     },
+    /// Multi-choice selection from a list of options.
     MultiSelect {
+        /// Expression or literal list of selectable option strings.
         options: Typed<Vec<String>>,
+        /// Optional expression or literal list of default selected options.
         default: Option<Typed<Vec<String>>>,
     },
+    /// Repeated single-line text input collecting a list of strings.
     TextLoop {
+        /// Optional expression or literal list of default string items.
         default: Option<Typed<Vec<String>>>,
+        /// Optional minimum number of items required.
         min: Option<Typed<u32>>,
+        /// Optional maximum number of items allowed.
         max: Option<Typed<u32>>,
     },
 }
+/// Validation bounds for question answers.
 #[derive(Debug, Default)]
 pub struct Validate {
+    /// Minimum character length (or minimum item count for multiselect).
     pub min: Option<Typed<u32>>,
+    /// Maximum character length (or maximum item count for multiselect).
     pub max: Option<Typed<u32>>,
+    /// Regular expression that string answers must match.
     pub regex: Option<Regex>,
 }
+/// Computed interview node evaluated from an expression without prompting.
 #[derive(Debug)]
 pub struct Computed {
+    /// Identifier under which the computed value is stored.
     pub id: Id,
+    /// Expression evaluated to produce the value.
     pub expr: Expr,
+    /// Optional guard expression; when false, the computed answer is `None`.
     pub when: Option<Expr>,
 }
+/// Named container of child interview nodes with an optional guard condition.
 #[derive(Debug)]
 pub struct Group {
+    /// Identifier for the group.
     pub name: Id,
+    /// Child interview nodes contained in the group.
     pub nodes: Vec<Node>,
+    /// Optional guard expression; when false, child questions are skipped.
     pub when: Option<Expr>,
 }
+/// Informational message node displayed when reached during an interview.
 #[derive(Debug)]
 pub struct Message {
+    /// Template for the message text.
     pub text: Tmpl,
+    /// Optional guard expression controlling whether the message is emitted.
     pub when: Option<Expr>,
 }
+/// External command or script hook declared in the interview or top-level `hooks`.
 #[derive(Debug)]
 pub struct HookNode {
+    /// Program and working directory configuration for the hook.
     pub command: HookCommand,
+    /// Optional iteration binding that runs the hook once per sequence item.
     pub each: Option<Each>,
+    /// Optional guard expression controlling whether the hook runs.
     pub when: Option<Expr>,
     /// Opt-in result identity. `None` is a hook exactly as before this feature:
     /// it produces no readable result and is byte-identical in every path.
@@ -417,24 +506,42 @@ pub struct HookNode {
 /// uncaptured stream inherits the terminal exactly as before this feature.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Capture {
+    /// Whether standard output is captured into the hook result.
     pub stdout: bool,
+    /// Whether standard error is captured into the hook result.
     pub stderr: bool,
 }
+/// Command specification for a `HookNode`.
 #[derive(Debug)]
 pub struct HookCommand {
+    /// Executable command or template-confined script to run.
     pub program: HookProgram,
+    /// Optional template for the command's working directory.
     pub cwd: Option<Tmpl>,
 }
+/// Program invocation form for a `HookCommand`.
 #[derive(Debug)]
 pub enum HookProgram {
+    /// Inline command and argument templates executed directly.
     Run(Vec<Tmpl>),
-    Script { path: PathBuf, args: Vec<Tmpl> },
+    /// Executable script confined to the template root with argument templates.
+    Script {
+        /// Root-relative path to the executable script.
+        path: PathBuf,
+        /// Argument templates passed to the script.
+        args: Vec<Tmpl>,
+    },
 }
+/// Rule generating one output file per item produced by an `each` expression.
 #[derive(Debug)]
 pub struct FileRule {
+    /// Sequence expression and loop variable binding.
     pub each: Each,
+    /// Root-relative path to the source template file.
     pub source: PathBuf,
+    /// Template for the generated target file path.
     pub path: Tmpl,
+    /// Optional guard expression controlling whether the rule runs.
     pub when: Option<Expr>,
     /// The rule's source file body, compiled at load as an include-capable file
     /// body with the `each` binding in scope, so planning renders it and its
@@ -445,14 +552,19 @@ pub struct FileRule {
 /// An explicitly created directory, optionally repeated and conditional.
 #[derive(Debug)]
 pub struct DirectoryRule {
+    /// Template for the directory path to create.
     pub path: Tmpl,
+    /// Optional iteration binding to create one directory per item.
     pub each: Option<Each>,
+    /// Optional guard expression controlling whether the directory is created.
     pub when: Option<Expr>,
 }
 /// `<expression> as <name>`: each sequence item is bound to `binding` in turn.
 #[derive(Debug)]
 pub struct Each {
+    /// Expression evaluated to a JSON array of items.
     pub expr: Expr,
+    /// Variable name bound to each item in turn.
     pub binding: Id,
 }
 impl Each {
@@ -483,7 +595,9 @@ impl Each {
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum InjectRule {
+    /// Visible managed-region injection into a text target file.
     Region(RegionRule),
+    /// Typed value injection at a structured path in a JSON-family target file.
     Struct(StructRule),
 }
 /// A visible-region rule. Its body comes from an inline `content` template or a
@@ -491,32 +605,55 @@ pub enum InjectRule {
 /// from the target extension at plan time.
 #[derive(Debug)]
 pub struct RegionRule {
+    /// Template for the target file path.
     pub into: Tmpl,
+    /// Identifier of the managed region within the target file.
     pub region: crate::inject::RegionKey,
+    /// Inline template or source file providing the region content.
     pub body: RegionBody,
+    /// Optional anchor specifying where to insert a new region.
     pub anchor: Option<AnchorRule>,
+    /// Explicit comment marker override, or `None` to infer from the target extension.
     pub marker: Option<crate::inject::MarkerStyle>,
+    /// Whether to create the target file if it does not already exist.
     pub create: bool,
+    /// Optional guard expression controlling whether this injection runs.
     pub when: Option<Expr>,
 }
+/// Content source for a `RegionRule`.
 #[derive(Debug)]
 pub enum RegionBody {
+    /// Inline Jinja template string for the region body.
     Content(Tmpl),
-    Source { path: PathBuf, body: FileTmpl },
+    /// External file within the template root compiled as an include-capable body.
+    Source {
+        /// Root-relative path to the source file.
+        path: PathBuf,
+        /// Compiled template body of the source file.
+        body: FileTmpl,
+    },
 }
+/// Insertion anchor specifying where a new managed region is placed in a target file.
 #[derive(Debug)]
 pub struct AnchorRule {
+    /// Template for the text pattern after which the region is inserted.
     pub after: Tmpl,
+    /// Which match of `after` in the target file to anchor against.
     pub occurrence: crate::inject::Occurrence,
 }
 /// A structured JSON-family rule. `path` is parsed at load; `value` renders its
 /// string leaves at plan time and keeps every other JSON type.
 #[derive(Debug)]
 pub struct StructRule {
+    /// Template for the target JSON-family file path.
     pub into: Tmpl,
+    /// Parsed path within the target document where the value is injected.
     pub path: crate::inject::JsonPath,
+    /// Value tree whose string leaves are rendered at plan time.
     pub value: InjectValue,
+    /// Whether to create the target file if it does not already exist.
     pub create: bool,
+    /// Optional guard expression controlling whether this injection runs.
     pub when: Option<Expr>,
 }
 /// A JSON-compatible value whose string leaves are templates. Rendered to a
@@ -524,25 +661,37 @@ pub struct StructRule {
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum InjectValue {
+    /// String leaf compiled as a Jinja template.
     Template(Tmpl),
+    /// Non-string JSON literal preserved verbatim.
     Literal(Value),
+    /// JSON array of nested `InjectValue` elements.
     Array(Vec<InjectValue>),
+    /// JSON object of ordered key-value pairs.
     Object(Vec<(String, InjectValue)>),
 }
 
+/// Messages displayed before and after applying a template.
 #[derive(Debug, Default)]
 pub struct ApplyMessages {
+    /// Optional message template shown before applying changes.
     pub before_apply: Option<Tmpl>,
+    /// Optional message template shown after hooks and file writes finish.
     pub after_apply: Option<Tmpl>,
 }
 
+/// Single validation or loading diagnostic tied to a template path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
+    /// Location path within `template.yml` or the template tree where the problem occurred.
     pub path: String,
+    /// Human-readable description of the problem.
     pub message: String,
 }
+/// Error returned when loading or validating a template fails.
 #[derive(Debug)]
 pub struct LoadError {
+    /// Collected validation and loading problems.
     pub problems: Vec<Problem>,
     /// The operation's [stop signal](crate::stop) fired before the load
     /// failed, such as while it fetched a document schema. When a fetch was

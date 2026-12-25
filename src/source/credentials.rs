@@ -24,6 +24,7 @@ pub struct Credential {
 }
 
 impl Credential {
+    /// Construct a credential from a username and password.
     pub fn new(username: impl Into<String>, password: impl Into<String>) -> Self {
         Self {
             username: username.into(),
@@ -31,6 +32,7 @@ impl Credential {
         }
     }
 
+    /// Return the credential's username.
     pub fn username(&self) -> &str {
         &self.username
     }
@@ -81,6 +83,7 @@ impl CredentialRequest {
 /// configuration, as without a resolver; `Err(reason)` fails the operation
 /// with `reason`, which must not hold a secret.
 pub trait CredentialResolver: Send + Sync {
+    /// Resolve credentials for the given HTTPS `CredentialRequest`.
     fn resolve(&self, request: &CredentialRequest) -> Result<Option<Credential>, String>;
 }
 

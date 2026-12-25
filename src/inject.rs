@@ -26,7 +26,9 @@ use crate::plan::TargetPath;
 /// One planned edit of a target file: a visible region or a typed JSON value.
 #[derive(Debug)]
 pub enum PlannedEdit {
+    /// A checksum-marked region edit in a non-JSON text file.
     Region(PlannedRegionEdit),
+    /// A typed value edit at a parsed path in a JSON-family file.
     JsonValue(PlannedJsonEdit),
 }
 impl PlannedEdit {
@@ -43,13 +45,17 @@ impl PlannedEdit {
 /// pair and the checksummed body between them.
 #[derive(Debug)]
 pub struct PlannedRegionEdit {
+    /// Destination file path relative to the target root.
     pub path: TargetPath,
+    /// Unique region identifier within the target file.
     pub region: RegionKey,
     /// The rendered body Toha owns between the markers.
     pub body: String,
+    /// Comment delimiter style used for the region markers.
     pub marker: MarkerStyle,
     /// The bootstrap anchor, used only when the markers do not yet exist.
     pub anchor: Option<Anchor>,
+    /// Whether to create the target file if it does not yet exist.
     pub create: bool,
     /// The support file the body was rendered from, or `None` for an inline
     /// `content` body. Retained for diagnostics and parity with `files:`.
@@ -60,10 +66,15 @@ pub struct PlannedRegionEdit {
 /// at the path and converges it on every apply.
 #[derive(Debug)]
 pub struct PlannedJsonEdit {
+    /// Destination file path relative to the target root.
     pub path: TargetPath,
+    /// Parsed path within the JSON document to update or insert.
     pub json_path: JsonPath,
+    /// Target JSON value to converge the path to.
     pub desired: Value,
+    /// JSON-family dialect used to parse and validate the target.
     pub format: JsonFormat,
+    /// Whether to create an empty `{}` target file if it does not yet exist.
     pub create: bool,
 }
 
@@ -72,6 +83,7 @@ pub struct PlannedJsonEdit {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegionKey(String);
 impl RegionKey {
+    /// Parses and validates a region key containing lowercase ASCII letters, digits, `_`, or `-`.
     pub fn parse(value: &str) -> Result<Self, String> {
         if value.is_empty()
             || !value
@@ -84,6 +96,7 @@ impl RegionKey {
         }
         Ok(Self(value.to_owned()))
     }
+    /// Returns the region key as a string slice.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -98,7 +111,9 @@ impl fmt::Display for RegionKey {
 /// line comment and the closing delimiter for a block comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarkerStyle {
+    /// Opening comment delimiter placed before the marker text.
     pub prefix: String,
+    /// Closing comment delimiter placed after the marker text, or empty for line comments.
     pub suffix: String,
 }
 impl MarkerStyle {
@@ -178,21 +193,28 @@ impl MarkerStyle {
 pub struct Anchor {
     /// The rendered line to place the region after.
     pub after: String,
+    /// Which matching line to anchor after when multiple matches exist.
     pub occurrence: Occurrence,
 }
+/// Selects which occurrence of an anchor line to insert a new region after.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Occurrence {
     /// Exactly one matching line; more than one is an ambiguity error.
     Only,
+    /// Insert after the first matching line.
     First,
+    /// Insert after the last matching line.
     Last,
 }
 
 /// The JSON-family format selected from the target extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JsonFormat {
+    /// Strict RFC 8259 JSON.
     Json,
+    /// JSON with comments and trailing commas.
     Jsonc,
+    /// Permissive JSON5 dialect.
     Json5,
 }
 impl JsonFormat {
@@ -247,9 +269,12 @@ impl JsonFormat {
 /// A parsed typed path: dot-separated object keys and bracketed array indexes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JsonPath(Vec<JsonPathSegment>);
+/// One step in a `JsonPath`: an object key or an array index.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JsonPathSegment {
+    /// An object property key.
     Key(String),
+    /// A zero-based array element index.
     Index(usize),
 }
 impl JsonPath {
@@ -309,6 +334,7 @@ impl JsonPath {
         }
         Ok(Self(segments))
     }
+    /// Returns the parsed path segments in traversal order.
     pub fn segments(&self) -> &[JsonPathSegment] {
         &self.0
     }
@@ -374,11 +400,14 @@ fn read_key(
 /// changed or that the operator drifted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EditResolution {
+    /// The target already matches the desired edit.
     Unchanged,
+    /// Complete updated file bytes ready to write.
     Write(Vec<u8>),
     /// The operator changed the owned region bytes; `forced` is the replacement
     /// a `--force` apply would write.
     Drift {
+        /// Complete replacement file bytes to write if `--force` is enabled.
         forced: Vec<u8>,
     },
 }
@@ -387,42 +416,77 @@ pub enum EditResolution {
 /// change an existing one, leave it unchanged, or refuse an operator's drift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditReport {
+    /// The edit would insert a new region or JSON property.
     Inject,
+    /// The edit would modify an existing region or JSON value.
     Update,
+    /// The target already matches the desired state.
     Unchanged,
+    /// Operator changes inside a managed region block an unforced apply.
     Drift,
 }
 
+/// Errors raised when resolving or reporting a managed region edit.
 #[derive(Debug, thiserror::Error)]
 pub enum RegionError {
+    /// The target file does not exist and `create` is false.
     #[error("target missing for region `{0}`; declare create: true to create it")]
     TargetMissing(RegionKey),
+    /// The existing target file is not valid UTF-8 text.
     #[error("target is not UTF-8 text for region `{0}`")]
     NotUtf8(RegionKey),
+    /// Region markers are unpaired, duplicated, or out of order.
     #[error("malformed or duplicate markers for region `{0}`")]
     MalformedMarkers(RegionKey),
+    /// No line in the target file matches the configured anchor.
     #[error("no line matches the anchor for region `{0}`")]
     AnchorMissing(RegionKey),
+    /// Multiple lines match an `Occurrence::Only` anchor.
     #[error("the anchor for region `{0}` matches more than one line")]
     AnchorAmbiguous(RegionKey),
 }
 
+/// Errors raised when resolving or reporting a JSON-family edit.
 #[derive(Debug, thiserror::Error)]
 pub enum JsonEditError {
+    /// The target file does not exist and `create` is false.
     #[error("target missing for `{path}`; declare create: true to create it")]
-    TargetMissing { path: JsonPath },
+    TargetMissing {
+        /// JSON path requested by the edit.
+        path: JsonPath,
+    },
+    /// The existing target file is not valid UTF-8 text.
     #[error("target is not UTF-8 text for `{path}`")]
-    NotUtf8 { path: JsonPath },
+    NotUtf8 {
+        /// JSON path requested by the edit.
+        path: JsonPath,
+    },
+    /// The existing target file failed to parse under its `JsonFormat`.
     #[error("malformed {format:?} source for `{path}`: {message}")]
     Parse {
+        /// JSON path requested by the edit.
         path: JsonPath,
+        /// JSON-family dialect expected for the target.
         format: JsonFormat,
+        /// Parser diagnostic message.
         message: String,
     },
+    /// A container along `path` has an incompatible JSON type or is missing.
     #[error("invalid traversal for `{path}`: {message}")]
-    Traversal { path: JsonPath, message: String },
+    Traversal {
+        /// JSON path being traversed.
+        path: JsonPath,
+        /// Diagnostic describing the traversal mismatch.
+        message: String,
+    },
+    /// An array segment in `path` is out of bounds for the existing array.
     #[error("array index {index} out of range for `{path}`")]
-    IndexOutOfRange { path: JsonPath, index: usize },
+    IndexOutOfRange {
+        /// JSON path containing the out-of-range index.
+        path: JsonPath,
+        /// Array index that exceeded the array length.
+        index: usize,
+    },
 }
 
 /// Converts a `serde_json::Value` into the dependency's `CstInputValue`. The

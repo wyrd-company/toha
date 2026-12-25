@@ -30,11 +30,17 @@ use crate::plan::{FileMutation, Plan, TargetPath};
 /// Render inputs that the committed application preserves.
 #[derive(Clone)]
 pub struct CaptureInputs {
+    /// The formal template reference string.
     pub template: String,
+    /// The resolved template revision.
     pub revision: Revision,
+    /// The frozen render timestamp.
     pub generated: FrozenNow,
+    /// Recorded interview answers keyed by question id.
     pub answers: BTreeMap<String, serde_json::Value>,
+    /// Recorded context values keyed by variable name.
     pub context: BTreeMap<String, serde_json::Value>,
+    /// Part names selected for the application.
     pub parts: Vec<String>,
 }
 

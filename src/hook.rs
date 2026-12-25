@@ -2,6 +2,8 @@
 // relationships:
 //   implements: architecture
 // ---
+//! Hook execution runners and per-apply hook result storage.
+
 use crate::plan::{PlannedHook, PlannedProgram};
 use crate::template::Id;
 use serde_json::{Value, json};
@@ -19,9 +21,13 @@ use std::{
 /// because it does not know whether a nonzero exit is tolerated.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HookOutcome {
+    /// Whether the hook process exited with a zero status.
     pub success: bool,
+    /// Exit status code, or `None` if terminated by a signal.
     pub code: Option<i32>,
+    /// Raw captured stdout bytes when stdout capture was enabled.
     pub stdout: Option<Vec<u8>>,
+    /// Raw captured stderr bytes when stderr capture was enabled.
     pub stderr: Option<Vec<u8>>,
 }
 impl std::fmt::Debug for HookOutcome {
@@ -34,10 +40,13 @@ impl std::fmt::Debug for HookOutcome {
             .finish()
     }
 }
+/// Errors raised when constructing or spawning a hook command.
 #[derive(Debug, thiserror::Error)]
 pub enum HookError {
+    /// Operating system error while spawning or reading from the hook process.
     #[error("{0}")]
     Io(#[from] std::io::Error),
+    /// The hook's `run` vector was empty or began with an empty program name.
     #[error("empty hook command")]
     EmptyCommand,
 }
@@ -48,9 +57,12 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Result<String, usize> {
     let text = String::from_utf8(bytes).map_err(|e| e.utf8_error().valid_up_to())?;
     Ok(text.trim_end_matches(['\r', '\n']).to_owned())
 }
+/// Abstraction for executing a `PlannedHook` against a target directory.
 pub trait HookRunner {
+    /// Executes `hook` with `target` as its base working directory.
     fn run(&self, hook: &PlannedHook, target: &Path) -> Result<HookOutcome, HookError>;
 }
+/// Production `HookRunner` that spawns child processes with inherited or captured stdio.
 pub struct ProcessRunner;
 impl ProcessRunner {
     fn command(hook: &PlannedHook, target: &Path) -> Result<Command, HookError> {
@@ -220,21 +232,25 @@ impl HookRunner for ScriptedRunner {
         }
     }
 }
+/// Test `HookRunner` that records invocations without spawning processes.
 #[derive(Debug, Default)]
 pub struct RecordingRunner {
     calls: RefCell<Vec<(Vec<String>, String)>>,
     failed: Cell<Option<usize>>,
 }
 impl RecordingRunner {
+    /// Creates a `RecordingRunner` whose simulated hooks all succeed.
     pub fn new() -> Self {
         Self::default()
     }
+    /// Creates a `RecordingRunner` that fails at the zero-based call `index`.
     pub fn fail_at(index: usize) -> Self {
         Self {
             failed: Cell::new(Some(index)),
             ..Self::default()
         }
     }
+    /// Returns the recorded `(argv, cwd)` pairs in invocation order.
     pub fn calls(&self) -> Vec<(Vec<String>, String)> {
         self.calls.borrow().clone()
     }

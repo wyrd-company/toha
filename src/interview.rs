@@ -2,6 +2,7 @@
 // relationships:
 //   implements: architecture
 // ---
+//! Interactive template interview state machine, answer validation, and default resolution.
 use crate::{
     config::{ConfigEntry, DefaultSource, PresetName},
     context::InvocationContext,
@@ -12,15 +13,22 @@ use indexmap::IndexMap;
 use serde_json::Value;
 use std::{collections::HashSet, fmt};
 
+/// Typed answer recorded for an interview question or computed node.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
+    /// Single string answer (`text`, `multiline`, `git`, `select`).
     Text(String),
+    /// Boolean answer (`confirm`).
     Bool(bool),
+    /// List of string answers (`multiselect`, `loop`).
     List(Vec<String>),
+    /// Empty or skipped answer with no value.
     None,
+    /// Arbitrary JSON value (`document` or `computed`).
     Value(Value),
 }
 impl Answer {
+    /// Converts this answer into its corresponding `serde_json::Value`.
     pub fn to_json(&self) -> Value {
         match self {
             Self::Text(v) => Value::String(v.clone()),
@@ -31,14 +39,24 @@ impl Answer {
         }
     }
 }
+/// Ordered map from question or computed node identifiers to their resolved `Answer`.
 pub type Answers = IndexMap<Id, Answer>;
+/// Unvalidated JSON answer value submitted by a caller or loaded from a record.
 #[derive(Debug, Clone)]
-pub struct RawAnswer(pub Value);
+pub struct RawAnswer(
+    /// Underlying JSON value before kind validation and formatting.
+    pub Value,
+);
+/// Ordered map from question identifiers to unvalidated `RawAnswer` values.
 pub type RawAnswers = IndexMap<Id, RawAnswer>;
+/// Initial timestamp, default answers, and invocation context used to start an interview.
 #[derive(Debug, Clone)]
 pub struct Seed {
+    /// Current timestamp exposed to template expressions during the interview.
     pub now: jiff::ZonedDateTime,
+    /// Pre-populated default raw answers keyed by question identifier.
     pub defaults: IndexMap<Id, RawAnswer>,
+    /// Host and environment metadata projected into template rendering contexts.
     pub context: InvocationContext,
 }
 #[derive(Debug, Clone)]
@@ -86,14 +104,18 @@ enum DefaultBankEntry {
 /// `Application`, a `Project`, or any gitoxide type.
 #[derive(Debug, Clone)]
 pub struct ApplicationSeed {
+    /// Folded raw answers keyed by question identifier.
     pub defaults: IndexMap<Id, RawAnswer>,
     /// The application target, for prompt and rejection provenance and the result docs.
     pub from: String,
 }
+/// Current state of an interview walk.
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum Interview<'a> {
+    /// Waiting on answers for the next batch of prompts.
     Asking(Pending<'a>),
+    /// Finished walking all nodes and ready for planning or apply.
     Complete(Completed),
     /// A flow `stop` or `abort` ended the interview. No `Completed` exists, so
     /// there is no API path to a plan or apply.
@@ -104,22 +126,30 @@ pub enum Interview<'a> {
 /// persisted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Disposition {
+    /// Apply changes normally after planning.
     #[default]
     Proceed,
+    /// Suppress apply and execute planning only.
     DryRun,
 }
 /// How a flow terminated the interview. Both write no files and run no hooks;
 /// `Abort` additionally asks the driver to remove the staged record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EndKind {
+    /// End the interview without writing files or running hooks.
     Stop,
+    /// End the interview and ask the driver to remove the target's staged record.
     Abort,
 }
 /// The routing outcome of a completed interview. Stop/abort are not here — they
 /// are [`Interview::Ended`], handled before any [`Completed`] exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    Plan { apply: bool },
+    /// Proceed to planning, applying changes only when `apply` is true.
+    Plan {
+        /// Whether the planned changes should be applied.
+        apply: bool,
+    },
 }
 /// A stop or abort. Carries only what a driver prints; nothing a plan consumes.
 #[derive(Debug, Clone)]
@@ -134,16 +164,20 @@ pub struct Ended {
     pub label: Option<String>,
 }
 impl Ended {
+    /// Returns whether the interview ended with `Stop` or `Abort`.
     pub fn kind(&self) -> EndKind {
         self.kind
     }
+    /// Returns all messages reached before the interview ended.
     pub fn messages(&self) -> &[String] {
         &self.messages
     }
+    /// Returns the optional diagnostic label of the terminating flow node.
     pub fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
 }
+/// Active interview state waiting on the user or caller to answer a batch of prompts.
 #[derive(Debug)]
 pub struct Pending<'a> {
     template: &'a Template,
@@ -157,8 +191,10 @@ pub struct Pending<'a> {
     visited: HashSet<String>,
     batch: Batch,
 }
+/// Completed interview holding final answers, rendered hooks, messages, and disposition.
 #[derive(Debug)]
 pub struct Completed {
+    /// Final resolved answers keyed by question or computed node identifier.
     pub answers: Answers,
     /// The accepted EFFECTIVE RAW value per id BEFORE formatting — the submitted
     /// raw for an answered id, or the pre-format default (incl. an application seed)
@@ -168,7 +204,9 @@ pub struct Completed {
     pub messages: Vec<String>,
     /// The messages reached by the step that completed the interview.
     pub last_messages: Vec<String>,
+    /// Interview hooks rendered and queued for execution during apply.
     pub hooks: Vec<RenderedHook>,
+    /// Timestamp carried from the interview `Seed`.
     pub now: jiff::ZonedDateTime,
     /// Whether a flow `dry-run` fired; re-derived each walk, never persisted.
     pub disposition: Disposition,
@@ -208,6 +246,7 @@ impl Completed {
     pub fn accepted_raw(&self) -> &IndexMap<Id, RawAnswer> {
         &self.accepted_raw
     }
+    /// Returns whether a flow `dry-run` disposition is active for this interview.
     pub fn disposition(&self) -> Disposition {
         self.disposition
     }
@@ -263,23 +302,35 @@ impl Completed {
 pub fn skipped_warning(id: &Id) -> String {
     format!("warning: answer for \"{id}\" was not used: the question was skipped")
 }
+/// Interview hook with its command, working directory, and capture settings rendered.
 #[derive(Debug, Clone)]
 pub struct RenderedHook {
+    /// Rendered command or script invocation to execute.
     pub program: RenderedProgram,
+    /// Optional rendered working directory for the hook process.
     pub cwd: Option<String>,
     /// Opt-in result identity, carried from the hook node so the plan and apply
     /// can record this hook's result. `None` for a hook exactly as before.
     pub id: Option<crate::template::Id>,
+    /// Streams piped to Toha so later surfaces can read the hook output.
     pub capture: crate::template::Capture,
+    /// Whether a nonzero exit status is tolerated instead of failing apply.
     pub allow_failure: bool,
+    /// Whether captured standard output is parsed as JSON.
     pub parse_json: bool,
+    /// Optional identifier receiving execution metadata when `parse_json` is enabled.
     pub status_id: Option<crate::template::Id>,
 }
+/// Rendered command invocation for a `RenderedHook`.
 #[derive(Debug, Clone)]
 pub enum RenderedProgram {
+    /// Direct command and rendered argument strings.
     Run(Vec<String>),
+    /// Template-confined script path with rendered argument strings.
     Script {
+        /// Root-relative path to the executable script.
         path: std::path::PathBuf,
+        /// Rendered argument strings passed to the script.
         args: Vec<String>,
     },
 }
@@ -342,8 +393,10 @@ pub(crate) fn render_hooks(
             .collect(),
     }
 }
+/// Next batch of prompts and messages produced by advancing an interview.
 #[derive(Debug, Default)]
 pub struct Batch {
+    /// Ordered prompts and messages ready for display or answering.
     pub items: Vec<Item>,
     /// Recoverable errors for configured defaults and for answers held from an
     /// earlier document that failed validation when their question was reached.
@@ -351,28 +404,45 @@ pub struct Batch {
     default_sources: IndexMap<Id, PreparedDefaultSource>,
 }
 // Keep the public prompt variant inline; document metadata adds one pointer.
+/// Single element in a `Batch`, either an interactive prompt or a message.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum Item {
+    /// Question ready to be answered.
     Prompt(Prompt),
+    /// Informational message emitted at this point in the interview.
     Message(String),
 }
+/// Rendered prompt ready for presentation to a user or caller.
 #[derive(Debug)]
 pub struct Prompt {
+    /// Identifier of the question being asked.
     pub id: Id,
+    /// Input type of the question.
     pub kind: PromptKind,
+    /// Rendered prompt title.
     pub title: String,
+    /// Optional rendered description text.
     pub description: Option<String>,
+    /// Optional rendered placeholder text.
     pub placeholder: Option<String>,
+    /// Optional pre-populated default answer.
     pub default: Option<Answer>,
+    /// Rendered selectable options for `Select` and `MultiSelect` prompts.
     pub options: Vec<String>,
+    /// Rendered validation constraints for the answer.
     pub constraints: Constraints,
+    /// Schema and file metadata for `Document` prompts.
     pub document: Option<Box<DocumentPrompt>>,
 }
+/// Schema and input file metadata for a document prompt.
 #[derive(Debug, Clone)]
 pub struct DocumentPrompt {
+    /// Optional target output path associated with the document.
     pub target: Option<std::path::PathBuf>,
+    /// Schema identifiers validating the document answer.
     pub schemas: Vec<String>,
+    /// Relative input file path or schema input reference.
     pub input: std::path::PathBuf,
 }
 #[derive(Debug)]
@@ -398,31 +468,50 @@ enum PreparedDefaultSource {
         from: String,
     },
 }
+/// Input type of a rendered `Prompt`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptKind {
+    /// Structured JSON/YAML/TOML document validated against schemas.
     Document,
+    /// Single-line text input.
     Text,
+    /// Multi-line text input.
     Multiline,
     /// A one-line remote URL for the target repository; answered as text.
     Git,
+    /// Boolean yes/no confirmation.
     Confirm,
+    /// Single-choice selection from options.
     Select,
+    /// Multi-choice selection from options.
     MultiSelect,
+    /// Repeated single-line text entries forming a list.
     TextLoop,
 }
+/// Evaluated validation bounds attached to a `Prompt`.
 #[derive(Debug, Default)]
 pub struct Constraints {
+    /// Whether an answer must be provided and non-empty.
     pub required: bool,
+    /// Minimum character length (or minimum item count for multiselect).
     pub min: Option<u32>,
+    /// Maximum character length (or maximum item count for multiselect).
     pub max: Option<u32>,
+    /// Regular expression pattern string that text answers must match.
     pub regex: Option<String>,
+    /// Minimum number of items for a `TextLoop` prompt.
     pub loop_min: Option<u32>,
+    /// Maximum number of items for a `TextLoop` prompt.
     pub loop_max: Option<u32>,
 }
+/// Validation or state rejection for a single question answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rejection {
+    /// Identifier of the question whose answer was rejected.
     pub id: Id,
+    /// Human-readable reason the answer was rejected.
     pub message: String,
+    /// Classification of why the answer was rejected.
     pub kind: RejectionKind,
 }
 /// Why an answer is rejected.
@@ -434,16 +523,22 @@ pub enum RejectionKind {
     /// change it.
     Answered,
 }
+/// Collection of answer rejections.
 pub type Rejections = Vec<Rejection>;
 /// A failure to evaluate the interview. When `expression` is set, the fault
 /// is in that template expression at `id`.`field`. When `field` is
 /// [`CONFIGURED_DEFAULT`], the fault is in the configured default of `id`.
 #[derive(Debug)]
 pub struct EvalError {
+    /// Identifier of the node or question where evaluation failed.
     pub id: Id,
+    /// Field name or attribution constant identifying the failing expression or source.
     pub field: &'static str,
+    /// Error message describing the evaluation failure.
     pub message: String,
+    /// Optional template expression source string that failed.
     pub expression: Option<String>,
+    /// Optional configuration key provenance when a configured default failed.
     pub config_key: Option<String>,
 }
 /// The `field` of an [`EvalError`] in a configured default.
@@ -489,13 +584,18 @@ impl fmt::Display for EvalError {
     }
 }
 impl std::error::Error for EvalError {}
+/// Error returned when submitting answers to a `Pending` interview fails.
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum AnswerError<'a> {
+    /// One or more submitted answers were rejected; returns the unchanged `Pending` state.
     Rejected {
+        /// Unchanged pending interview state ready to retry.
         pending: Pending<'a>,
+        /// Individual answer rejections explaining what failed.
         rejections: Rejections,
     },
+    /// Template expression or default evaluation failed while advancing the interview.
     Eval(EvalError),
 }
 impl fmt::Display for Rejection {
@@ -1122,6 +1222,7 @@ fn validate(id: &Id, rules: &Rules, value: Value) -> Result<Answer, Rejection> {
     }
     Ok(answer)
 }
+/// Resolved configured defaults and warnings produced for a template.
 #[derive(Debug)]
 pub struct Resolution {
     defaults: IndexMap<Id, ResolvedDefault>,
@@ -1177,6 +1278,7 @@ impl ConfiguredDefaultOrigin {
 }
 
 impl Resolution {
+    /// Returns warnings emitted while resolving configured defaults against the template.
     pub fn warnings(&self) -> &[String] {
         &self.warnings
     }
@@ -1341,6 +1443,7 @@ impl Resolution {
         .map(|interview| (interview, warnings))
     }
 
+    /// Consumes this resolution and returns flat raw defaults alongside any warnings.
     pub fn into_flat_defaults(self) -> (IndexMap<Id, RawAnswer>, Vec<String>) {
         (
             self.defaults
@@ -1352,6 +1455,7 @@ impl Resolution {
     }
 }
 
+/// Resolves configured template defaults and preset references for `formal_name` against `template`.
 pub fn configured_defaults(
     formal_name: &str,
     template: &Template,
@@ -2208,6 +2312,7 @@ fn probe_skips(mut state: Advance<'_>) -> (Skipped, bool) {
     (state.skipped, ended)
 }
 impl<'a> Interview<'a> {
+    /// Starts an interview for `template` using the provided `seed`.
     pub fn start(template: &'a Template, seed: Seed) -> Result<Self, EvalError> {
         Self::start_with_selection(template, seed, template.part_selection.clone())
     }
@@ -2312,12 +2417,15 @@ fn rejection(id: &Id, message: impl Into<String>) -> Rejection {
     }
 }
 impl Pending<'_> {
+    /// Returns the current batch of prompts and messages awaiting answers.
     pub fn batch(&self) -> &Batch {
         &self.batch
     }
+    /// Returns the number of messages reached so far in the interview.
     pub fn messages_reached(&self) -> usize {
         self.messages.len()
     }
+    /// Returns whether `id` identifies any question defined by the template.
     pub fn accepts_id(&self, id: &Id) -> bool {
         self.template.has_question_id(id)
     }
@@ -2337,13 +2445,17 @@ impl Pending<'_> {
     pub fn holds(&self, id: &Id) -> bool {
         self.held.contains_key(id)
     }
+    /// Validates and formats a raw answer against the matching prompt in the current batch.
     pub fn check(&self, id: &Id, raw: RawAnswer) -> Result<Answer, CheckError> {
         self.check_inner(id, raw)
     }
 }
+/// Error returned by `Pending::check` when validating a single answer.
 #[derive(Debug)]
 pub enum CheckError {
+    /// The answer failed constraint or type validation.
     Rejected(Rejection),
+    /// Formatting or evaluating the answer failed.
     Eval(EvalError),
 }
 impl From<Rejection> for CheckError {
@@ -2357,6 +2469,7 @@ impl From<EvalError> for CheckError {
     }
 }
 impl<'a> Pending<'a> {
+    /// Submits incoming answers, validates the current batch, and advances the interview.
     #[allow(clippy::result_large_err)]
     pub fn answer(self, incoming: RawAnswers) -> Result<Interview<'a>, AnswerError<'a>> {
         let mut held = self.held.clone();

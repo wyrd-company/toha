@@ -25,9 +25,15 @@ use crate::template::Template;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HookOrigin {
     /// The `index`-th hook node reached in interview order.
-    Interview { index: usize },
+    Interview {
+        /// Zero-based index among interview hooks.
+        index: usize,
+    },
     /// The `index`-th top-level `hooks` entry.
-    TopLevel { index: usize },
+    TopLevel {
+        /// Zero-based index among top-level hooks.
+        index: usize,
+    },
 }
 
 /// One executed in-tree file: its template-relative path and content hash.

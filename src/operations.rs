@@ -30,6 +30,7 @@ pub fn configuration_warnings(
     .warnings()
     .to_vec())
 }
+/// Validate and attach part selections to `template`, preserving any prior base parts.
 pub fn admit_parts(
     template: &mut Template,
     mut parts: crate::parts::Selection,
@@ -45,6 +46,7 @@ pub fn admit_parts(
     template.part_selection = parts;
     Ok(())
 }
+/// Collect already-admitted document question values keyed by question id.
 pub fn admitted_documents(template: &Template) -> indexmap::IndexMap<String, serde_json::Value> {
     template
         .document_question_ids()
@@ -60,6 +62,7 @@ pub fn admitted_documents(template: &Template) -> indexmap::IndexMap<String, ser
         })
         .collect()
 }
+/// Write admitted document question answers into `saved` submissions.
 pub fn save_document_answers(template: &Template, saved: &mut StagedRecord) {
     let mut values = admitted_documents(template);
     for submission in &mut saved.submissions {
@@ -73,6 +76,7 @@ pub fn save_document_answers(template: &Template, saved: &mut StagedRecord) {
         saved.submissions.push(values);
     }
 }
+/// Flatten all submissions in `saved` into a `RawAnswers` map.
 pub fn recorded_answers(saved: &StagedRecord) -> crate::RawAnswers {
     saved
         .submissions
@@ -85,6 +89,7 @@ pub fn recorded_answers(saved: &StagedRecord) -> crate::RawAnswers {
         })
         .collect()
 }
+/// Admit staged document inputs and persist their answers in `saved`.
 pub fn prepare_staged_documents(
     template: &mut Template,
     target: &Path,
@@ -96,6 +101,7 @@ pub fn prepare_staged_documents(
     save_document_answers(template, saved);
     Ok(())
 }
+/// Return whether hooks and environment access are trusted explicitly or via stored approval.
 pub fn effective_trust(trust: bool, resolved: &ResolvedTemplate, template: &Template) -> bool {
     if trust {
         return true;
@@ -109,6 +115,7 @@ pub fn effective_trust(trust: bool, resolved: &ResolvedTemplate, template: &Temp
     }
 }
 
+/// Admit environment access and construct an `InvocationContext` for a template run.
 pub fn invocation_context(
     target: &CanonicalTarget,
     resolved: &ResolvedTemplate,
@@ -159,19 +166,25 @@ pub fn prepare_record(
     Ok(record)
 }
 
+/// Errors returned when validating a copied seed application in a staged record.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SeedError {
+    /// Staged record names a seed target without copying its application entry.
     #[error("the staged seed has no copied application")]
     MissingCopy,
+    /// Copied seed application belongs to a different template source.
     #[error("the copied seed application has another source")]
     WrongSource,
+    /// Copied seed application belongs to a different target path.
     #[error("the copied seed application has another target")]
     WrongTarget,
+    /// Parsing the copied seed application failed.
     #[error(transparent)]
     Record(#[from] crate::applied::RecordError),
 }
 
+/// Reconstruct the pinned `ApplicationSeed` from a staged record's copied seed entry.
 pub fn pinned_seed(
     saved: &StagedRecord,
     source: &str,
@@ -196,33 +209,47 @@ pub fn pinned_seed(
     Ok(Some(crate::application_seed::seed(application).engine))
 }
 
+/// Errors produced by shared session preparation, replay, planning, and application.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum OperationError {
+    /// Invocation context validation failed.
     #[error("{0}")]
     Context(#[from] crate::context::ContextError),
+    /// Caller input or state transition was invalid.
     #[error("{0}")]
     Input(String),
+    /// Part selection admission failed.
     #[error("{0}")]
     Parts(String),
+    /// Pinned application seed validation failed.
     #[error("{0}")]
     Seed(#[from] SeedError),
+    /// Template resolution failed.
     #[error("{0}")]
     Resolve(#[from] crate::resolve::ResolveError),
+    /// Loading the template failed.
     #[error("{0}")]
     Load(#[from] crate::LoadError),
+    /// Reading, writing, or replaying staged state failed.
     #[error("{0}")]
     Staging(#[from] crate::staging::StagingError),
+    /// Document question admission failed.
     #[error("{0}")]
     Document(#[from] crate::document::PrepareError),
+    /// Template expression or interview evaluation failed.
     #[error("{0}")]
     Evaluation(#[from] crate::EvalError),
+    /// Building the apply plan failed.
     #[error("{0}")]
     Plan(#[from] crate::PlanError),
+    /// Reading or updating the applied record failed.
     #[error("{0}")]
     Record(#[from] crate::applied::RecordError),
+    /// Template requirements were not met.
     #[error("{0}")]
     Requirements(#[from] crate::MissingRequirements),
+    /// Applying the plan to the target failed.
     #[error("{0}")]
     Apply(#[source] Box<crate::ApplyError>),
 }
@@ -238,20 +265,29 @@ impl From<crate::ApplyError> for OperationError {
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum SessionState {
+    /// Interview is awaiting answers for the next batch.
     Asking {
+        /// Protocol batch schema document for the pending questions.
         document: serde_json::Value,
+        /// Validation rejections from the previous submission, if any.
         rejections: crate::Rejections,
     },
+    /// Interview completed and is ready to plan or apply.
     Completed(Completed),
+    /// Interview terminated early via a flow end or abort.
     Ended(crate::Ended),
 }
 
 /// A loaded request. Persist/return `record`, then drop this value between requests.
 /// Reconstruct with `resume` so the template revision, context and admitted documents stay pinned.
 pub struct Session {
+    /// Loaded template for this session.
     pub template: Template,
+    /// Resolved template identity and location.
     pub resolved: ResolvedTemplate,
+    /// Staged record tracking submissions and pinned metadata.
     pub record: StagedRecord,
+    /// Canonical target directory for the application.
     pub target: CanonicalTarget,
     config: crate::config::Config,
     has_progress: bool,
@@ -416,10 +452,12 @@ impl Session {
             .1)
     }
 
+    /// Return configuration warnings from resolving preset and template defaults.
     pub fn warnings(&self) -> Result<Vec<String>, OperationError> {
         configuration_warnings(&self.resolved.formal_name, &self.template, &self.config)
     }
 
+    /// Compute the current protocol `SessionState` for this session.
     pub fn state(&self) -> Result<SessionState, OperationError> {
         Ok(self.response(self.replay()?, vec![]))
     }
@@ -520,6 +558,7 @@ impl Session {
         Ok(state)
     }
 
+    /// Build an apply `Plan` from a completed interview in this session.
     pub fn plan(&self, completed: &Completed) -> Result<Plan, OperationError> {
         build_plan(
             &self.template,
@@ -567,14 +606,18 @@ impl Session {
     }
 }
 
+/// Outcome of `Session::apply`, either a dry-run plan or a written application.
 #[allow(clippy::large_enum_variant)]
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum ApplicationResult {
+    /// Dry-run plan produced without modifying the target.
     Planned(Plan),
+    /// Application result after running the plan.
     Applied(Applied),
 }
 
+/// Validate context alignment, build a `Plan`, and record the template identity.
 pub fn build_plan(
     template: &Template,
     completed: &Completed,
@@ -676,11 +719,15 @@ impl std::fmt::Debug for Session {
 /// A template whose requirements and document inputs have been admitted before environment access.
 #[derive(Debug)]
 pub struct Preparation {
+    /// Loaded template with admitted requirements and documents.
     pub template: Template,
+    /// Resolved template metadata.
     pub resolved: ResolvedTemplate,
+    /// Canonical target directory.
     pub target: CanonicalTarget,
 }
 impl Preparation {
+    /// Check template requirements and admit document inputs before environment capture.
     pub fn new(
         mut template: Template,
         resolved: ResolvedTemplate,
@@ -696,6 +743,7 @@ impl Preparation {
             target,
         })
     }
+    /// Admit environment access and construct an `InvocationContext` for this preparation.
     pub fn context(
         &self,
         decision: EnvironmentDecision,
@@ -713,6 +761,7 @@ impl Preparation {
             source,
         )
     }
+    /// Consume this preparation and start a `Session` with the provided context and inputs.
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         self,

@@ -10,30 +10,47 @@ use crate::{
 };
 use serde_json::Value;
 
+/// Selector identifying a prior application to seed defaults from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LikeSelector {
+    /// Target path reference of the prior application.
     Reference(String),
 }
+/// Seed defaults and metadata extracted from a prior application.
 #[derive(Debug, Clone)]
 pub struct LikeSeed {
+    /// Seed answers and source label passed to the interview engine.
     pub engine: ApplicationSeed,
+    /// Canonical target string of the seed application.
     pub id: String,
+    /// Human-readable label combining the target and template source.
     pub label: String,
+    /// Serialized JSON representation of the seed application.
     pub entry: Value,
 }
+/// Errors returned when locating a `--like` seed application.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum LikeError {
+    /// Target is not inside a git repository.
     #[error(
         "the target is not inside a git repository; an application seed requires a recorded application"
     )]
     NoProject,
+    /// No recorded application matched `name` at `target`.
     #[error("no application of {name} at target {target}")]
-    Missing { name: String, target: String },
+    Missing {
+        /// Template source identifier.
+        name: String,
+        /// Target path that was searched.
+        target: String,
+    },
+    /// Reading the project's applied record failed.
     #[error("{0}")]
     Record(String),
 }
+/// List all recorded applications in `project` matching `source`.
 pub fn candidates(project: &Project, source: &str) -> Result<Vec<Application>, ProjectError> {
     Ok(project
         .applications()?
@@ -41,6 +58,7 @@ pub fn candidates(project: &Project, source: &str) -> Result<Vec<Application>, P
         .filter(|a| a.source() == source)
         .collect())
 }
+/// Find the recorded application for `source` at `target`, or return a `LikeError`.
 pub fn find_required(
     project: Option<&Project>,
     source: &str,
@@ -56,6 +74,7 @@ pub fn find_required(
             target: target.into(),
         })
 }
+/// Build a `LikeSeed` from a recorded `Application`.
 pub fn seed(application: &Application) -> LikeSeed {
     let target = application.target().to_string();
     LikeSeed {

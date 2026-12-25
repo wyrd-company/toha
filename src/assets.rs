@@ -2,6 +2,7 @@
 // relationships:
 //   implements: command-line-interface
 // ---
+//! Embedded agent skill assets and metadata.
 use std::{
     fs,
     io::Write,
@@ -13,9 +14,12 @@ use serde::Deserialize;
 
 static SKILLS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/skills");
 
+/// Frontmatter metadata parsed from an embedded skill's `SKILL.md`.
 #[derive(Debug, Deserialize, serde::Serialize)]
 pub struct Metadata {
+    /// Skill identifier matching its embedded directory name.
     pub name: String,
+    /// Short description of when to use the skill.
     pub description: String,
 }
 

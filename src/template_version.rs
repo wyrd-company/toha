@@ -108,6 +108,7 @@ pub struct VersionChange {
 }
 
 impl VersionChange {
+    /// Creates a `VersionChange` comparing an optional `installed` version against an optional `incoming` version.
     pub fn new(installed: Option<TemplateVersion>, incoming: Option<TemplateVersion>) -> Self {
         Self {
             installed,

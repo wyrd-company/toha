@@ -17,6 +17,7 @@ pub const REMOTE_NAME: &str = "origin";
 /// is `None` for an empty answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlannedGit {
+    /// Optional `origin` remote URL answered for the `git` question.
     pub remote: Option<String>,
 }
 
@@ -25,7 +26,9 @@ pub struct PlannedGit {
 pub enum GitSetup {
     /// The target was not inside a repository; the apply initialized one.
     Initialized {
+        /// Default branch name configured as `HEAD`.
         branch: String,
+        /// Remote URL added as `origin`, if any.
         remote: Option<String>,
     },
     /// The target was already inside a repository; the apply left it as it was.
@@ -36,7 +39,9 @@ pub enum GitSetup {
 /// remote could not be inspected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitReport {
+    /// Whether a new repository was initialized or an existing one was kept.
     pub setup: GitSetup,
+    /// Non-fatal warning emitted if the remote could not be probed.
     pub warning: Option<String>,
 }
 
@@ -78,18 +83,41 @@ impl GitReport {
     }
 }
 
+/// Errors raised while probing or initializing a git repository at the target.
 #[derive(Debug, thiserror::Error)]
 pub enum GitTargetError {
+    /// The configured remote already contains commits or refs.
     #[error(
         "the remote {url} already has history; clone it first, then apply the template into the clone"
     )]
-    RemoteHasHistory { url: String },
+    RemoteHasHistory {
+        /// Redacted remote URL.
+        url: String,
+    },
+    /// Checking whether the target resides inside an existing git repository failed.
     #[error("could not check whether {path} is inside a git repository: {message}")]
-    Discover { path: String, message: String },
+    Discover {
+        /// Target directory path checked.
+        path: String,
+        /// Underlying discovery error message.
+        message: String,
+    },
+    /// Initializing the git repository or configuring its branch or remote failed.
     #[error("could not initialize a git repository at {path}: {message}")]
-    Init { path: String, message: String },
+    Init {
+        /// Target directory path being initialized.
+        path: String,
+        /// Underlying initialization error message.
+        message: String,
+    },
+    /// The credential resolver refused access to the remote URL.
     #[error("the credential resolver refused the remote {url}: {reason}")]
-    CredentialRefused { url: String, reason: String },
+    CredentialRefused {
+        /// Redacted remote URL.
+        url: String,
+        /// Refusal reason returned by the credential resolver.
+        reason: String,
+    },
     /// The operation's [stop signal](crate::stop) fired while the remote was
     /// probed.
     #[error("the remote check was stopped")]
@@ -122,7 +150,9 @@ pub enum Preflight {
     Existing,
     /// The target will be initialized after the files are written.
     Initialize {
+        /// Optional `origin` remote URL to configure.
         remote: Option<String>,
+        /// Warning recorded when the remote could not be inspected.
         warning: Option<String>,
     },
 }

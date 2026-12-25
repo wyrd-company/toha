@@ -324,14 +324,16 @@ fn drive_from_queue<'a>(
 
 /// The outcome of driving an update interview, for a crate caller and the
 /// command driver: the three cases of the crate-private adapter, carried over
-/// already-public interview types. The adapter itself ([`Replay`], [`replay`])
+/// already-public interview types. The adapter itself (`Replay`, `replay`)
 /// stays crate-private; this is the seam a driver consumes.
 #[allow(clippy::large_enum_variant)]
 pub enum UpdateDrive<'a> {
     /// The interview completed; `submissions` are the raw values actually
     /// submitted, in batch order, for the new application to record.
     Completed {
+        /// The completed interview outputs.
         completed: Completed,
+        /// The raw answer batches submitted, in order.
         submissions: Vec<IndexMap<Id, RawAnswer>>,
     },
     /// The first batch the replay could not complete. The route takes over: the
@@ -339,7 +341,9 @@ pub enum UpdateDrive<'a> {
     /// reports `questions`; the agent route stages the interview. `submissions`
     /// are the batches submitted before this one, which a staged update records.
     Ask {
+        /// The pending question batch waiting for answers.
         pending: Pending<'a>,
+        /// Validation rejections from replayed recorded answers.
         rejections: Rejections,
         /// The batches submitted before this one, which a staged update records.
         submissions: Vec<IndexMap<Id, RawAnswer>>,

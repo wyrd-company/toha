@@ -2,6 +2,7 @@
 // relationships:
 //   implements: architecture
 // ---
+//! Storage locations and template resolution across registries, Git remotes, and bundled assets.
 use self::Paths as Dirs;
 use crate::bundled;
 use crate::{
@@ -15,7 +16,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Debug, Clone)]
 /// Explicit Toha storage locations; callers also pass the resolution working directory.
 /// Git dependencies retain their supported process-global configuration lookup (including
 /// HOME/XDG Git config), the calling thread's HTTPS credential resolver
@@ -24,18 +24,28 @@ use std::{
 /// Requirements and the default process hook runner also consult PATH. Applied-record
 /// operations retain the TOHA_RECORD override. These inputs do not provide process or
 /// environment isolation.
+#[derive(Debug, Clone)]
 pub struct Paths {
+    /// Path to the system configuration file.
     pub system_config: PathBuf,
+    /// Path to the user configuration file.
     pub user_config: PathBuf,
+    /// Optional explicit path overriding the project-local configuration file.
     pub local_config_override: Option<PathBuf>,
+    /// Directory containing system-wide registry data.
     pub system_data: PathBuf,
+    /// Directory containing user registry data and cloned repositories.
     pub user_data: PathBuf,
+    /// Cache directory for fetched template revisions.
     pub cache: PathBuf,
+    /// State directory for staged interviews.
     pub state: PathBuf,
+    /// User home directory used for tilde (`~`) expansion.
     pub home: PathBuf,
 }
 
 impl Paths {
+    /// Project these paths into a `ConfigPaths` value for loading configuration.
     pub fn config_paths(&self) -> crate::config::ConfigPaths {
         crate::config::ConfigPaths {
             system_config: self.system_config.clone(),
@@ -49,15 +59,20 @@ impl Paths {
     }
 }
 
+/// Resolved template location, revision identity, and registry trust metadata.
 #[derive(Debug, Clone)]
 pub struct ResolvedTemplate {
+    /// Canonical formal name of the resolved template.
     pub formal_name: String,
+    /// Resolved Git commit hash, content digest, or empty string for an unversioned folder.
     pub commit: String,
+    /// Local directory containing the resolved template files.
     pub folder: PathBuf,
     /// The approved executable-surface digest for a template resolved by name
     /// from a writable registry, or `None` for an address, folder, or local
     /// template, which run hooks only through `--trust`.
     pub approval: Option<ReviewDigest>,
+    /// Whether the template was resolved as a named registry entry rather than a direct path or address.
     pub named: bool,
     /// Effective aliases of the selected named registry entry, in registry
     /// order; empty for a folder, direct Git, or bundled selection.
@@ -67,16 +82,24 @@ pub struct ResolvedTemplate {
     pub source: Option<String>,
 }
 
+/// Errors returned while loading configuration/registries or resolving a template.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ResolveError {
+    /// General resolution error message.
     Error(String),
+    /// No installed or bundled template matched the given name.
     NotFound(String),
+    /// Cached or resumed revision does not match the recorded commit or bundled digest.
     StaleRevision {
+        /// Explanation of the revision mismatch.
         message: String,
     },
+    /// Short name matched multiple installed templates.
     Ambiguous {
+        /// Ambiguous short name that was queried.
         name: String,
+        /// Formal names of all matching templates.
         matches: Vec<String>,
     },
     /// The operation's [stop signal](crate::stop) fired during a fetch.
@@ -106,6 +129,7 @@ impl From<registry::ResolveError> for ResolveError {
     }
 }
 
+/// Load layered configuration, merged registries, discovered templates, and local-alias warnings.
 pub fn load_context(
     dirs: &Dirs,
     cwd: &Path,
@@ -244,6 +268,7 @@ fn fetch_new(
     })
 }
 
+/// Resolve a template argument (folder path, Git address, alias, short name, or formal name).
 pub fn resolve_template(
     arg: &str,
     config: &Config,
@@ -321,6 +346,7 @@ pub fn formal_name(
     })
 }
 
+/// Resume a previously resolved template at `formal` and `commit`, verifying or re-fetching as needed.
 pub fn resume_template(
     formal: &str,
     commit: &str,

@@ -2,6 +2,7 @@
 // relationships:
 //   implements: architecture
 // ---
+//! Staged interview persistence, canonical target identities, and replay.
 use crate::context::{
     EnvironmentAdmissionError, InvocationContext, InvocationContextWire, RenderOrigin,
 };
@@ -20,14 +21,20 @@ use std::{
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
+/// Persisted state of a staged interview or update, including answers and pinned context.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StagedRecord {
     target: PathBuf,
+    /// Formal name or identifier of the selected template.
     pub template: String,
+    /// Resolved template revision or commit hash.
     pub commit: String,
+    /// Whether the template was resolved by registry or catalog name.
     #[serde(default)]
     pub named: bool,
+    /// Serialized invocation timestamp fixed for replay.
     pub now: String,
+    /// Accepted answer batches in submission order.
     pub submissions: Vec<IndexMap<String, Value>>,
     /// Original update inputs, including values awaiting correction. Accepted batches
     /// consume these values during replay; they are not accepted submissions.
@@ -40,12 +47,14 @@ pub struct StagedRecord {
     /// Whether the staged update re-asks every recorded answer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reanswer: bool,
+    /// Selected template parts and any base parts from a prior application.
     #[serde(default, skip_serializing_if = "crate::parts::Selection::is_default")]
     pub part_selection: crate::parts::Selection,
     /// The seed target selected by `--like`. `seed_entry` copies its application
     /// so later changes to the live record do not change staged defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<String>,
+    /// Copied application entry for the `--like` seed so live changes do not alter staged defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed_entry: Option<Value>,
     /// For a staged `--baseline`, the installed entry it replaces, or its
@@ -108,22 +117,30 @@ impl StagedRecord {
     }
 }
 
+/// Errors returned when canonicalizing targets or storing, loading, or replaying staged records.
 #[derive(Debug, thiserror::Error)]
 pub enum StagingError {
+    /// Filesystem I/O failure.
     #[error("{0}")]
     Io(#[from] std::io::Error),
+    /// JSON serialization or deserialization failure.
     #[error("{0}")]
     Json(#[from] serde_json::Error),
+    /// Staged record mismatch or interview replay failure.
     #[error("{0}")]
     Replay(String),
     /// A stage need was analyzed but stage trust was not granted. The stage
     /// adapter maps only this admission fault; it carries the authored location
     /// and no captured value.
     #[error("environment access at {reference} requires stage trust")]
-    EnvironmentTrustRequired { reference: RenderOrigin },
+    EnvironmentTrustRequired {
+        /// First template location that references a fixed environment variable.
+        reference: RenderOrigin,
+    },
     /// Any other environment-admission fault, retaining its typed source.
     #[error("{source}")]
     EnvironmentAdmission {
+        /// Underlying environment-admission error.
         #[source]
         source: EnvironmentAdmissionError,
     },
@@ -221,6 +238,7 @@ pub fn stage_admission_error(error: EnvironmentAdmissionError) -> StagingError {
 pub struct CanonicalTarget(PathBuf);
 
 impl CanonicalTarget {
+    /// Return the canonical target path.
     pub fn as_path(&self) -> &Path {
         &self.0
     }
@@ -232,6 +250,7 @@ impl std::fmt::Display for CanonicalTarget {
     }
 }
 
+/// Resolve `path` to an absolute canonical target path using its deepest existing ancestor.
 pub fn canonical_target(path: &Path) -> Result<CanonicalTarget, StagingError> {
     let absolute = if path.is_absolute() {
         path.to_owned()
@@ -266,13 +285,16 @@ pub fn canonical_target(path: &Path) -> Result<CanonicalTarget, StagingError> {
     Ok(CanonicalTarget(canonical))
 }
 
+/// Directory-backed store for persisting staged records keyed by `CanonicalTarget`.
 pub struct Store {
     dir: PathBuf,
 }
 impl Store {
+    /// Create a staged-record store rooted at `dir`.
     pub fn new(dir: PathBuf) -> Self {
         Self { dir }
     }
+    /// Return the storage file path for `target`.
     pub fn path_for(&self, target: &CanonicalTarget) -> PathBuf {
         let digest = Sha256::digest(target.as_path().to_string_lossy().as_bytes());
         self.dir.join(format!("{}.json", hex::encode(digest)))
@@ -285,6 +307,7 @@ impl Store {
         let digest = Sha256::digest(Path::new(&legacy).to_string_lossy().as_bytes());
         Some(self.dir.join(format!("{}.json", hex::encode(digest))))
     }
+    /// Load and validate the staged record for `target`, if one exists.
     pub fn load(&self, target: &CanonicalTarget) -> Result<Option<StagedRecord>, StagingError> {
         let read = |path: PathBuf| -> Result<Option<StagedRecord>, StagingError> {
             match fs::read(path) {
@@ -314,6 +337,7 @@ impl Store {
         }
         Ok(Some(record))
     }
+    /// Atomically write `record` for `target` to the store.
     pub fn save(
         &self,
         target: &CanonicalTarget,
@@ -365,6 +389,7 @@ impl Store {
         }
         Ok(())
     }
+    /// Delete any staged record for `target`, returning whether one was removed.
     pub fn remove(&self, target: &CanonicalTarget) -> Result<bool, StagingError> {
         let canonical = self.path_for(target);
         let legacy = self
@@ -465,6 +490,7 @@ impl StagedRecord {
         ))
     }
 
+    /// Replay the staged interview from `template` with empty configured defaults.
     pub fn replay<'a>(
         &self,
         template: &'a Template,
@@ -472,6 +498,7 @@ impl StagedRecord {
     ) -> Result<Interview<'a>, StagingError> {
         self.replay_with_defaults(template, IndexMap::new(), target)
     }
+    /// Replay the staged interview from `template` using the supplied `defaults`.
     pub fn replay_with_defaults<'a>(
         &self,
         template: &'a Template,
@@ -496,6 +523,7 @@ impl StagedRecord {
         self.replay_from(interview, template)
     }
 
+    /// Replay the staged interview from `template` using resolved defaults in `resolution`.
     pub fn replay_with_resolution<'a>(
         &self,
         template: &'a Template,

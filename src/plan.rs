@@ -2,6 +2,8 @@
 // relationships:
 //   implements: architecture
 // ---
+//! Rendering a template and completed interview into an execution plan.
+
 use std::{
     fmt, fs,
     path::{Path, PathBuf},
@@ -28,9 +30,11 @@ use crate::{
     },
 };
 
+/// A validated, relative, `/`-separated path inside a target directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetPath(PathBuf);
 impl TargetPath {
+    /// Parses and normalizes a relative target path, rejecting empty, rooted, `.git`, or escaping paths.
     pub fn parse(value: &str) -> Result<Self, String> {
         if value.is_empty()
             || value.starts_with('/')
@@ -66,6 +70,7 @@ impl TargetPath {
         }
         Ok(Self(parts.iter().collect()))
     }
+    /// Returns the normalized path as a `Path` slice.
     pub fn as_path(&self) -> &Path {
         &self.0
     }
@@ -100,6 +105,7 @@ pub(crate) fn has_symlink_component(
     Ok(false)
 }
 
+/// The complete set of filesystem, injection, git, and hook operations planned for a target.
 #[derive(Debug)]
 pub struct Plan {
     /// Inputs for the applied record. Internal candidate renders clear this.
@@ -107,13 +113,19 @@ pub struct Plan {
     /// The template version and historical render inputs the applied record
     /// keeps beside `record`.
     pub(crate) versions: crate::applied::capture::VersionInputs,
+    /// Whole files to render or copy into the target.
     pub files: Vec<PlannedFile>,
     /// Explicit directories; these carry no file ownership in the applied record.
     pub directories: Vec<TargetPath>,
+    /// Bounded region and JSON-value edits to apply to target files.
     pub edits: Vec<PlannedEdit>,
+    /// Planned whole-file paths that already exist in the target directory.
     pub conflicts: Vec<TargetPath>,
+    /// Planned hooks in execution order, either ready or deferred until prior hook results are known.
     pub hooks: Vec<Planned<PlannedHook>>,
+    /// Rendered message to display before applying the plan, if non-empty.
     pub before_apply: Option<String>,
+    /// Rendered or deferred message to display after applying the plan.
     pub after_apply: Option<Planned<String>>,
     /// Every declared producer, seeded not-run before the apply loop so a reader
     /// of a skipped producer sees a bound `none`. Empty when no hook declares a
@@ -129,32 +141,48 @@ pub struct Plan {
 /// feature.
 #[derive(Debug)]
 pub enum Planned<T> {
+    /// A surface already rendered during plan construction.
     Ready(T),
     /// Boxed so a `Vec<Planned<PlannedHook>>` stays small: the deferred case is
     /// rare and carries a large retained render program.
     AfterHooks(Box<Deferred>),
 }
+/// A single file to be written to the target directory.
 #[derive(Debug)]
 pub struct PlannedFile {
+    /// Destination path relative to the target root.
     pub path: TargetPath,
+    /// Rendered text or static source path for the file.
     pub content: Content,
+    /// Template source file this planned file originates from.
     pub source: PathBuf,
 }
+/// The payload for a `PlannedFile`.
 #[derive(Debug)]
 pub enum Content {
+    /// In-memory UTF-8 content rendered from a template.
     Rendered(String),
+    /// Path to a static file to copy verbatim.
     Copied(PathBuf),
 }
+/// A hook invocation ready to be executed against the target.
 #[derive(Clone)]
 pub struct PlannedHook {
+    /// Command or script and its rendered arguments.
     pub program: PlannedProgram,
+    /// Working directory relative to the target root, if overridden.
     pub cwd: Option<TargetPath>,
+    /// Root directory of the template defining this hook.
     pub template_root: PathBuf,
     /// Opt-in result identity. `None` is a hook exactly as before this feature.
     pub id: Option<Id>,
+    /// Which output streams (`stdout` and/or `stderr`) are captured.
     pub capture: Capture,
+    /// Whether a non-zero exit code is tolerated without failing the apply.
     pub allow_failure: bool,
+    /// Whether captured stdout is parsed as JSON when recording the hook result.
     pub parse_json: bool,
+    /// Optional identifier under which execution metadata is bound for a JSON hook.
     pub status_id: Option<Id>,
 }
 impl std::fmt::Debug for PlannedHook {
@@ -183,12 +211,21 @@ impl std::fmt::Debug for PlannedHook {
         s.finish()
     }
 }
+/// The executable and arguments for a `PlannedHook`.
 #[derive(Debug, Clone)]
 pub enum PlannedProgram {
+    /// A command and argument vector executed directly.
     Run(Vec<String>),
-    Script { path: PathBuf, args: Vec<String> },
+    /// A template-bundled script file and its arguments.
+    Script {
+        /// Path to the script file.
+        path: PathBuf,
+        /// Rendered arguments passed to the script.
+        args: Vec<String>,
+    },
 }
 impl PlannedHook {
+    /// Returns the full argument vector, starting with the program or script path.
     pub fn argv(&self) -> Vec<String> {
         match &self.program {
             PlannedProgram::Run(v) => v.clone(),
@@ -357,27 +394,49 @@ impl DeferredHook {
         }
     }
 }
+/// Errors produced while building a `Plan` from a template and interview.
 #[derive(Debug, thiserror::Error)]
 pub enum PlanError {
+    /// A target path or directory conflict error.
     #[error("{0}")]
     Path(String),
+    /// An I/O error reading template files or inspecting target paths.
     #[error("{path}: {source}")]
     Io {
+        /// Path associated with the I/O failure.
         path: PathBuf,
+        /// Underlying operating system error.
         source: std::io::Error,
     },
+    /// A template evaluation, rendering, or validation failure.
     #[error("{path}: {message}")]
-    Render { path: PathBuf, message: String },
+    Render {
+        /// Template or source file associated with the error.
+        path: PathBuf,
+        /// Diagnostic description of the rendering failure.
+        message: String,
+    },
+    /// Two template rules targeted the same destination path.
     #[error("duplicate target {target}: {first} and {second}")]
     Duplicate {
+        /// Conflicting destination path.
         target: TargetPath,
+        /// Source path of the first rule.
         first: PathBuf,
+        /// Source path of the second rule.
         second: PathBuf,
     },
+    /// The interview's context target does not match the target passed to `Plan::build`.
     #[error("plan target does not match the completed interview's context target")]
     ContextTarget,
+    /// An `inject` rule failed validation or rendering.
     #[error("{field}: {message}")]
-    Inject { field: String, message: String },
+    Inject {
+        /// Rule path label (such as `inject[0]`) where the error occurred.
+        field: String,
+        /// Diagnostic description of the injection planning failure.
+        message: String,
+    },
 }
 /// The repository the `git` question asks for. A reached question initializes
 /// the target; its non-empty answer, trimmed, is the `origin` remote.
@@ -412,12 +471,14 @@ fn read_render(path: &Path, ctx: &impl serde::Serialize) -> Result<String, PlanE
     rendered(&text, ctx, path)
 }
 impl Plan {
+    /// Updates the template name and revision recorded in `self.record`, if present.
     pub fn record_identity(&mut self, template: String, revision: crate::applied::Revision) {
         if let Some(record) = &mut self.record {
             record.template = template;
             record.revision = revision;
         }
     }
+    /// Builds a `Plan` by rendering a `Template` against a `Completed` interview for `target`.
     pub fn build(
         template: &Template,
         completed: &Completed,
@@ -899,15 +960,22 @@ impl Plan {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileMutation<'a> {
     /// Toha owns and replaces the complete file.
-    Whole { path: &'a TargetPath },
+    Whole {
+        /// Destination path of the owned file.
+        path: &'a TargetPath,
+    },
     /// Toha owns the marker pair and enclosed byte span.
     Region {
+        /// Destination path containing the managed region.
         path: &'a TargetPath,
+        /// Identifier of the managed region within the file.
         region: &'a RegionKey,
     },
     /// Toha owns the typed value at the path and converges it on replay.
     JsonValue {
+        /// Destination path of the JSON-family file.
         path: &'a TargetPath,
+        /// Path within the JSON document owned by Toha.
         json_path: &'a JsonPath,
     },
 }

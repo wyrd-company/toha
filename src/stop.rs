@@ -35,6 +35,7 @@ struct Inner {
 }
 
 impl StopSignal {
+    /// Create a new un-triggered `StopSignal`.
     pub fn new() -> Self {
         Self::default()
     }
@@ -49,6 +50,7 @@ impl StopSignal {
         self.0.woken.notify_all();
     }
 
+    /// Return whether `stop` has been called on this signal or any clone.
     pub fn is_stopped(&self) -> bool {
         self.0.stopped.load(Ordering::SeqCst)
     }

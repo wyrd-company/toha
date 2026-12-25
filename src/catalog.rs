@@ -14,68 +14,114 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Outcomes emitted by catalog operations for caller reporting.
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum Event {
+    /// A template with the given formal name was added to the user registry.
     Added(String),
+    /// Multiple installed templates share the same short name.
     SharedShortName {
+        /// Shared template short name.
         name: String,
+        /// Formal name of an installed template sharing that short name.
         formal: String,
     },
+    /// A template pinned to a tag or commit was skipped during update.
     Pinned(String),
+    /// An installed Git template was updated to a newer commit.
     Updated(String),
+    /// An updated template's executable surface changed, invalidating its prior approval.
     ApprovalLapsed(String),
+    /// A template with the given formal name was removed from the user registry.
     Removed(String),
+    /// An alias was removed from the user registry.
     AliasRemoved(String),
+    /// An alias was added to an entry in the user registry.
     AliasAdded {
+        /// Added alias string.
         alias: String,
+        /// Formal name of the template receiving the alias.
         formal: String,
     },
+    /// A newly added alias matches another template's short name.
     AliasShadowsShortName(String),
+    /// A template's executable surface was approved (or was already trusted).
     Trusted {
+        /// Formal name of the trusted template.
         formal: String,
+        /// Whether the template already had a valid matching approval.
         already: bool,
+        /// Newly approved hook surface when an approval was recorded.
         surface: Option<crate::HookSurface>,
     },
+    /// Approval for a template's hooks was revoked (or was already revoked).
     Untrusted {
+        /// Formal name of the untrusted template.
         formal: String,
+        /// Whether the template already had a persisted denial without approval.
         already: bool,
     },
 }
+/// A registry entry paired with its live executable-surface trust status.
 #[derive(Debug)]
 pub struct ListedTemplate {
+    /// Merged registry entry details.
     pub listed: registry::Listed,
+    /// Whether the entry's stored approval matches its live executable surface.
     pub trusted: bool,
 }
+/// Result of listing installed templates and the optional fallback bundled demo row.
 #[derive(Debug)]
 pub struct Listing {
+    /// Listed template entries matching the requested layer filter.
     pub entries: Vec<ListedTemplate>,
+    /// Read-only descriptor for the bundled demo when unfiltered and not shadowed by a registry entry.
     pub bundled: Option<bundled::BundledRow>,
 }
+/// Errors returned by catalog management operations.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum CatalogError {
+    /// General catalog error message.
     Error(String),
+    /// Operation attempted on a template not present in the writable user registry.
     UserOnly(String),
+    /// Bare template name could not be installed without a full source address.
     AddressRequired {
+        /// Bare name that was supplied.
         name: String,
+        /// Whether a directory with that name exists in the working directory.
         folder_exists: bool,
     },
+    /// Adding an alias failed because the source address expanded to multiple templates.
     AliasMultiple {
+        /// Requested alias string.
         alias: String,
+        /// Candidate template addresses discovered in the repository.
         addresses: Vec<String>,
     },
+    /// Requested alias is already registered to another template or formal name.
     AliasInUse {
+        /// Target template name or alias passed to the command.
         template: String,
+        /// Conflicting alias string.
         alias: String,
+        /// Whether the conflicting alias belongs to the writable user registry and can be removed.
         removable: bool,
     },
+    /// Failed to inspect the executable hook surface of a template during `trust`.
     Surface {
+        /// Formal name of the template whose surface could not be inspected.
         formal: String,
+        /// Underlying review error.
         error: crate::ReviewError,
     },
+    /// Short name matched multiple installed templates.
     Ambiguous {
+        /// Ambiguous short name.
         name: String,
+        /// Formal names of matching templates.
         matches: Vec<String>,
     },
     /// The operation's [stop signal](crate::stop) fired during a fetch, or,
@@ -123,9 +169,11 @@ pub struct Catalog {
     user: RegistryFile,
     local: RegistryFile,
     registry: Registry,
+    /// Non-fatal warnings collected while loading configuration and registries.
     pub warnings: Vec<String>,
 }
 impl Catalog {
+    /// Load configuration, registry layers, and discovered templates using `dirs` and `cwd`.
     pub fn load(dirs: Dirs, cwd: &Path) -> Result<Self, CatalogError> {
         let config = config::load(&dirs.config_paths(), cwd).map_err(CatalogError::text)?;
         let system = RegistryFile::load(&dirs.system_data.join("templates.yml"), Layer::System)
@@ -313,6 +361,7 @@ fn install_staged(
     }
     Ok(())
 }
+/// Install one or more templates from `address` into the user registry, optionally adding `alias` or recording trust.
 pub fn add(
     ctx: &Catalog,
     address: &str,
@@ -499,6 +548,7 @@ fn effective_trust(listed: &registry::Listed) -> bool {
         crate::Trust::Trusted
     )
 }
+/// List installed templates, optionally filtered to a specific registry `Layer`.
 pub fn list(ctx: &Catalog, filter: Option<Layer>) -> Result<Listing, CatalogError> {
     let entries: Vec<registry::Listed> = match filter {
         None => ctx.registry.entries.values().cloned().collect(),
@@ -568,6 +618,7 @@ pub fn list(ctx: &Catalog, filter: Option<Layer>) -> Result<Listing, CatalogErro
         bundled: show_bundled.then(bundled::listing_row),
     })
 }
+/// Fetch updates for one or all Git templates in the user registry, skipping pinned refs.
 pub fn update(ctx: &Catalog, template: Option<String>) -> Result<Vec<Event>, CatalogError> {
     let selected: Vec<_> = if let Some(name) = template {
         vec![ctx.resolve_user(&name)?]
@@ -652,6 +703,7 @@ pub fn update(ctx: &Catalog, template: Option<String>) -> Result<Vec<Event>, Cat
     }
     Ok(lines)
 }
+/// Remove `template` from the user registry and delete its cloned repository if no longer referenced.
 pub fn remove(ctx: &Catalog, template: &str) -> Result<Vec<Event>, CatalogError> {
     let (formal, entry) = ctx.resolve_user(template)?;
     let next = ctx.user.remove(&formal).map_err(CatalogError::text)?;
@@ -741,11 +793,13 @@ fn valid_alias(alias: &str) -> bool {
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
         })
 }
+/// Remove `alias` from whichever template declares it in the user registry.
 pub fn remove_alias(ctx: &Catalog, alias: &str) -> Result<Vec<Event>, CatalogError> {
     let next = ctx.user.remove_alias(alias).map_err(CatalogError::text)?;
     ctx.write(&next)?;
     Ok(vec![Event::AliasRemoved(alias.to_owned())])
 }
+/// Add `alias` to an installed user-registry `template` if it is valid and unused.
 pub fn add_alias(ctx: &Catalog, template: &str, alias: &str) -> Result<Vec<Event>, CatalogError> {
     let template = template.to_owned();
     let alias = alias.to_owned();
