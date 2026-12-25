@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6
+
+### Fixes
+
+- Add missing descriptions to published schema and Rust library reference documentation.
+
 ## 0.1.5
 
 ### Features
