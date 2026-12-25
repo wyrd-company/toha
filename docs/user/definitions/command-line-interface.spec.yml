@@ -20,7 +20,7 @@ commands:
     mode: non-interactive
     subcommands:
       - name: add
-        summary: "Install every template in a repository, or the one template at #<path>."
+        summary: "Install every template in a repository, or the one template at `#<path>`."
         mode: non-interactive
         positional-arguments:
           - name: address
@@ -36,6 +36,7 @@ commands:
             description: Alias for the template; fails when the address holds more than one template.
             value:
               type: string
+              name: ALIAS
           - name: trust
             flags: [ --trust ]
             kind: flag
@@ -110,6 +111,8 @@ commands:
               meaning: Templates were checked and branch-following git templates updated.
             - code: 1
               meaning: The template was not found in the user registry or fetching failed.
+            - code: 2
+              meaning: Invalid command line.
             - code: 5
               meaning: The template name is ambiguous.
       - name: remove
@@ -132,6 +135,8 @@ commands:
               meaning: The user registry entry was removed and unused cached git content uninstalled.
             - code: 1
               meaning: The template is not in the user registry or could not be removed.
+            - code: 2
+              meaning: Invalid command line.
             - code: 5
               meaning: The template name is ambiguous.
       - name: alias
@@ -158,6 +163,7 @@ commands:
             description: Alias to remove.
             value:
               type: string
+              name: ALIAS
         output:
           modes:
             - name: human-readable
@@ -192,6 +198,8 @@ commands:
               meaning: The template's currently installed executable hook surface is approved.
             - code: 1
               meaning: The template is not in the user registry or its executable surface could not be read.
+            - code: 2
+              meaning: Invalid command line.
             - code: 5
               meaning: The template name is ambiguous.
       - name: untrust
@@ -214,6 +222,8 @@ commands:
               meaning: Approval was revoked and a denial recorded in the user registry.
             - code: 1
               meaning: The template is not in the user registry.
+            - code: 2
+              meaning: Invalid command line.
             - code: 5
               meaning: The template name is ambiguous.
   - name: skills
@@ -233,6 +243,8 @@ commands:
               meaning: Embedded skills were listed.
             - code: 1
               meaning: Embedded skill metadata could not be read.
+            - code: 2
+              meaning: Invalid command line.
       - name: view
         summary: Print the SKILL.md of a skill, or another file of it.
         mode: non-interactive
@@ -251,6 +263,7 @@ commands:
             description: Path of a file inside the skill.
             value:
               type: path
+              name: PATH
           - name: export
             flags: [ -e, --export ]
             kind: option
@@ -258,6 +271,7 @@ commands:
             description: Write the whole skill directory to `<PATH>/<NAME>/`.
             value:
               type: path
+              name: PATH
         output:
           modes:
             - name: raw
@@ -296,6 +310,7 @@ commands:
         description: Read a JSON contract document and route by its exact $schema URI. Repeatable.
         value:
           type: path
+          name: FILE
       - name: async
         flags: [ -a, --async ]
         kind: option
@@ -307,6 +322,7 @@ commands:
           to standard output.
         value:
           type: path
+          name: FILE
       - name: trust
         flags: [ --trust ]
         kind: flag
@@ -326,6 +342,7 @@ commands:
           must meet the question constraints.
         value:
           type: string
+          name: PART
       - name: without
         flags: [ --without ]
         kind: option
@@ -337,10 +354,11 @@ commands:
           Stage preserves the flags and their selection through resume.
         value:
           type: string
+          name: PART
       - name: update
         flags: [ --update ]
         kind: flag
-        conflicts-with: [ baseline ]
+        conflicts-with: [ baseline, like ]
         description: >-
           Update the application's source and target from its applied record.
           Replay its recorded answers and merge the requested revision against
@@ -349,6 +367,7 @@ commands:
       - name: baseline
         flags: [ --baseline ]
         kind: flag
+        conflicts-with: [ update, like ]
         description: Stage an update from an empty base.
       - name: reanswer
         flags: [ --reanswer ]
@@ -358,6 +377,7 @@ commands:
       - name: allow-downgrade
         flags: [ --allow-downgrade ]
         kind: flag
+        requires: [ update, baseline ]
         description: >-
           Confirm replacing the installed entry with a template that declares a
           lower SemVer version. Requires --update or --baseline; any other mode
@@ -367,6 +387,7 @@ commands:
       - name: like
         flags: [ --like ]
         kind: option
+        value-optional: true
         conflicts-with: [ update, baseline ]
         description: >-
           Seed defaults from an application of the same source at the named
@@ -375,6 +396,7 @@ commands:
           parts. Seeded result documents name the seed target.
         value:
           type: string
+          name: SELECTOR
           required: false
     output:
       modes:
@@ -434,6 +456,7 @@ commands:
           dry-run plan at completion.
         value:
           type: path
+          name: FILE
     options:
       - name: input
         flags: [ --input ]
@@ -443,6 +466,7 @@ commands:
         description: Read a JSON contract document and route by its exact $schema URI. Repeatable.
         value:
           type: path
+          name: FILE
     output:
       modes:
         - name: human-readable
@@ -535,6 +559,7 @@ commands:
         description: Read a JSON contract document and route by its exact $schema URI. Repeatable.
         value:
           type: path
+          name: FILE
       - name: dry-run
         flags: [ -d, --dry-run ]
         kind: flag
@@ -558,6 +583,7 @@ commands:
           interview is staged at the path.
         value:
           type: path
+          name: FILE
       - name: with
         flags: [ --with ]
         kind: option
@@ -569,6 +595,7 @@ commands:
           must meet the question constraints.
         value:
           type: string
+          name: PART
       - name: without
         flags: [ --without ]
         kind: option
@@ -580,10 +607,11 @@ commands:
           Stage preserves the flags and their selection through resume.
         value:
           type: string
+          name: PART
       - name: update
         flags: [ --update ]
         kind: flag
-        conflicts-with: [ baseline ]
+        conflicts-with: [ baseline, like ]
         description: >-
           Update the application's source and target from its applied record.
           Replay its recorded answers and merge the requested revision against
@@ -592,6 +620,7 @@ commands:
       - name: baseline
         flags: [ --baseline ]
         kind: flag
+        conflicts-with: [ update, like ]
         description: >-
           Update from an empty base: merge the whole render into the target,
           three-way against nothing, adopting an existing project and recording
@@ -604,6 +633,7 @@ commands:
       - name: allow-downgrade
         flags: [ --allow-downgrade ]
         kind: flag
+        requires: [ update, baseline ]
         description: >-
           Confirm replacing the installed entry with a template that declares a
           lower SemVer version. Requires --update or --baseline; any other mode
@@ -613,6 +643,7 @@ commands:
       - name: like
         flags: [ --like ]
         kind: option
+        value-optional: true
         conflicts-with: [ update, baseline ]
         description: >-
           Seed defaults from an application of the same source at the named
@@ -621,6 +652,7 @@ commands:
           parts. Seeded result documents name the seed target.
         value:
           type: string
+          name: SELECTOR
           required: false
     output:
       modes:

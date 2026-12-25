@@ -24,6 +24,8 @@ The `template.yml` file at the root of a toha template. Schema identifier: `http
 | `inject` | No | array of `inject-rule` |  |  |
 | `interview` | No | `nodes` |  |  |
 | `messages` | No | `object` | closed object |  |
+| `messages.after-apply` | No | `template` |  |  |
+| `messages.before-apply` | No | `template` |  |  |
 | `name` | Yes | `slug` |  | Short name of the template. |
 | `requires` | No | array of `requirement` |  | Programs that must be on PATH before the interview starts. |
 | `schemas` | No | `string` | minLength 1 | Vendored schemas directory, outside the source subdirectory. |
@@ -35,13 +37,13 @@ The `template.yml` file at the root of a toha template. Schema identifier: `http
 
 ### `bool-or-expression`
 
-Type: `boolean` or `expression`
+Type: `boolean` or `expression`.
 
 ### `capture`
 
 The hook streams piped to Toha so they can be read.
 
-Type: array of enum (`stdout`, `stderr`). Constraints: minItems 1, uniqueItems
+Type: array of enum (`stdout`, `stderr`). Constraints: minItems 1, uniqueItems.
 
 ### `computed`
 
@@ -63,13 +65,13 @@ Type: array of enum (`stdout`, `stderr`). Constraints: minItems 1, uniqueItems
 
 `<expression> as <name>`.
 
-Type: `string`. Constraints: pattern `^.+ as [a-z_][a-z0-9_]*$`
+Type: `string`. Constraints: pattern `^.+ as [a-z_][a-z0-9_]*$`.
 
 ### `expression`
 
 A Jinja expression.
 
-Type: `string`. Constraints: minLength 1
+Type: `string`. Constraints: minLength 1.
 
 ### `file-rule`
 
@@ -87,12 +89,13 @@ A control node that steers the interview. It carries one of exactly four control
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `flow` | Yes | const `stop` or const `abort` or const `dry-run` or `object` |  | The control action: `stop`, `abort` (stop and remove the staged record), `dry-run` (plan without writing), `{ skip: rest }`, or `{ skip: group }`. |
+| `flow.skip` | Yes | enum (`rest`, `group`) |  |  |
 | `label` | No | `string` |  | A diagnostic name reported when the action fires. |
 | `when` | No | `when` |  |  |
 
 ### `globs`
 
-Type: array of `string`
+Type: array of `string`.
 
 ### `group`
 
@@ -118,16 +121,30 @@ Type: array of `string`
 | `status-id` | No | `identifier` |  | For a `parse: json` hook, the name carrying `{exit_code, stdout, stderr, parsed}`. Requires `parse: json`. |
 | `when` | No | `when` |  |  |
 
+**Constraints:**
+
+- Exactly one of: requires `run`; or requires `script`.
+
 ### `hook-node`
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `hook` | Yes | value or value | closed object |  |
+| `hook` | Yes | `object` | closed object |  |
+| `hook.allow-failure` | No | `boolean` |  |  |
+| `hook.args` | No | array of `template` |  |  |
+| `hook.capture` | No | `capture` |  |  |
+| `hook.cwd` | No | `template` |  |  |
+| `hook.each` | No | `each` |  |  |
+| `hook.id` | No | `identifier` |  |  |
+| `hook.parse` | No | `parse` |  |  |
+| `hook.run` | No | array of `template` | minItems 1 |  |
+| `hook.script` | No | `string` |  |  |
+| `hook.status-id` | No | `identifier` |  |  |
 | `when` | No | `when` |  |  |
 
 ### `identifier`
 
-Type: `string`. Constraints: pattern `^[a-z_][a-z0-9_]*$`
+Type: `string`. Constraints: pattern `^[a-z_][a-z0-9_]*$`.
 
 ### `inject-rule`
 
@@ -136,18 +153,28 @@ Changes one bounded part of an existing target: a visible checksum-marked region
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `anchor` | No | `object` | closed object | Where the region is first placed when its markers do not exist. |
+| `anchor.after` | Yes | `template` |  | The line to place the region after; a template. |
+| `anchor.occurrence` | No | enum (`only`, `first`, `last`) |  | Which matching line to use when more than one matches. |
 | `content` | No | `template` |  | Inline region body; a template. |
 | `create` | No | `boolean` |  | Create the target when it does not exist. |
 | `into` | Yes | `template` |  | Target path relative to the target directory. |
 | `marker` | No | `string` or `object` |  | Explicit comment style for the region markers, overriding inference from the target extension. A string is a line-comment prefix; an object is a block comment. |
+| `marker.close` | Yes | `string` |  |  |
+| `marker.open` | Yes | `string` |  |  |
 | `region` | No | `region-key` |  |  |
 | `source` | No | `string` |  | Support file whose rendered body is the region body. |
 | `struct` | No | `object` | closed object | A typed value at a parsed path in a JSON-family target. |
+| `struct.path` | Yes | `string` |  | Dot-separated object keys and bracketed array indexes, such as `routes[0].name`. A backslash escapes `.`, `[`, `]`, and `\` in a key. The path begins with a key. |
+| `struct.value` | Yes | value |  | A JSON-compatible value. String leaves are templates; every other JSON type is kept. |
 | `when` | No | `when` |  |  |
+
+**Constraints:**
+
+- Exactly one of: requires `region`, with one of (requires `content` or requires `source`); or requires `struct`.
 
 ### `integer-or-expression`
 
-Type: `integer` or `expression`
+Type: `integer` or `expression`.
 
 ### `message-node`
 
@@ -158,23 +185,23 @@ Type: `integer` or `expression`
 
 ### `node`
 
-Type: `question` or `computed` or `group` or `hook-node` or `message-node` or `flow-node`
+Type: `question` or `computed` or `group` or `hook-node` or `message-node` or `flow-node`.
 
 ### `nodes`
 
-Type: array of `node`
+Type: array of `node`.
 
 ### `parse`
 
 How a captured hook stream is parsed for reading.
 
-Type: enum (`json`)
+Type: enum (`json`).
 
 ### `program`
 
 A bare executable name, looked up on PATH.
 
-Type: `string`. Constraints: pattern `^[^/\\]+$`
+Type: `string`. Constraints: pattern `^[^/\\]+$`.
 
 ### `question`
 
@@ -186,6 +213,8 @@ Type: `string`. Constraints: pattern `^[^/\\]+$`
 | `id` | Yes | `identifier` |  |  |
 | `input` | No | `string` | minLength 1 |  |
 | `loop` | No | `object` | closed object |  |
+| `loop.max` | No | `integer-or-expression` |  |  |
+| `loop.min` | No | `integer-or-expression` |  |  |
 | `options` | No | `strings-or-expression` |  |  |
 | `parts` | No | `boolean` |  |  |
 | `placeholder` | No | `template` |  |  |
@@ -194,32 +223,48 @@ Type: `string`. Constraints: pattern `^[^/\\]+$`
 | `schema` | No | `string` or array of `string` |  |  |
 | `type` | Yes | enum (`text`, `multiline`, `git`, `confirm`, `select`, `multiselect`, `document`) |  |  |
 | `validate` | No | `object` | closed object |  |
+| `validate.max` | No | `integer-or-expression` |  |  |
+| `validate.min` | No | `integer-or-expression` |  |  |
+| `validate.regex` | No | `string` |  |  |
 | `when` | No | `when` |  |  |
+
+**Constraints:**
+
+- When `type` is `document`: requires `schema` and `input`, disallows `required`, `default`, `format`, `loop`, `options`, `validate`; otherwise disallows `schema`, `input`.
 
 ### `region-key`
 
 A region name unique per target.
 
-Type: `string`. Constraints: pattern `^[a-z0-9_-]+$`
+Type: `string`. Constraints: pattern `^[a-z0-9_-]+$`.
 
 ### `requirement`
 
-Type: `program` or `object`
+Matches one of the following variants for `requirement`:
+
+**Variant 1:** `program`.
+
+**Variant 2:**
+
+| Property | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- |
+| `hint` | No | `string` | minLength 1 | How to install the program. Shown when it is missing. |
+| `program` | Yes | `program` |  |  |
 
 ### `slug`
 
-Type: `string`. Constraints: pattern `^[a-z0-9]+(-[a-z0-9]+)*$`
+Type: `string`. Constraints: pattern `^[a-z0-9]+(-[a-z0-9]+)*$`.
 
 ### `strings-or-expression`
 
-Type: array of `string` or `expression`
+Type: array of `string` or `expression`.
 
 ### `template`
 
 A Jinja template, rendered to a string.
 
-Type: `string`
+Type: `string`.
 
 ### `when`
 
-Type: `expression`
+Type: `expression`.

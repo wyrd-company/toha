@@ -20,24 +20,24 @@ interview:
     prompt: Make a git repository?
     default: true
 
-  - hook:
+  - hook:                                        # joins the hook list here, in interview order
       run: [ git, init ]
     when: init_git
 
   - message: "Generating {{ tasks | length }} task file(s) for {{ project }}"
 
 files:
-  - each: tasks as task
-    source: parts/task.yml
+  - each: tasks as task                          # one file for each item
+    source: parts/task.yml                       # support file outside template/
     path: "tasks/{{ task }}.yml"
 
 ignore:
   - "**/*.orig"
 
 static:
-  - "assets/**"
+  - "assets/**"                                  # copied, not rendered
 
-hooks:
+hooks:                                           # run after the interview hooks
   - run: [ git, add, "." ]
     when: init_git
 

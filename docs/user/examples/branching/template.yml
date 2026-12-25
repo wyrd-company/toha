@@ -2,8 +2,8 @@ name: branching
 description: A static web site with optional search and optional analytics
 
 data:
-  themes: !include data/themes.yml
-  regions:
+  themes: !include data/themes.yml              # path relative to the template root
+  regions:                                      # inline static data
     - { id: eu, label: Europe }
     - { id: us, label: North America }
 
@@ -16,7 +16,7 @@ interview:
   - id: theme
     type: select
     prompt: Theme
-    options: "themes | map(attribute='id') | list"
+    options: "themes | map(attribute='id') | list"   # expression: must return an array
 
   - id: search
     type: confirm
@@ -43,7 +43,7 @@ interview:
     type: multiselect
     prompt: Analytics
     options: [ page-views, referrers, errors ]
-    default: "['page-views'] if search else []"
+    default: "['page-views'] if search else []"      # expression: multiselect default is an array
 
   - id: output_dir
     computed: "'public/' ~ (site_name | kebab)"

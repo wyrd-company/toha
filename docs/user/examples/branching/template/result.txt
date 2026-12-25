@@ -1,5 +1,4 @@
 Site: {{ site_name }}
-Output: {{ output_dir }}
 Theme: {{ theme }}
 Search: {{ search }}
 Hosted: {{ uses_hosted_services }}

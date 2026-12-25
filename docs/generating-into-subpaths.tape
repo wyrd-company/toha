@@ -21,7 +21,7 @@ Set WindowBar "Colorful"
 Set TypingSpeed 20ms
 
 Hide
-Type 'export PATH="$PWD/target/debug:$PATH"; export PS1="demo> "' Enter
+Type 'export PATH="${TOHA_BIN_DIR:-$PWD/target/debug}:$PATH"; export PS1="demo> "' Enter
 Type 'DEMO=$(mktemp -d)' Enter
 Type 'cp -R docs/user/examples/first-template "$DEMO/note-template"' Enter
 Type 'cd "$DEMO"' Enter

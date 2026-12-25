@@ -13,7 +13,7 @@ Set Theme "Catppuccin Mocha"
 Set TypingSpeed 1ms
 
 Hide
-Type 'export PATH="$PWD/target/debug:$PATH"; export PS1="demo> "' Enter
+Type 'export PATH="${TOHA_BIN_DIR:-$PWD/target/debug}:$PATH"; export PS1="demo> "' Enter
 Type 'clear' Enter
 Sleep 300ms
 Show

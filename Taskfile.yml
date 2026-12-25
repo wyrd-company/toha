@@ -72,6 +72,9 @@ tasks:
       - vhs docs/install.tape
       - vhs docs/templates-management.tape
       - vhs docs/generating-into-subpaths.tape
+      - vhs docs/template-hooks.tape
+      - vhs docs/template-injection.tape
+      - vhs docs/template-flow.tape
   ci:
     deps: [ fmt-check, lint, test, release:check ]
   demo:

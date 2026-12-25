@@ -19,7 +19,7 @@ Set WindowBar "Colorful"
 Set TypingSpeed 22ms
 
 Hide
-Type 'export PATH="$PWD/target/debug:$PATH"; export PS1="demo> "' Enter
+Type 'export PATH="${TOHA_BIN_DIR:-$PWD/target/debug}:$PATH"; export PS1="demo> "' Enter
 Type 'DEMO=$(mktemp -d)' Enter
 Type 'cp -R docs/user/examples/first-template "$DEMO/note-template"' Enter
 Type 'cd "$DEMO"' Enter
@@ -30,7 +30,7 @@ Show
 
 Type 'toha templates add ./note-template --alias daily-note' Enter
 Sleep 1200ms
-Type 'toha templates list' Enter
+Type 'toha templates list --user' Enter
 Sleep 2200ms
 Type 'toha templates alias --remove daily-note' Enter
 Sleep 1200ms

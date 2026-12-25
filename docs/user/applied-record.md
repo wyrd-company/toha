@@ -1,6 +1,6 @@
 ---
 title: Applied record
-order: 23
+order: 24
 product: toha
 relationships:
   describes: toha
@@ -29,7 +29,7 @@ Schema reference for `.toha.json` (or the path named by `TOHA_RECORD`). Toha rea
 
 ### `answers`
 
-Type: `object`. Constraints: keys `^[a-z_][a-z0-9_]*$`
+Type: `object`. Constraints: keys `^[a-z_][a-z0-9_]*$`.
 
 ### `application`
 
@@ -48,9 +48,14 @@ Type: `object`. Constraints: keys `^[a-z_][a-z0-9_]*$`
 | `template` | Yes | `string` | minLength 1 |  |
 | `template_version` | No | `version` |  |  |
 
+**Constraints:**
+
+- When requires `content_digest`: `commit` has type `null`.
+- When requires `render_inputs`: at least one of (requires `content_digest` or `commit` has type `string`).
+
 ### `blob`
 
-Type: `string`. Constraints: pattern `^(?:[0-9a-f]{40}|[0-9a-f]{64})$`
+Type: `string`. Constraints: pattern `^(?:[0-9a-f]{40}|[0-9a-f]{64})$`.
 
 ### `context`
 
@@ -74,11 +79,27 @@ Type: `string`. Constraints: pattern `^(?:[0-9a-f]{40}|[0-9a-f]{64})$`
 
 ### `ownership`
 
-Type: `object` or `object`
+Matches one of the following variants for `ownership`:
+
+**Variant 1:**
+
+| Property | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- |
+| `blob` | Yes | `blob` |  |  |
+| `mode` | Yes | enum (`100644`, `100755`, `120000`) |  |  |
+| `origin` | Yes | enum (`toha`, `hook`) |  |  |
+
+**Variant 2:**
+
+| Property | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- |
+| `origin` | Yes | const `edit` |  |  |
+| `regions` | Yes | array of `string` | uniqueItems |  |
+| `values` | Yes | array of `string` | uniqueItems |  |
 
 ### `path`
 
-Type: `string`. Constraints: pattern `^(?!/)(?!.*\\)(?!.*(?:^|/)[a-zA-Z]:)(?!.*(?:^|/)(?:\.{1,2}|\.git)(?:/|$))(?!.*//)(?!.*\/$).+$`, minLength 1
+Type: `string`. Constraints: pattern `^(?!/)(?!.*\\)(?!.*(?:^|/)[a-zA-Z]:)(?!.*(?:^|/)(?:\.{1,2}|\.git)(?:/|$))(?!.*//)(?!.*\/$).+$`, minLength 1.
 
 ### `render_inputs`
 
@@ -87,6 +108,9 @@ Inputs a historical render read that the rest of the entry does not hold. Record
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `previous` | No | `object` | minProperties 1, closed object | The toha_previous members the render read. |
+| `previous.answers` | No | `answers` |  |  |
+| `previous.exists` | No | `boolean` |  |  |
+| `previous.version` | No | `version` or `null` |  |  |
 | `projection` | No | const `2` |  | The entry rendered with the version built-ins projected. |
 | `skipped` | No | `answers` |  | Skipped answers the default bank supplied that a compiled surface can read, keyed by question id; a missing key renders the template default. |
 
@@ -94,7 +118,7 @@ Inputs a historical render read that the rest of the entry does not hold. Record
 
 One full SemVer 2.0.0 version.
 
-Type: `string`. Constraints: pattern `^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$`
+Type: `string`. Constraints: pattern `^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$`.
 
 ## Line 1 differences
 

@@ -13,6 +13,9 @@ assets:
   - assets/install.png
   - assets/templates-management.gif
   - assets/generating-into-subpaths.gif
+  - assets/template-hooks.gif
+  - assets/template-injection.gif
+  - assets/template-flow.gif
   - assets/logo.svg
   - assets/logo-dark.svg
   - assets/favicon.svg
@@ -114,7 +117,7 @@ products:
           - group: Explanation
             pages: [ overview, templates, template-jinja ]
           - group: References
-            pages: [ command-line, template-format, configuration-reference, applied-record ]
+            pages: [ command-line, template-format, jinja-reference, configuration-reference, applied-record ]
       - section: Developers
         groups:
           - group: Tutorials

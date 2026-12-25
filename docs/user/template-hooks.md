@@ -7,9 +7,9 @@ relationships:
   references: template-format
 ---
 
-A template can run commands after Toha writes its files. These commands are
-**hooks**. A template can also show messages before and after writing. Use a
-dry run to review planned hook invocations while authoring the template.
+A template can run commands after Toha writes its files. These commands are **hooks**. A template can also show messages before and after writing. Use a dry run to review planned hook invocations while authoring the template.
+
+![Previewing a template hook, refusing an untrusted run, and running with --trust](assets/template-hooks.gif)
 
 ## Run a program
 

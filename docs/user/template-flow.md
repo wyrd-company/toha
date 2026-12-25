@@ -7,9 +7,9 @@ relationships:
   references: template-format
 ---
 
-Most templates can ask a straight list of questions. When later questions
-depend on earlier answers, add conditions, groups, computed values, or messages
-to the `interview` list. Toha processes these nodes in document order.
+Most templates can ask a straight list of questions. When later questions depend on earlier answers, add conditions, groups, computed values, or messages to the `interview` list. Toha processes these nodes in document order.
+
+![Stopping and previewing an interview with flow nodes](assets/template-flow.gif)
 
 ## Ask a set of questions conditionally
 

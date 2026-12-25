@@ -1,6 +1,6 @@
 ---
 title: Configuration and registries
-order: 22
+order: 23
 product: toha
 relationships:
   describes: toha
@@ -39,19 +39,19 @@ System, user, and local toha configuration files.
 
 ### `default-source`
 
-Type: `reference` or `literal`
+Type: `reference` or `literal`.
 
 ### `hosts`
 
-Type: map of `string`. Constraints: keys `prefix`
+Type: map of `string`. Constraints: keys `prefix`.
 
 ### `identifier`
 
-Type: `string`. Constraints: pattern `^[a-z_][a-z0-9_]*$`
+Type: `string`. Constraints: pattern `^[a-z_][a-z0-9_]*$`.
 
 ### `literal`
 
-Type: `string` or `boolean` or array of `string`
+Type: `string` or `boolean` or array of `string`.
 
 ### `local-config`
 
@@ -63,15 +63,15 @@ Type: `string` or `boolean` or array of `string`
 
 ### `prefix`
 
-Type: `string`. Constraints: pattern `^[a-z][a-z0-9]*$`
+Type: `string`. Constraints: pattern `^[a-z][a-z0-9]*$`.
 
 ### `preset-name`
 
-Type: `identifier`
+Type: `identifier`.
 
 ### `presets`
 
-Type: map of `literal`. Constraints: keys `preset-name`
+Type: map of `literal`. Constraints: keys `preset-name`.
 
 ### `reference`
 
@@ -91,11 +91,11 @@ Type: map of `literal`. Constraints: keys `preset-name`
 
 ### `template-defaults`
 
-Type: map of map of `default-source`
+Type: map of map of `default-source`.
 
 ### `templates-paths`
 
-Type: array of `string`
+Type: array of `string`.
 
 ## Template registry schema (`https://wyrd.foo/toha/schemas/template-registry`)
 
@@ -103,11 +103,11 @@ The `templates.yml` registry of one configuration layer.
 
 ### `alias`
 
-Type: `string`. Constraints: pattern `^[a-z0-9]+(-[a-z0-9]+)*$`
+Type: `string`. Constraints: pattern `^[a-z0-9]+(-[a-z0-9]+)*$`.
 
 ### `aliases`
 
-Type: array of `alias`. Constraints: uniqueItems
+Type: array of `alias`. Constraints: uniqueItems.
 
 ### `entry`
 
@@ -127,6 +127,7 @@ Type: array of `alias`. Constraints: uniqueItems
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `templates` | No | map of `object` |  | Aliases keyed by formal template name. |
+| `templates.<key>.aliases` | No | `aliases` |  |  |
 
 ### `registry`
 

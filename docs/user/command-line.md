@@ -30,7 +30,7 @@ toha templates <COMMAND>
 
 ### `toha templates add`
 
-Install every template in a repository, or the one template at #<path>.
+Install every template in a repository, or the one template at `#<path>`.
 
 ```sh
 toha templates add [OPTIONS] <ADDRESS>
@@ -46,7 +46,7 @@ toha templates add [OPTIONS] <ADDRESS>
 
 | Flag | Value | Constraints | Description |
 | --- | --- | --- | --- |
-| `-a`, `--alias` | `<string>` |  | Alias for the template; fails when the address holds more than one template. |
+| `-a`, `--alias` | `<ALIAS>` |  | Alias for the template; fails when the address holds more than one template. |
 | `--trust` |  |  | Approve the added templates' current hooks in the user registry. |
 
 #### Output modes
@@ -121,6 +121,7 @@ toha templates update [TEMPLATE]
 | --- | --- |
 | `0` | Templates were checked and branch-following git templates updated. |
 | `1` | The template was not found in the user registry or fetching failed. |
+| `2` | Invalid command line. |
 | `5` | The template name is ambiguous. |
 
 ### `toha templates remove`
@@ -149,6 +150,7 @@ toha templates remove <TEMPLATE>
 | --- | --- |
 | `0` | The user registry entry was removed and unused cached git content uninstalled. |
 | `1` | The template is not in the user registry or could not be removed. |
+| `2` | Invalid command line. |
 | `5` | The template name is ambiguous. |
 
 ### `toha templates alias`
@@ -170,7 +172,7 @@ toha templates alias [OPTIONS] [TEMPLATE] [ALIAS]
 
 | Flag | Value | Constraints | Description |
 | --- | --- | --- | --- |
-| `-r`, `--remove` | `<string>` | Conflicts with `template`, `alias` | Alias to remove. |
+| `-r`, `--remove` | `<ALIAS>` | Conflicts with `template`, `alias` | Alias to remove. |
 
 #### Output modes
 
@@ -213,6 +215,7 @@ toha templates trust <TEMPLATE>
 | --- | --- |
 | `0` | The template's currently installed executable hook surface is approved. |
 | `1` | The template is not in the user registry or its executable surface could not be read. |
+| `2` | Invalid command line. |
 | `5` | The template name is ambiguous. |
 
 ### `toha templates untrust`
@@ -241,6 +244,7 @@ toha templates untrust <TEMPLATE>
 | --- | --- |
 | `0` | Approval was revoked and a denial recorded in the user registry. |
 | `1` | The template is not in the user registry. |
+| `2` | Invalid command line. |
 | `5` | The template name is ambiguous. |
 
 ## `toha skills`
@@ -271,6 +275,7 @@ toha skills list
 | --- | --- |
 | `0` | Embedded skills were listed. |
 | `1` | Embedded skill metadata could not be read. |
+| `2` | Invalid command line. |
 
 ### `toha skills view`
 
@@ -290,8 +295,8 @@ toha skills view [OPTIONS] <NAME>
 
 | Flag | Value | Constraints | Description |
 | --- | --- | --- | --- |
-| `-p`, `--path` | `<path>` | Conflicts with `export` | Path of a file inside the skill. |
-| `-e`, `--export` | `<path>` | Conflicts with `path` | Write the whole skill directory to `<PATH>/<NAME>/`. |
+| `-p`, `--path` | `<PATH>` | Conflicts with `export` | Path of a file inside the skill. |
+| `-e`, `--export` | `<PATH>` | Conflicts with `path` | Write the whole skill directory to `<PATH>/<NAME>/`. |
 
 #### Output modes
 
@@ -328,16 +333,16 @@ Multiline input uses an editor, or lines ending with . when no editor is availab
 
 | Flag | Value | Constraints | Description |
 | --- | --- | --- | --- |
-| `--input` | `<path>` | Repeatable | Read a JSON contract document and route by its exact $schema URI. Repeatable. |
-| `-a`, `--async` | `[path]` |  | Emit the first question batch instead of prompting (the agent route). With a file, writes the batch to the file and the instructions to standard output; without a file, writes the batch and the instructions to standard output. |
+| `--input` | `<FILE>` | Repeatable | Read a JSON contract document and route by its exact $schema URI. Repeatable. |
+| `-a`, `--async` | `[FILE]` |  | Emit the first question batch instead of prompting (the agent route). With a file, writes the batch to the file and the instructions to standard output; without a file, writes the batch and the instructions to standard output. |
 | `--trust` |  |  | Capture the trusted environment values (user, hostname, editor, shell, visual) this staged interview's templates reference. The grant is discovered before any batch and carries through every later batch and the apply. |
-| `--with` | `<string>` | Repeatable | Repeatable. Add a part to the default selection on a fresh apply, the seed selection with --like, or the recorded selection on update. Settles the part question even with --reanswer. The settled answer must meet the question constraints. |
-| `--without` | `<string>` | Repeatable | Repeatable. Remove a part from the same selection as --with. Reject unknown parts, a part named by both flags, a template without parts, or a part answer supplied with either flag, before any question. Stage preserves the flags and their selection through resume. |
-| `--update` |  | Conflicts with `baseline` | Update the application's source and target from its applied record. Replay its recorded answers and merge the requested revision against a verified merge base. Requires a clean target and record. A missing entry or unreproducible revision names --baseline. |
-| `--baseline` |  |  | Stage an update from an empty base. |
+| `--with` | `<PART>` | Repeatable | Repeatable. Add a part to the default selection on a fresh apply, the seed selection with --like, or the recorded selection on update. Settles the part question even with --reanswer. The settled answer must meet the question constraints. |
+| `--without` | `<PART>` | Repeatable | Repeatable. Remove a part from the same selection as --with. Reject unknown parts, a part named by both flags, a template without parts, or a part answer supplied with either flag, before any question. Stage preserves the flags and their selection through resume. |
+| `--update` |  | Conflicts with `baseline`, `like` | Update the application's source and target from its applied record. Replay its recorded answers and merge the requested revision against a verified merge base. Requires a clean target and record. A missing entry or unreproducible revision names --baseline. |
+| `--baseline` |  | Conflicts with `update`, `like` | Stage an update from an empty base. |
 | `--reanswer` |  | Requires `--update` | Re-ask every recorded answer instead of replaying it. |
-| `--allow-downgrade` |  |  | Confirm replacing the installed entry with a template that declares a lower SemVer version. Requires --update or --baseline; any other mode is a usage error. Without it a downgrade refuses, or asks on a direct terminal apply without --answers. A stage records the confirmation for its continue and apply. |
-| `--like` | `[string]` | Conflicts with `update`, `baseline` | Seed defaults from an application of the same source at the named repository-relative target. A bare flag opens a person-route picker; other routes require a target. Staging copies the entry's answers and parts. Seeded result documents name the seed target. |
+| `--allow-downgrade` |  | Requires one of `--update`, `--baseline` | Confirm replacing the installed entry with a template that declares a lower SemVer version. Requires --update or --baseline; any other mode is a usage error. Without it a downgrade refuses, or asks on a direct terminal apply without --answers. A stage records the confirmation for its continue and apply. |
+| `--like` | `[SELECTOR]` | Conflicts with `update`, `baseline` | Seed defaults from an application of the same source at the named repository-relative target. A bare flag opens a person-route picker; other routes require a target. Staging copies the entry's answers and parts. Seeded result documents name the seed target. |
 
 ### Output modes
 
@@ -361,7 +366,7 @@ Multiline input uses an editor, or lines ending with . when no editor is availab
 Continue a staged interview with an answers document or terminal prompts.
 
 ```sh
-toha continue [OPTIONS] <PATH> [ANSWERS]
+toha continue [OPTIONS] <PATH> [FILE]
 ```
 
 Multiline input uses an editor, or lines ending with . when no editor is available.
@@ -371,13 +376,13 @@ Multiline input uses an editor, or lines ending with . when no editor is availab
 | Argument | Required | Type | Description |
 | --- | --- | --- | --- |
 | `<PATH>` | Yes | `directory` | Target directory of the staged interview. |
-| `<ANSWERS>` | No | `path` | Identity-bearing answers document for the current batch, wrapping the answers in `{"template": <formal>, "answers": {...}}`; `-` reads standard input (the agent route). When absent, toha prompts in the terminal for every remaining question (the person route) and shows the dry-run plan at completion. |
+| `<FILE>` | No | `path` | Identity-bearing answers document for the current batch, wrapping the answers in `{"template": <formal>, "answers": {...}}`; `-` reads standard input (the agent route). When absent, toha prompts in the terminal for every remaining question (the person route) and shows the dry-run plan at completion. |
 
 ### Options
 
 | Flag | Value | Constraints | Description |
 | --- | --- | --- | --- |
-| `--input` | `<path>` | Repeatable. Conflicts with `answers` | Read a JSON contract document and route by its exact $schema URI. Repeatable. |
+| `--input` | `<FILE>` | Repeatable. Conflicts with `answers` | Read a JSON contract document and route by its exact $schema URI. Repeatable. |
 
 ### Output modes
 
@@ -444,18 +449,18 @@ Multiline input uses an editor, or lines ending with . when no editor is availab
 
 | Flag | Value | Constraints | Description |
 | --- | --- | --- | --- |
-| `--input` | `<path>` | Repeatable | Read a JSON contract document and route by its exact $schema URI. Repeatable. |
+| `--input` | `<FILE>` | Repeatable | Read a JSON contract document and route by its exact $schema URI. Repeatable. |
 | `-d`, `--dry-run` |  |  | Print the files, messages, and hooks apply would produce, and change nothing. |
 | `--trust` |  |  | Run the hooks of this template for this run. |
 | `-f`, `--force` |  |  | Overwrite existing files or replace drifted managed regions. |
-| `-A`, `--answers` | `<path>` |  | Identity-bearing answers document for the scripted route `apply TEMPLATE PATH --answers FILE`, wrapping the answers in `{"template": <formal>, "answers": {...}}`; `-` reads standard input. One shot: it never stages and refuses, before reading the document, when an interview is staged at the path. |
-| `--with` | `<string>` | Repeatable | Repeatable. Add a part to the default selection on a fresh apply, the seed selection with --like, or the recorded selection on update. Settles the part question even with --reanswer. The settled answer must meet the question constraints. |
-| `--without` | `<string>` | Repeatable | Repeatable. Remove a part from the same selection as --with. Reject unknown parts, a part named by both flags, a template without parts, or a part answer supplied with either flag, before any question. Stage preserves the flags and their selection through resume. |
-| `--update` |  | Conflicts with `baseline` | Update the application's source and target from its applied record. Replay its recorded answers and merge the requested revision against a verified merge base. Requires a clean target and record. A missing entry or unreproducible revision names --baseline. |
-| `--baseline` |  |  | Update from an empty base: merge the whole render into the target, three-way against nothing, adopting an existing project and recording its application entry. |
+| `-A`, `--answers` | `<FILE>` |  | Identity-bearing answers document for the scripted route `apply TEMPLATE PATH --answers FILE`, wrapping the answers in `{"template": <formal>, "answers": {...}}`; `-` reads standard input. One shot: it never stages and refuses, before reading the document, when an interview is staged at the path. |
+| `--with` | `<PART>` | Repeatable | Repeatable. Add a part to the default selection on a fresh apply, the seed selection with --like, or the recorded selection on update. Settles the part question even with --reanswer. The settled answer must meet the question constraints. |
+| `--without` | `<PART>` | Repeatable | Repeatable. Remove a part from the same selection as --with. Reject unknown parts, a part named by both flags, a template without parts, or a part answer supplied with either flag, before any question. Stage preserves the flags and their selection through resume. |
+| `--update` |  | Conflicts with `baseline`, `like` | Update the application's source and target from its applied record. Replay its recorded answers and merge the requested revision against a verified merge base. Requires a clean target and record. A missing entry or unreproducible revision names --baseline. |
+| `--baseline` |  | Conflicts with `update`, `like` | Update from an empty base: merge the whole render into the target, three-way against nothing, adopting an existing project and recording its application entry. |
 | `--reanswer` |  | Requires `--update` | Re-ask every recorded answer instead of replaying it. |
-| `--allow-downgrade` |  |  | Confirm replacing the installed entry with a template that declares a lower SemVer version. Requires --update or --baseline; any other mode is a usage error. Without it a downgrade refuses, or asks on a direct terminal apply without --answers. A stage records the confirmation for its continue and apply. |
-| `--like` | `[string]` | Conflicts with `update`, `baseline` | Seed defaults from an application of the same source at the named repository-relative target. A bare flag opens a person-route picker; other routes require a target. Staging copies the entry's answers and parts. Seeded result documents name the seed target. |
+| `--allow-downgrade` |  | Requires one of `--update`, `--baseline` | Confirm replacing the installed entry with a template that declares a lower SemVer version. Requires --update or --baseline; any other mode is a usage error. Without it a downgrade refuses, or asks on a direct terminal apply without --answers. A stage records the confirmation for its continue and apply. |
+| `--like` | `[SELECTOR]` | Conflicts with `update`, `baseline` | Seed defaults from an application of the same source at the named repository-relative target. A bare flag opens a person-route picker; other routes require a target. Staging copies the entry's answers and parts. Seeded result documents name the seed target. |
 
 ### Output modes
 

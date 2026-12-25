@@ -26,7 +26,7 @@ The answers document callers submit, and the result documents toha emits. The qu
 
 How a planned or written path is produced: `create` a new whole file, `overwrite` an existing one, refuse it as a `conflict` in a dry run, or `inject`/`update` a region or value of a target.
 
-Type: enum (`create`, `overwrite`, `conflict`, `inject`, `update`)
+Type: enum (`create`, `overwrite`, `conflict`, `inject`, `update`).
 
 ### `already_current`
 
@@ -44,7 +44,7 @@ An update whose settled render inputs and output equal the recorded application.
 
 Answers keyed by question id.
 
-Type: `object`. Constraints: keys `identifier`
+Type: `object`. Constraints: keys `identifier`.
 
 ### `answers-document`
 
@@ -73,8 +73,17 @@ The scripted route wrote the files and ran the hooks. Each written path carries 
 | `application` | No | `application` |  |  |
 | `context` | Yes | `context` |  |  |
 | `files` | Yes | array of `object` |  |  |
+| `files[].action` | Yes | `action` |  |  |
+| `files[].path` | Yes | `string` |  |  |
 | `git` | No | `object` or `object` |  | What the apply did for the template's `git` question, present when the interview reached it. `initialized` names the branch `HEAD` names and the `origin` remote, or `null` for none; `existing` means the target was already inside a repository and was left unchanged. |
+| `git.branch` | Yes | `string` |  |  |
+| `git.remote` | Yes | `string` or `null` |  |  |
+| `git.setup` | Yes | const `initialized` |  |  |
+| `git.setup` | Yes | const `existing` |  |  |
 | `hooks` | Yes | array of `object` |  |  |
+| `hooks[].exit_code` | Yes | `integer` or `null` |  |  |
+| `hooks[].id` | Yes | `string` or `null` |  |  |
+| `hooks[].success` | Yes | `boolean` |  |  |
 | `merge` | No | `merge` |  |  |
 | `messages` | Yes | `messages` |  |  |
 | `protocol` | Yes | const `1` |  |  |
@@ -91,6 +100,7 @@ The scripted route wrote the files and ran the hooks. Each written path carries 
 | `messages` | Yes | `messages` |  |  |
 | `protocol` | Yes | const `1` |  |  |
 | `schema` | Yes | `object` |  | JSON Schema 2020-12 object schema of the pending questions. |
+| `schema.type` | Yes | const `object` |  |  |
 | `seed` | No | `seed` |  |  |
 | `status` | Yes | const `questions` |  |  |
 
@@ -98,7 +108,7 @@ The scripted route wrote the files and ran the hooks. Each written path carries 
 
 The kind of a merge conflict a `conflicted` change carries.
 
-Type: enum (`content`, `add-add`, `modify-delete`, `file-directory`, `binary`, `driver`)
+Type: enum (`content`, `add-add`, `modify-delete`, `file-directory`, `binary`, `driver`).
 
 ### `context`
 
@@ -136,7 +146,7 @@ The scripted route refused the request or a step failed. `kind` names the failur
 
 ### `identifier`
 
-Type: `string`. Constraints: pattern `^[a-z_][a-z0-9_]*$`
+Type: `string`. Constraints: pattern `^[a-z_][a-z0-9_]*$`.
 
 ### `merge`
 
@@ -145,19 +155,22 @@ The result of an update's three-way merge from the base: each changed path with 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `changes` | Yes | array of `object` |  |  |
+| `changes[].action` | Yes | `merge_action` |  |  |
+| `changes[].conflict` | No | `conflict_kind` |  |  |
+| `changes[].path` | Yes | `string` |  |  |
 | `conflicted` | Yes | array of `string` |  |  |
 
 ### `merge_action`
 
 How an update's merge changed a path: it `added` a new file, `updated` or `merged` an owned file, `deleted` one the template no longer produces, left a `conflicted` path for the operator, or `not-previewed` a hook path in a dry run.
 
-Type: enum (`added`, `updated`, `merged`, `deleted`, `conflicted`, `not-previewed`)
+Type: enum (`added`, `updated`, `merged`, `deleted`, `conflicted`, `not-previewed`).
 
 ### `messages`
 
 Messages reached by the step that produced the document, in interview order. A warning from toha starts with `warning: `.
 
-Type: array of `string`
+Type: array of `string`.
 
 ### `planned`
 
@@ -168,8 +181,14 @@ The scripted route planned the files and hooks and wrote nothing (a CLI or flow 
 | `application` | No | `application` |  |  |
 | `context` | Yes | `context` |  |  |
 | `files` | Yes | array of `object` |  |  |
+| `files[].action` | Yes | `action` |  |  |
+| `files[].owner` | No | `string` |  | The region key or JSON path an edit governs. |
+| `files[].path` | Yes | `string` |  |  |
 | `git` | No | `object` | closed object | The repository the template's `git` question asks for, present when the interview reached it: the `origin` remote to add, or `null` for none. A target already inside a repository is left unchanged. |
+| `git.remote` | Yes | `string` or `null` |  |  |
 | `hooks` | Yes | array of `object` |  |  |
+| `hooks[].command` | Yes | array of `string` |  |  |
+| `hooks[].cwd` | Yes | `string` |  |  |
 | `merge` | No | `merge` |  |  |
 | `messages` | Yes | `messages` |  |  |
 | `protocol` | Yes | const `1` |  |  |
@@ -185,9 +204,27 @@ The committed applied record path, or not-git outside a work tree.
 | `path` | No | `string` | minLength 1 |  |
 | `skipped` | No | const `not-git` |  |  |
 
+**Constraints:**
+
+- Exactly one of: requires `path`; or requires `skipped`.
+
 ### `revision`
 
-Type: `null` or `object` or `object`
+Matches one of the following variants for `revision`:
+
+**Variant 1:** `null`.
+
+**Variant 2:**
+
+| Property | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- |
+| `commit` | Yes | `string` | pattern `^[0-9a-f]{40}$` |  |
+
+**Variant 3:**
+
+| Property | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- |
+| `content_digest` | Yes | `string` | pattern `^[0-9a-f]{64}$` |  |
 
 ### `seed`
 

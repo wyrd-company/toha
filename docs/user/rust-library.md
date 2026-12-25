@@ -356,7 +356,7 @@ Initializes an apply target as a git repository for a template's `git` question,
 | method | `PlannedGit::preview_line(&self) -> String` | The dry-run line: `git init`, with the remote when one was given. |
 | method | `GitReport::lines(&self) -> Vec<String>` | The human lines for an applied report: the warning first, then what the apply did. |
 | enum | `pub enum GitTargetError` |  |
-| variant | `GitTargetError::"the remote {url} already has history; clone it first, then apply the template into the clone")] RemoteHasHistory {url: String}` |  |
+| variant | `GitTargetError::RemoteHasHistory {url: String}` |  |
 | variant | `GitTargetError::Discover {path: String, message: String}` |  |
 | variant | `GitTargetError::Init {path: String, message: String}` |  |
 | variant | `GitTargetError::CredentialRefused {url: String, reason: String}` |  |
@@ -699,8 +699,6 @@ Selection of the options of a template's part question.
 ## `toha::protocol`
 
 The interview protocol boundary: the external answers envelope, the identity gate, and the result documents.
-
-External JSON cannot yield a raw or verified answer capability without first passing the identity gate. The removed public external-JSON parser no longer compiles:
 
 | Kind | Signature | Summary |
 | --- | --- | --- |
@@ -1175,7 +1173,7 @@ A template's declared release version and the comparison between an installed ap
 | Kind | Signature | Summary |
 | --- | --- | --- |
 | struct | `pub struct TemplateVersion(semver::Version)` | One declared template version: a full SemVer 2.0.0 version. |
-| struct | `pub struct VersionError` |  |
+| struct | `pub struct VersionError` | A string that is not one full SemVer 2.0.0 version. |
 | method | `TemplateVersion::parse(text: &str) -> Result<Self, VersionError>` | Parses one full SemVer 2.0.0 version. A leading `v`, a range, a wildcard, surrounding whitespace or a partial version is refused. |
 | method | `TemplateVersion::cmp_precedence(&self, other: &Self) -> Ordering` | Orders two versions by SemVer precedence. Build metadata is ignored, so `1.0.0+a` and `1.0.0+b` compare equal, and a prerelease sorts before its release. |
 | enum | `pub enum VersionComparison` | How an incoming template version relates to the installed one. |
@@ -1204,7 +1202,7 @@ Seed defaults from an application of the same source, selected by target.
 | field | `LikeSeed.label: String` |  |
 | field | `LikeSeed.entry: Value` |  |
 | enum | `pub enum LikeError` |  |
-| variant | `LikeError::"the target is not inside a git repository; an application seed requires a recorded application")] NoProject` |  |
+| variant | `LikeError::NoProject` |  |
 | variant | `LikeError::Missing {name: String, target: String}` |  |
 | variant | `LikeError::Record(String)` |  |
 | fn | `pub fn candidates(project: &Project, source: &str) -> Result<Vec<Application>, ProjectError>` |  |
@@ -1259,6 +1257,10 @@ The offline bundled demo template.
 | variant | `ResolveError::Stopped` | The operation's stop signal fired during a fetch. |
 | fn | `pub fn load_context(dirs: &self::Paths, cwd: &Path) -> Result<(Config, Registry, Vec<String>), ResolveError>` |  |
 | fn | `pub fn resolve_template(arg: &str, config: &Config, registry: &Registry, dirs: &self::Paths, cwd: &Path) -> Result<ResolvedTemplate, ResolveError>` |  |
+| fn | `pub fn formal_name(arg: &str, config: &Config, registry: &Registry, dirs: &self::Paths, cwd: &Path) -> Result<String, ResolveError>` | The formal name a `<TEMPLATE>` argument resolves to, without fetching it. |
+| fn | `pub fn resume_template(formal: &str, commit: &str, named: bool, config: &Config, registry: &Registry, dirs: &self::Paths, cwd: &Path) -> Result<ResolvedTemplate, ResolveError>` |  |
+| fn | `pub fn applied_revision(formal: &str, commit: &str) -> Result<crate::applied::Revision, crate::applied::RecordError>` | Interpret the selected template revision without treating content as Git. |
+| fn | `pub fn resume_application_template(formal: &str, revision: &crate::applied::Revision, config: &Config, registry: &Registry, dirs: &self::Paths, cwd: &Path) -> Result<ResolvedTemplate, ResolveError>` | Resume a content application only through a content-aware source resolver. |
 
 ## `toha::catalog`
 
