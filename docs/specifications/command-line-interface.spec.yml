@@ -15,6 +15,261 @@ options:
       Print `toha <VERSION>` and exit with code 0. `<VERSION>` is the SemVer
       version of the build.
 commands:
+  - name: templates
+    summary: Manage installed templates.
+    mode: non-interactive
+    subcommands:
+      - name: add
+        summary: "Install every template in a repository, or the one template at #<path>."
+        mode: non-interactive
+        positional-arguments:
+          - name: address
+            position: 0
+            required: true
+            description: Git address or local folder.
+            value:
+              type: string
+        options:
+          - name: alias
+            flags: [ -a, --alias ]
+            kind: option
+            description: Alias for the template; fails when the address holds more than one template.
+            value:
+              type: string
+          - name: trust
+            flags: [ --trust ]
+            kind: flag
+            description: Approve the added templates' current hooks in the user registry.
+        output:
+          modes:
+            - name: human-readable
+              description: Prints `added <formal>` for each installed template and any shared short-name guidance.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: The template or templates were installed into the user registry.
+            - code: 1
+              meaning: The address could not be fetched or loaded, `--alias` was used with multiple templates, or an alias is already in use.
+            - code: 2
+              meaning: Invalid command line or a Git URL holding a password.
+      - name: list
+        summary: List available templates with formal name, short name, aliases, and trust.
+        mode: non-interactive
+        options:
+          - name: local
+            flags: [ -l, --local ]
+            kind: flag
+            conflicts-with: [ system, user ]
+            description: Only templates from the local layer.
+          - name: system
+            flags: [ -s, --system ]
+            kind: flag
+            conflicts-with: [ local, user ]
+            description: Only templates from the system layer.
+          - name: user
+            flags: [ -u, --user ]
+            kind: flag
+            conflicts-with: [ local, system ]
+            description: Only templates from the user layer.
+          - name: json
+            flags: [ --json ]
+            kind: flag
+            description: Print the list as JSON.
+        output:
+          modes:
+            - name: human-readable
+              description: Tab-separated table with `FORMAL NAME`, `SHORT NAME`, `ALIASES`, and `TRUSTED` columns.
+              machine-readable: false
+            - name: json
+              description: "JSON array selected by `--json` with `formal_name`, `name`, `aliases`, `trusted`, `layer`, `source`, `ref`, `commit`, and `path` fields (and `bundled: true` for `toha-demo`)."
+              machine-readable: true
+          exit-codes:
+            - code: 0
+              meaning: Available templates were listed.
+            - code: 1
+              meaning: Configuration, registry, or required environment directories could not be read.
+            - code: 2
+              meaning: Invalid command line or conflicting layer filter flags.
+      - name: update
+        summary: Move installed git templates that follow a branch to its newest commit.
+        mode: non-interactive
+        positional-arguments:
+          - name: template
+            position: 0
+            required: false
+            description: Template to update; all installed git templates when absent.
+            value:
+              type: string
+        output:
+          modes:
+            - name: human-readable
+              description: Prints `updated <formal>`, `pinned <formal>`, and any lapsed hook approval notices.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: Templates were checked and branch-following git templates updated.
+            - code: 1
+              meaning: The template was not found in the user registry or fetching failed.
+            - code: 5
+              meaning: The template name is ambiguous.
+      - name: remove
+        summary: Uninstall a template and delete its entry from the user registry.
+        mode: non-interactive
+        positional-arguments:
+          - name: template
+            position: 0
+            required: true
+            description: Template to uninstall.
+            value:
+              type: string
+        output:
+          modes:
+            - name: human-readable
+              description: Prints `removed <formal>`.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: The user registry entry was removed and unused cached git content uninstalled.
+            - code: 1
+              meaning: The template is not in the user registry or could not be removed.
+            - code: 5
+              meaning: The template name is ambiguous.
+      - name: alias
+        summary: Add or remove an alias in the user registry.
+        mode: non-interactive
+        positional-arguments:
+          - name: template
+            position: 0
+            required: false
+            description: Formal or short name of the template. Required unless `--remove` is given.
+            value:
+              type: string
+          - name: alias
+            position: 1
+            required: false
+            description: Alias to add. Required when `template` is given.
+            value:
+              type: string
+        options:
+          - name: remove
+            flags: [ -r, --remove ]
+            kind: option
+            conflicts-with: [ template, alias ]
+            description: Alias to remove.
+            value:
+              type: string
+        output:
+          modes:
+            - name: human-readable
+              description: Prints `added alias <alias> for <formal>` or `removed alias <alias>`.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: The alias was added or removed in the user registry.
+            - code: 1
+              meaning: The template is not in the user registry, the alias is invalid or already in use, or the alias to remove does not exist.
+            - code: 2
+              meaning: Invalid command line or conflicting operands with `--remove`.
+            - code: 5
+              meaning: The template name is ambiguous.
+      - name: trust
+        summary: Approve the installed hooks of a template so its apply runs them.
+        mode: non-interactive
+        positional-arguments:
+          - name: template
+            position: 0
+            required: true
+            description: Formal, short, or alias name of an installed template.
+            value:
+              type: string
+        output:
+          modes:
+            - name: human-readable
+              description: Prints `trusted <formal>` or `already trusted <formal>` on standard output and echoes the approved hook surface on standard error.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: The template's currently installed executable hook surface is approved.
+            - code: 1
+              meaning: The template is not in the user registry or its executable surface could not be read.
+            - code: 5
+              meaning: The template name is ambiguous.
+      - name: untrust
+        summary: Revoke approval of a template's hooks.
+        mode: non-interactive
+        positional-arguments:
+          - name: template
+            position: 0
+            required: true
+            description: Formal, short, or alias name of an installed template.
+            value:
+              type: string
+        output:
+          modes:
+            - name: human-readable
+              description: Prints `untrusted <formal>` or `already untrusted <formal>`.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: Approval was revoked and a denial recorded in the user registry.
+            - code: 1
+              meaning: The template is not in the user registry.
+            - code: 5
+              meaning: The template name is ambiguous.
+  - name: skills
+    summary: Read the agent skills embedded in toha.
+    mode: non-interactive
+    subcommands:
+      - name: list
+        summary: List the embedded skills as JSON objects with name and description.
+        mode: non-interactive
+        output:
+          modes:
+            - name: json
+              description: JSON array of objects with `name` and `description` fields.
+              machine-readable: true
+          exit-codes:
+            - code: 0
+              meaning: Embedded skills were listed.
+            - code: 1
+              meaning: Embedded skill metadata could not be read.
+      - name: view
+        summary: Print the SKILL.md of a skill, or another file of it.
+        mode: non-interactive
+        positional-arguments:
+          - name: name
+            position: 0
+            required: true
+            description: Name of the skill.
+            value:
+              type: string
+        options:
+          - name: path
+            flags: [ -p, --path ]
+            kind: option
+            conflicts-with: [ export ]
+            description: Path of a file inside the skill.
+            value:
+              type: path
+          - name: export
+            flags: [ -e, --export ]
+            kind: option
+            conflicts-with: [ path ]
+            description: Write the whole skill directory to `<PATH>/<NAME>/`.
+            value:
+              type: path
+        output:
+          modes:
+            - name: raw
+              description: Prints the requested file bytes to standard output, or writes nothing when `--export` is used.
+              machine-readable: false
+          exit-codes:
+            - code: 0
+              meaning: The skill file was printed or the skill directory was exported.
+            - code: 1
+              meaning: The skill or file was not found, or export failed.
+            - code: 2
+              meaning: Invalid command line or `--path` combined with `--export`.
   - name: stage
     summary: Run the interview for a template and save the answers without writing files.
     mode: interactive
@@ -37,6 +292,7 @@ commands:
       - name: input
         flags: [ --input ]
         kind: option
+        repeatable: true
         description: Read a JSON contract document and route by its exact $schema URI. Repeatable.
         value:
           type: path
@@ -62,6 +318,7 @@ commands:
       - name: with
         flags: [ --with ]
         kind: option
+        repeatable: true
         description: >-
           Repeatable. Add a part to the default selection on a fresh apply, the
           seed selection with --like, or the recorded selection on update.
@@ -72,6 +329,7 @@ commands:
       - name: without
         flags: [ --without ]
         kind: option
+        repeatable: true
         description: >-
           Repeatable. Remove a part from the same selection as --with. Reject
           unknown parts, a part named by both flags, a template without parts,
@@ -180,6 +438,8 @@ commands:
       - name: input
         flags: [ --input ]
         kind: option
+        repeatable: true
+        conflicts-with: [ answers ]
         description: Read a JSON contract document and route by its exact $schema URI. Repeatable.
         value:
           type: path
@@ -222,6 +482,28 @@ commands:
           meaning: An --input has no string $schema, an unaccepted URI, or a duplicate route.
         - code: 4
           meaning: Questions remain or answers were rejected; the result holds the batch.
+  - name: abort
+    summary: Delete the staged interview for a target directory.
+    mode: non-interactive
+    positional-arguments:
+      - name: path
+        position: 0
+        required: true
+        description: Target directory of the staged interview.
+        value:
+          type: directory
+    output:
+      modes:
+        - name: human-readable
+          description: Prints nothing on success; reports guidance on standard error when no interview is staged.
+          machine-readable: false
+      exit-codes:
+        - code: 0
+          meaning: The staged interview for the target directory was deleted.
+        - code: 1
+          meaning: No interview is staged at the path or deletion failed.
+        - code: 2
+          meaning: Invalid command line.
   - name: apply
     summary: Write the files of a staged or new interview and run its hooks.
     mode: interactive
@@ -249,6 +531,7 @@ commands:
       - name: input
         flags: [ --input ]
         kind: option
+        repeatable: true
         description: Read a JSON contract document and route by its exact $schema URI. Repeatable.
         value:
           type: path
@@ -278,6 +561,7 @@ commands:
       - name: with
         flags: [ --with ]
         kind: option
+        repeatable: true
         description: >-
           Repeatable. Add a part to the default selection on a fresh apply, the
           seed selection with --like, or the recorded selection on update.
@@ -288,6 +572,7 @@ commands:
       - name: without
         flags: [ --without ]
         kind: option
+        repeatable: true
         description: >-
           Repeatable. Remove a part from the same selection as --with. Reject
           unknown parts, a part named by both flags, a template without parts,

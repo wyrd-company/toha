@@ -13,12 +13,12 @@ use std::fmt;
 /// The line 1 schema identifier. A published line is immutable.
 pub const SCHEMA_ID: &str = "https://wyrd.foo/toha/schemas/applied-record/1";
 /// The line 1 schema source.
-pub const SCHEMA: &str = include_str!("../../docs/specifications/applied-record-1.schema.yml");
+pub const SCHEMA: &str = include_str!("../../docs/specifications/applied-record.1.schema.yml");
 /// The line 2 schema identifier. Line 2 adds the optional `template_version`
 /// and `render_inputs` members to each application.
 pub const SCHEMA_ID_2: &str = "https://wyrd.foo/toha/schemas/applied-record/2";
 /// The line 2 schema source.
-pub const SCHEMA_2: &str = include_str!("../../docs/specifications/applied-record-2.schema.yml");
+pub const SCHEMA_2: &str = include_str!("../../docs/specifications/applied-record.2.schema.yml");
 
 /// A published schema line of the applied record.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
