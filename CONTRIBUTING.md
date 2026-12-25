@@ -22,8 +22,14 @@ Linux release builds use cargo-zigbuild 0.25.1 and Zig 0.17.1. The [build action
 ```sh
 task build
 task test
+task docs:generate
+task docs:captures
 task ci
 ```
+
+`task docs:generate` regenerates the committed CLI, schema, and Rust library reference pages (`docs/user/command-line.md`, `docs/user/template-format.md`, `docs/user/configuration-reference.md`, `docs/user/applied-record.md`, `docs/user/interview-protocol.md`, and `docs/user/rust-library.md`) and the downloadable definition copies in `docs/user/definitions/` from `docs/specifications/` and `src/`. `cargo test` fails if any generated file drifts or becomes obsolete, if any link or fragment breaks, if any listed asset is unused, or if any published example fails validation.
+
+`task docs:captures` builds the CLI and runs the VHS scripts in `docs/*.tape` to regenerate the terminal recordings and screenshots in `docs/user/assets/` (`demo.gif`, `applied-record.gif`, `document-input.gif`, `first-template.gif`, `install.png`, `templates-management.gif`, and `generating-into-subpaths.gif`).
 
 Tests use templates and answers under `tests/fixtures/`. Add or update a fixture
 when behavior changes, and run `task ci` before sending a pull request.

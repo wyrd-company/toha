@@ -55,6 +55,23 @@ tasks:
       - cargo test --locked --test release_contract
       - cargo test --locked --test docs_publication
       - cargo publish --dry-run --locked --allow-dirty --target-dir target/publish-check
+  docs:generate:
+    desc: Regenerate published reference pages and definition copies in docs/user/
+    env:
+      TOHA_BLESS: "1"
+    cmds:
+      - cargo test --locked --bin toha user_docs::the_generated_reference_and_definitions_are_committed -- --exact
+  docs:captures:
+    desc: Build the CLI and regenerate all published terminal captures
+    cmds:
+      - cargo build
+      - vhs docs/demo.tape
+      - vhs docs/applied-record.tape
+      - vhs docs/document-demo.tape
+      - vhs docs/first-template.tape
+      - vhs docs/install.tape
+      - vhs docs/templates-management.tape
+      - vhs docs/generating-into-subpaths.tape
   ci:
     deps: [ fmt-check, lint, test, release:check ]
   demo:
