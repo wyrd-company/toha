@@ -88,7 +88,7 @@ Readable only in a later top-level hook's `when`, `run[1..]`, `args`, or `cwd`, 
 
 | Rule | Behavior |
 | --- | --- |
-| Path syntax | Always `/`-separated and relative to the template root, not the including file; `..`, leading `/`, backslashes, and symlinks escaping the template root fail at load time. |
+| Path syntax | Always `/`-separated and relative to the template root, not the including file; `..`, leading `/`, backslashes, and any symlink in the path fail at load time. |
 | Fallback list | Passing a literal list (`{% include ["a.inc", "b.inc"] %}`) selects the first candidate that exists. |
 | Missing target and `ignore missing` | An include with no matching candidate fails at load time unless `ignore missing` is present; an empty list renders nothing. |
 | Errors not suppressed | `ignore missing` suppresses only missing-file errors; it does not suppress path escapes, Jinja syntax errors, or include cycles. |

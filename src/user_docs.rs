@@ -715,7 +715,7 @@ fn generate_jinja_reference() -> String {
     writeln!(out, "| Rule | Behavior |").unwrap();
     writeln!(out, "| --- | --- |").unwrap();
     out.push_str(
-        "| Path syntax | Always `/`-separated and relative to the template root, not the including file; `..`, leading `/`, backslashes, and symlinks escaping the template root fail at load time. |\n",
+        "| Path syntax | Always `/`-separated and relative to the template root, not the including file; `..`, leading `/`, backslashes, and any symlink in the path fail at load time. |\n",
     );
     out.push_str(
         "| Fallback list | Passing a literal list (`{% include [\"a.inc\", \"b.inc\"] %}`) selects the first candidate that exists. |\n",
