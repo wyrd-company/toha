@@ -1,0 +1,16 @@
+name: injection
+ignore: ["keep.txt"]
+description: Add a settings block and a script to files a project already has
+
+inject:
+  - into: "config/service.toml"
+    region: telemetry
+    content: |
+      telemetry_enabled = true
+      telemetry_endpoint = "https://example.invalid/ingest"
+    anchor: { after: "[service]", occurrence: only }
+
+  - into: "package.json"
+    struct:
+      path: "scripts.check"
+      value: "run-checks"

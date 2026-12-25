@@ -1,6 +1,6 @@
 ---
-title: Managing templates
-order: 10
+title: Manage installed templates
+order: 4
 product: toha
 relationships:
   describes: toha
@@ -9,9 +9,9 @@ relationships:
     - template-registry
 ---
 
-You can run a template directly from a folder or Git address. Install one when
-you want Toha to remember it, find it by name, and update its Git content
-later. `toha templates` manages the templates in your user registry.
+You can run a template directly from a folder or Git address. Install one when you want Toha to remember it, find it by name, and update its Git content later. `toha templates` manages the templates in your user registry; see [Command line](command-line.md#toha-templates) for every subcommand flag and exit code.
+
+![Installing, listing, aliasing, and removing a template with toha templates](assets/templates-management.gif)
 
 ## Use a template without installing it
 
@@ -89,7 +89,7 @@ shortcodes:
 
 Each shortcode expands to that host's repository URL. System or user
 configuration can add a prefix or replace a built-in host. See
-[Configuration](/docs/toha/configuration).
+[Configure Toha](configuration.md).
 
 Toha refuses an address that holds a password, such as
 `https://user:password@git.example.invalid/collection.git`. Let a
@@ -110,7 +110,7 @@ script needs the source, ref, commit, path, and layer as well.
 Toha also discovers folders containing `template.yml` under configured
 template paths. You can use a discovered template without adding it to the
 user registry. It starts untrusted unless a system or user registry entry
-provides trust. See [Template registries](/docs/toha/template-registries).
+provides trust. See [Manage template registries](template-registries.md).
 
 ## Add or remove an alias
 
@@ -151,7 +151,7 @@ toha templates remove daily-note
 
 `remove` deletes the user registry entry and uninstalls the Git content when
 nothing else uses it. It cannot remove a system administrator template. See
-[Template registries](/docs/toha/template-registries) for how system and local
+[Manage template registries](template-registries.md) for how system and local
 templates are provided.
 
 ## Trust hooks
@@ -165,7 +165,7 @@ toha templates add gh:example/collection#notes --trust
 ```
 
 This records approval for the template's current executable hook surface in
-your user registry. Read [Hooks and messages](/docs/toha/template-hooks) before
+your user registry. Read [Run hooks and show messages](template-hooks.md) before
 trusting a template.
 
 To approve a template that is already installed in your user registry, review

@@ -1,0 +1,20 @@
+local-config-name: .toha.yml
+templates-paths:
+  - shared-templates
+  - ~/more-templates
+presets:
+  primary_contact: contact@example.invalid
+  default_labels:
+    - review
+    - shared
+template-defaults:
+  "gh:example/collection":
+    email:
+      preset: primary_contact
+    labels:
+      preset: default_labels
+    include_summary: false
+  "toha-demo":
+    topic: Sample Topic
+hosts:
+  custom: https://git.example.invalid

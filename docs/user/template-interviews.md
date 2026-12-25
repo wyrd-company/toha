@@ -1,6 +1,6 @@
 ---
-title: Asking questions
-order: 4
+title: Ask questions in a template
+order: 5
 product: toha
 relationships:
   describes: toha
@@ -124,9 +124,7 @@ that fetch must succeed before the interview starts. Hosted schema URIs such
 as `https://intentional.foo/schemas/release-model/1` do not resolve until their
 hosting exists. The example URI above needs its vendored schema.
 
-The runnable example is in `docs/examples/document`.
-The integration tests in `tests/document_questions.rs` cover these examples,
-precedence, batches, and invalid-file refusals.
+Download the complete runnable document example: [template.yml](examples/document/template.yml), [schemas/catalog.yml](examples/document/schemas/catalog.yml), [template/catalog.txt](examples/document/template/catalog.txt), and [catalog.json](examples/document/catalog.json).
 
 ### `git`: a repository for the target
 
@@ -258,7 +256,7 @@ render it as text. Configuration can replace a question's default only through
 a `template-defaults` mapping for the selected template's formal name. The
 mapping can use an inline value or refer to a named preset. Toha reads the live
 mapping and preset again when a staged interview resumes. See
-[Configuration](/docs/toha/configuration).
+[Configure Toha](configuration.md).
 
 For an asked question, a template default must satisfy the same options and constraints as an entered answer. An invalid template default stops the interview with a template error.
 
@@ -375,7 +373,4 @@ interview:
 
 With `publish_npm` set to `false`, `{{ npm_packages | tojson }}` renders `[]`. If `publish_npm` is `true`, Toha raises a template error for the empty default. Supply a default with at least one package, or omit `default` to require the caller to answer.
 
-For groups, calculated values, and flow control, continue with
-[Controlling the interview](/docs/toha/template-flow). For the expression
-syntax used by `when`, `default`, and other fields, see
-[Jinja and values](/docs/toha/template-jinja).
+For groups, calculated values, and flow control, continue with [Control interview flow](template-flow.md). For expression syntax used by `when`, `default`, and other fields, see [Jinja rendering and context values](template-jinja.md). For every question field in the schema, see [Template format](template-format.md).

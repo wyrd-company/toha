@@ -1,6 +1,6 @@
 ---
-title: Installation
-order: 2
+title: Install Toha
+order: 3
 install: true
 product: toha
 relationships:
@@ -8,8 +8,9 @@ relationships:
   references: command-line-interface
 ---
 
-Choose one method for your platform. The commands below install the `toha`
-command-line tool.
+Choose one installation method for your platform to install the `toha` command-line tool, or add the Rust library crate.
+
+![Terminal output showing toha --version and toha --help](assets/install.png)
 
 ## Homebrew (macOS or Linux)
 
@@ -55,16 +56,29 @@ cargo install toha
 
 ## Release archive (Linux, macOS, or Windows)
 
-Download the archive for your system from the
-[latest GitHub release](https://github.com/wyrd-company/toha/releases/latest).
-The release includes Linux and macOS tarballs, Windows zip archives, and
-`SHA256SUMS`. Check the download against `SHA256SUMS`, extract it, and put the
-`toha` executable on your `PATH`.
+Download the archive for your system from the [latest GitHub release](https://github.com/wyrd-company/toha/releases/latest). The release includes Linux and macOS tarballs, Windows zip archives, and `SHA256SUMS`. Check the download against `SHA256SUMS`, extract it, and put the `toha` executable on your `PATH`.
 
 ## Rust library
 
-To use Toha as a Rust library, add the crate without CLI dependencies:
+To embed Toha as a Rust library without CLI dependencies, run:
 
 ```sh
 cargo add toha --no-default-features
 ```
+
+## Verify the installation
+
+Confirm that `toha` is on your `PATH` and check the installed version and command list:
+
+```sh
+toha --version
+toha --help
+```
+
+`toha --version` prints `toha <VERSION>`, and `toha --help` lists the `templates`, `skills`, `stage`, `continue`, `abort`, and `apply` commands. You can also test the bundled offline demo template without creating any files:
+
+```sh
+toha apply toha-demo ./notes --dry-run
+```
+
+Continue with [Build your first template](first-template.md) for the CLI tutorial, or [Run an interview from Rust](rust-library-tutorial.md) for the Rust library tutorial.

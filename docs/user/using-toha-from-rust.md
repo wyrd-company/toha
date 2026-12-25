@@ -1,14 +1,12 @@
 ---
-title: Using Toha from Rust
-order: 15
+title: Integrate Toha in Rust applications
+order: 31
 product: toha
 relationships:
   describes: toha
 ---
 
-Toha exposes the interview engine and application operations as a Rust library.
-You can resolve templates, manage installed templates, run resumable interviews,
-plan and apply output, and update generated projects without enabling the CLI.
+Toha exposes the interview engine and application operations as a Rust library (`default-features = false`) so applications can resolve templates, manage installed templates, run resumable interviews, plan and apply output, and update generated projects without enabling the CLI. If you are integrating Toha for the first time, start with [Run an interview from Rust](rust-library-tutorial.md). For every public type and method signature, look up [Rust library](rust-library.md).
 
 ## Add the dependency
 
@@ -33,10 +31,7 @@ does not freeze the API. This route does not require a registry release.
 
 ## Drive an interview
 
-From this repository checkout, drive the same interview with an identity-bearing
-answers document. The document names the template it answers, which Toha compares
-by exact string equality with the formal name the caller has established before
-it evaluates any answer:
+To drive an interview with an identity-bearing answers document, download [rust-interview.rs](examples/rust-interview.rs) and the starter template ([template.yml](examples/first-template/template.yml) and [note.txt](examples/first-template/template/note.txt)), or follow the full walkthrough in [Run an interview from Rust](rust-library-tutorial.md). The answers document names the template it answers, which Toha compares by exact string equality with the formal name the caller established before evaluating any answer:
 
 ```rust
 use std::path::Path;
@@ -47,7 +42,8 @@ use toha::context::{
 };
 use toha::protocol::{self, DocumentStep};
 use toha::staging::canonical_target;
-let template_root = Path::new("docs/examples/demo").canonicalize().unwrap();
+
+let template_root = Path::new("./first-template").canonicalize().unwrap();
 let template = Template::load(&template_root).unwrap();
 let expected = template_root.to_str().unwrap();
 let target = canonical_target(Path::new("./notes")).unwrap();
@@ -66,21 +62,19 @@ let seed = Seed {
 };
 let Interview::Asking(pending) = Interview::start(&template, seed).unwrap()
 else { panic!("expected questions") };
-// The document must name the formal template it answers.
 let text = serde_json::json!({
     "template": expected,
-    "answers": {"title": "Sample note", "topic": "Research"},
+    "answers": {"title": "Sample note", "topic": "Research", "include_summary": false},
 }).to_string();
 let DocumentStep::Accepted { interview, .. } =
     protocol::answer_document_once(expected, pending, &text).unwrap()
 else { panic!("the document was rejected") };
 let Interview::Complete(done) = interview
 else { panic!("expected complete interview") };
-assert_eq!(done.answers.len(), 2);
+assert_eq!(done.answers.len(), 3);
 ```
 
-In-memory callers that build answers directly still use `Pending::answer` with
-`RawAnswers` and the raw headless walk; the envelope is only for external JSON.
+In-memory callers that build answers directly still use `Pending::answer` with `RawAnswers`; see [Interview engine, protocol, and library boundaries](interview-engine-and-protocol.md) for why the external envelope exists.
 
 ## Application operations
 
@@ -395,17 +389,6 @@ isolation: gix can read global Git configuration through HOME/XDG, executable
 requirements and the process runner use PATH, and applied-record operations
 retain the TOHA_RECORD process override.
 
-## Run the complete example
+## Run the downloadable example
 
-Run the complete direct-library recipe from a repository checkout:
-
-```sh
-task test:consumer
-```
-
-[`tests/consumer/src/main.rs`](https://github.com/wyrd-company/toha/blob/main/tests/consumer/src/main.rs) is a separate Cargo
-consumer using `default-features = false`. It creates and resumes an interview,
-records a generation with a custom hook runner, rebuilds an update inside a
-worker thread, admits a fresh document, previews and applies it, preserves
-operator edits, removes a part and resolves an older pinned template. It also
-exercises template management and embedded assets.
+Download [rust-interview.rs](examples/rust-interview.rs) and follow [Run an interview from Rust](rust-library-tutorial.md) to compile and execute the integration example against the starter template. For why session state, thread boundaries, redaction, and stop-signal limits are designed this way, read [Interview engine, protocol, and library boundaries](interview-engine-and-protocol.md). For every public signature, see [Rust library](rust-library.md).

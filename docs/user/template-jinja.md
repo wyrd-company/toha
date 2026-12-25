@@ -1,6 +1,6 @@
 ---
-title: Jinja and values
-order: 6
+title: Jinja rendering and context values
+order: 16
 product: toha
 relationships:
   describes: toha
@@ -157,14 +157,19 @@ the only values read from the environment, and only under trust. Before it asks
 a question, `stage` analyzes every Jinja surface. If any of them can be
 referenced, `stage` records nothing and refuses until you re-run with `--trust`:
 
-```console
-# No reference and no flag: the values are recorded unavailable (none).
+```sh
 toha stage sample ./output --async
+```
 
-# An explicit grant records all five once, even before a reference exists.
+Pass `--trust` once to record all five environment values even before a reference exists:
+
+```sh
 toha stage sample ./output --async --trust
+```
 
-# Later batches reuse the recorded decision and values; continue has no flag.
+Later batches reuse the recorded decision and values, so `continue` has no trust flag:
+
+```sh
 toha continue ./output answers.json
 ```
 
@@ -269,7 +274,7 @@ tests whether it ran. A stream is present only when the hook declares it in
 With `parse: json`, the `id` is the parsed value itself — `pkg.name`, `pkg[0]`,
 a scalar, or `none` for JSON `null` — and the execution metadata moves to the
 `status-id`, which holds `exit_code`, `stdout`, `stderr`, and `parsed`. See
-[Hooks and messages](/docs/toha/template-hooks) for the full rules and
+[Run hooks and show messages](template-hooks.md) for the full rules and
 examples.
 
 ## Supported Jinja features
@@ -326,11 +331,6 @@ The rules an author needs:
   or a variable reached only through a partial is reported before the interview
   begins.
 
-`template.yml` and every document loaded through its YAML `!include` tag receive
-**no** Jinja include processing: they are configuration, parsed as data, never a
-render surface. A file's role — body or configuration — follows how it is
-referenced, not its extension, so a generated `.yml` or `.yaml` file in the
-source tree (or named as a `files:` `source:`) is a file body and does get
-includes. Naming a configuration document as a partial target simply inlines its
-literal bytes; it does not parse or process it. Toha's YAML `!include` tag is a
-separate feature for composing configuration data and is unchanged.
+`template.yml` and every document loaded through its YAML `!include` tag receive **no** Jinja include processing: they are configuration, parsed as data, never a render surface. A file's role — body or configuration — follows how it is referenced, not its extension, so a generated `.yml` or `.yaml` file in the source tree (or named as a `files:` `source:`) is a file body and does get includes. Naming a configuration document as a partial target simply inlines its literal bytes; it does not parse or process it. Toha's YAML `!include` tag is a separate feature for composing configuration data and is unchanged.
+
+Download a complete partials example: [template.yml](examples/includes/template.yml), [partials/header.txt](examples/includes/partials/header.txt), [notice.txt](examples/includes/notice.txt), [shared/legal/license.inc](examples/includes/shared/legal/license.inc), and [template/note.txt](examples/includes/template/note.txt).

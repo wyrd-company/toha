@@ -1,0 +1,1 @@
+Placeholder keeping the template directory present.

@@ -1,5 +1,5 @@
 ---
-title: Injecting into existing files
+title: Inject into existing files
 order: 8
 product: toha
 relationships:
@@ -145,5 +145,4 @@ update config/app.toml (features)
 `inject` marks a region or value it would place, `update` one it would change,
 and the owner in parentheses is the region key or the typed path.
 
-For commands to run after writing files, continue with
-[Hooks and messages](/docs/toha/template-hooks).
+Download a complete injection example: [template.yml](examples/injection/template.yml) and [template/keep.txt](examples/injection/template/keep.txt). For commands to run after writing files, continue with [Run hooks and show messages](template-hooks.md).

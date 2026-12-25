@@ -1,0 +1,5 @@
+{% include "partials/header.txt" %}
+# {{ title }} ({{ slug }})
+
+{% include "notice.txt" %}
+{% include "shared/legal/license.inc" %}

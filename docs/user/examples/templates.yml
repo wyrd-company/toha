@@ -1,0 +1,7 @@
+templates:
+  /usr/local/share/toha/note:
+    name: note
+    source: /usr/local/share/toha/note
+    path: /usr/local/share/toha/note
+    aliases:
+      - shared-note

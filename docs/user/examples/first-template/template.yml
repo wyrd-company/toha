@@ -1,0 +1,27 @@
+name: note
+version: 1.0.0
+description: Create a titled note with an optional summary
+
+interview:
+  - id: title
+    type: text
+    prompt: Note title
+    required: true
+    validate:
+      min: 3
+      max: 80
+
+  - id: topic
+    type: text
+    prompt: Topic
+    default: General
+
+  - id: include_summary
+    type: confirm
+    prompt: Include a summary?
+    default: false
+
+  - id: summary
+    type: multiline
+    prompt: Summary
+    when: include_summary

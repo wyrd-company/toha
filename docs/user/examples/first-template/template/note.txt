@@ -1,0 +1,9 @@
+# {{ title }}
+
+Topic: {{ topic }}
+{% if include_summary %}
+
+## Summary
+
+{{ summary }}
+{% endif %}

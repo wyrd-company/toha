@@ -1,5 +1,5 @@
 ---
-title: Generating files
+title: Generate files and directories
 order: 7
 product: toha
 relationships:
@@ -140,10 +140,7 @@ The fields are `files[i].when`, `files[i].each`, and `files[i].path`. A fault
 in a normal source-tree path uses `path` and shows only the path segment that
 failed. A file-content fault continues to name the source file.
 
-To change part of a file that already exists instead of writing a whole file,
-see [Injecting into existing files](/docs/toha/template-injection). For commands
-to run after writing files, continue with
-[Hooks and messages](/docs/toha/template-hooks).
+To change part of a file that already exists instead of writing a whole file, see [Inject into existing files](template-injection.md). For commands to run after writing files, continue with [Run hooks and show messages](template-hooks.md). Download a complete generated-files example: [template.yml](examples/generated-files/template.yml), [parts/task.yml](examples/generated-files/parts/task.yml), [template/summary.txt](examples/generated-files/template/summary.txt), and [template/assets/banner.txt](examples/generated-files/template/assets/banner.txt).
 
 ## Reserve sections for user edits
 
