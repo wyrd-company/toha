@@ -8,31 +8,40 @@ title: Toha Template Registry
 description: The `templates.yml` registry of one configuration layer.
 $defs:
   alias:
+    description: Lowercase kebab-case user alias for an installed template.
     type: string
     pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
   aliases:
+    description: Deduplicated list of aliases for a template entry.
     type: array
     uniqueItems: true
     items:
       $ref: "#/$defs/alias"
   entry:
+    description: Installed template record stored in a system or user `templates.yml` registry.
     type: object
     additionalProperties: false
     required: [ name, source, path ]
     properties:
       name:
+        description: Short name from the installed template's `template.yml`.
         type: string
         pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
       source:
+        description: Original address or folder path from which the template was installed.
         type: string
       ref:
+        description: Git branch, tag, or ref followed by an installed Git template.
         type: string
       commit:
+        description: Resolved Git commit SHA (40-character SHA-1 or 64-character SHA-256) currently installed.
         type: string
         pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$'
       path:
+        description: Local filesystem path to the installed or cached template root.
         type: string
       aliases:
+        description: User-defined aliases resolving to this template entry.
         $ref: "#/$defs/aliases"
       approval:
         description: >-
@@ -49,6 +58,7 @@ $defs:
           `false`, and only to record a denial.
         type: boolean
   registry:
+    description: Top-level schema of a system or user `templates.yml` registry file.
     type: object
     additionalProperties: false
     properties:
@@ -58,6 +68,7 @@ $defs:
         additionalProperties:
           $ref: "#/$defs/entry"
   local-registry:
+    description: Top-level schema of a local `templates.yml` overlay that adds aliases only.
     type: object
     additionalProperties: false
     properties:
@@ -69,4 +80,5 @@ $defs:
           additionalProperties: false
           properties:
             aliases:
+              description: Additional local aliases for the named template.
               $ref: "#/$defs/aliases"

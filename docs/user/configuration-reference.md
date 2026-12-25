@@ -39,61 +39,85 @@ System, user, and local toha configuration files.
 
 ### `default-source`
 
+Either a preset reference (`{ preset: <name> }`) or a literal default answer value.
+
 Type: `reference` or `literal`.
 
 ### `hosts`
+
+Map from shorthand host prefix to base Git host URI.
 
 Type: map of `string`. Constraints: keys `prefix`.
 
 ### `identifier`
 
+Lowercase snake_case identifier for preset names and question ids.
+
 Type: `string`. Constraints: pattern `^[a-z_][a-z0-9_]*$`.
 
 ### `literal`
+
+Literal default answer value (string, boolean, or list of strings).
 
 Type: `string` or `boolean` or array of `string`.
 
 ### `local-config`
 
+Schema for project-local `.toha.yml` configuration files (disallows `hosts` and `local-config-name`).
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `presets` | No | `presets` |  |  |
-| `template-defaults` | No | `template-defaults` |  |  |
-| `templates-paths` | No | `templates-paths` |  |  |
+| `presets` | No | `presets` |  | Named reusable answer defaults defined in the local layer. |
+| `template-defaults` | No | `template-defaults` |  | Per-template question default overrides defined in the local layer. |
+| `templates-paths` | No | `templates-paths` |  | Directories searched for local templates in the local layer. |
 
 ### `prefix`
+
+Lowercase alphanumeric host alias prefix used in shorthand Git addresses.
 
 Type: `string`. Constraints: pattern `^[a-z][a-z0-9]*$`.
 
 ### `preset-name`
 
+Identifier naming a reusable answer preset.
+
 Type: `identifier`.
 
 ### `presets`
+
+Map of named reusable answer defaults referenced by `template-defaults`.
 
 Type: map of `literal`. Constraints: keys `preset-name`.
 
 ### `reference`
 
+Pointer to a named entry in `presets`.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `preset` | Yes | `preset-name` |  |  |
+| `preset` | Yes | `preset-name` |  | Name of the preset whose value supplies the default answer. |
 
 ### `shared-config`
 
+Schema for system and user `config.yml` files.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `hosts` | No | `hosts` |  |  |
-| `local-config-name` | No | `string` | default `.toha.yml` |  |
-| `presets` | No | `presets` |  |  |
-| `template-defaults` | No | `template-defaults` |  |  |
-| `templates-paths` | No | `templates-paths` |  |  |
+| `hosts` | No | `hosts` |  | Shorthand Git host prefix mappings defined in this layer. |
+| `local-config-name` | No | `string` | default `.toha.yml` | Filename searched in the working directory for the local configuration layer. |
+| `presets` | No | `presets` |  | Named reusable answer defaults defined in this layer. |
+| `template-defaults` | No | `template-defaults` |  | Per-template question default overrides defined in this layer. |
+| `templates-paths` | No | `templates-paths` |  | Directories searched for local templates in this layer. |
 
 ### `template-defaults`
+
+Map from formal template name to a map of question id default sources.
 
 Type: map of map of `default-source`.
 
 ### `templates-paths`
+
+List of directories searched for local templates.
 
 Type: array of `string`.
 
@@ -103,33 +127,43 @@ The `templates.yml` registry of one configuration layer.
 
 ### `alias`
 
+Lowercase kebab-case user alias for an installed template.
+
 Type: `string`. Constraints: pattern `^[a-z0-9]+(-[a-z0-9]+)*$`.
 
 ### `aliases`
+
+Deduplicated list of aliases for a template entry.
 
 Type: array of `alias`. Constraints: uniqueItems.
 
 ### `entry`
 
+Installed template record stored in a system or user `templates.yml` registry.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `aliases` | No | `aliases` |  |  |
+| `aliases` | No | `aliases` |  | User-defined aliases resolving to this template entry. |
 | `approval` | No | `string` | pattern `^sha256:[0-9a-f]{64}$` | The approved executable-surface digest. Approval authorizes the template's hooks only while its live digest still equals this value. |
-| `commit` | No | `string` | pattern `^[0-9a-f]{40}([0-9a-f]{24})?$` |  |
-| `name` | Yes | `string` | pattern `^[a-z0-9]+(-[a-z0-9]+)*$` |  |
-| `path` | Yes | `string` |  |  |
-| `ref` | No | `string` |  |  |
-| `source` | Yes | `string` |  |  |
+| `commit` | No | `string` | pattern `^[0-9a-f]{40}([0-9a-f]{24})?$` | Resolved Git commit SHA (40-character SHA-1 or 64-character SHA-256) currently installed. |
+| `name` | Yes | `string` | pattern `^[a-z0-9]+(-[a-z0-9]+)*$` | Short name from the installed template's `template.yml`. |
+| `path` | Yes | `string` |  | Local filesystem path to the installed or cached template root. |
+| `ref` | No | `string` |  | Git branch, tag, or ref followed by an installed Git template. |
+| `source` | Yes | `string` |  | Original address or folder path from which the template was installed. |
 | `trusted` | No | `boolean` |  | A legacy boolean. `false` denies the template's hooks: it clears any approval inherited from a lower registry layer, so the entry reads as needing review, and it is written back so the denial survives a round-trip. `true` is ignored and grants nothing. New writes emit only `false`, and only to record a denial. |
 
 ### `local-registry`
 
+Top-level schema of a local `templates.yml` overlay that adds aliases only.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `templates` | No | map of `object` |  | Aliases keyed by formal template name. |
-| `templates.<key>.aliases` | No | `aliases` |  |  |
+| `templates.<key>.aliases` | No | `aliases` |  | Additional local aliases for the named template. |
 
 ### `registry`
+
+Top-level schema of a system or user `templates.yml` registry file.
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |

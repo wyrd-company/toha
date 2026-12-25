@@ -32,83 +32,83 @@ The record validates at its JSON boundary. Whole-file and hook ownership retains
 | Kind | Signature | Summary |
 | --- | --- | --- |
 | struct | `pub struct CaptureInputs` | Render inputs that the committed application preserves. |
-| field | `CaptureInputs.template: String` |  |
-| field | `CaptureInputs.revision: Revision` |  |
-| field | `CaptureInputs.generated: FrozenNow` |  |
-| field | `CaptureInputs.answers: BTreeMap<String, serde_json::Value>` |  |
-| field | `CaptureInputs.context: BTreeMap<String, serde_json::Value>` |  |
-| field | `CaptureInputs.parts: Vec<String>` |  |
+| field | `CaptureInputs.template: String` | The formal template reference string. |
+| field | `CaptureInputs.revision: Revision` | The resolved template revision. |
+| field | `CaptureInputs.generated: FrozenNow` | The frozen render timestamp. |
+| field | `CaptureInputs.answers: BTreeMap<String, serde_json::Value>` | Recorded interview answers keyed by question id. |
+| field | `CaptureInputs.context: BTreeMap<String, serde_json::Value>` | Recorded context values keyed by variable name. |
+| field | `CaptureInputs.parts: Vec<String>` | Part names selected for the application. |
 | enum | `pub enum Base` | The base an update merges from. |
-| variant | `Base::Application(Application)` |  |
-| variant | `Base::Empty` |  |
+| variant | `Base::Application(Application)` | Merge from a previously recorded and restored application. |
+| variant | `Base::Empty` | Merge from an empty base, as used for `--baseline`. |
 | struct | `pub struct MergeOptions` | Options for an update merge. |
-| field | `MergeOptions.trusted: bool` |  |
-| field | `MergeOptions.dry_run: bool` |  |
+| field | `MergeOptions.trusted: bool` | Whether template hooks are authorized to execute. |
+| field | `MergeOptions.dry_run: bool` | Compute planned changes without modifying the working tree or index. |
 | enum | `pub enum Merged` | The outcome of an update. |
-| variant | `Merged::AlreadyCurrent` |  |
-| variant | `Merged::NeedsTrust` |  |
-| variant | `Merged::Planned {changes: Vec<Change>,}` |  |
-| variant | `Merged::Written {record: String, changes: Vec<Change>, conflicted: Vec<RepoPath>,}` |  |
+| variant | `Merged::AlreadyCurrent` | The target already matches the candidate application. |
+| variant | `Merged::NeedsTrust` | The candidate plan contains hooks that require explicit trust before running. |
+| variant | `Merged::Planned {changes: Vec<Change>,}` | Dry-run result listing the changes that would be applied. |
+| variant | `Merged::Written {record: String, changes: Vec<Change>, conflicted: Vec<RepoPath>,}` | The merge wrote changes and updated the index and applied record. |
 | struct | `pub struct Change` | One path the update changed, and how. |
-| field | `Change.path: RepoPath` |  |
-| field | `Change.action: Action` |  |
-| enum | `pub enum Action` |  |
-| variant | `Action::Added` |  |
-| variant | `Action::Updated` |  |
-| variant | `Action::Merged` |  |
-| variant | `Action::Deleted` |  |
-| variant | `Action::Conflicted(ConflictKind)` |  |
-| variant | `Action::NotPreviewed` |  |
-| enum | `pub enum ConflictKind` |  |
-| variant | `ConflictKind::Content` |  |
-| variant | `ConflictKind::AddAdd` |  |
-| variant | `ConflictKind::ModifyDelete` |  |
-| variant | `ConflictKind::FileDirectory` |  |
-| variant | `ConflictKind::Binary` |  |
-| variant | `ConflictKind::Driver` |  |
+| field | `Change.path: RepoPath` | The repository-relative path affected by the update. |
+| field | `Change.action: Action` | The kind of change made at this path. |
+| enum | `pub enum Action` | The action taken on a single path during an update merge. |
+| variant | `Action::Added` | A new path was added to the target. |
+| variant | `Action::Updated` | An existing path was updated without a three-way content merge. |
+| variant | `Action::Merged` | Operator and template changes were merged cleanly. |
+| variant | `Action::Deleted` | A path removed by the template was deleted. |
+| variant | `Action::Conflicted(ConflictKind)` | The path has an unresolved conflict of the given kind. |
+| variant | `Action::NotPreviewed` | The path could not be previewed during a dry run. |
+| enum | `pub enum ConflictKind` | Classification of an unresolved conflict produced by an update merge. |
+| variant | `ConflictKind::Content` | Overlapping text edits between operator and template. |
+| variant | `ConflictKind::AddAdd` | Both operator and template added the same path differently. |
+| variant | `ConflictKind::ModifyDelete` | One side modified the path while the other deleted it. |
+| variant | `ConflictKind::FileDirectory` | One side has a file and the other has a directory at the same path. |
+| variant | `ConflictKind::Binary` | Conflicting changes to a binary file. |
+| variant | `ConflictKind::Driver` | A path whose git attributes configure a merge or filter driver. |
 | enum | `pub enum MergeError` | A failure of the merge transaction. Every variant names paths or a diagnostic and never an answer value or file content. |
-| variant | `MergeError::WrongTarget` |  |
-| variant | `MergeError::Git(String)` |  |
-| variant | `MergeError::Apply(Box<crate::ApplyError>)` |  |
-| variant | `MergeError::Occupied(Vec<RepoPath>)` |  |
-| variant | `MergeError::Changed` |  |
-| variant | `MergeError::Io(String)` |  |
+| variant | `MergeError::WrongTarget` | The update was prepared for a different target directory. |
+| variant | `MergeError::Git(String)` | A git operation failed during the merge. |
+| variant | `MergeError::Apply(Box<crate::ApplyError>)` | Building or applying the candidate template failed. |
+| variant | `MergeError::Occupied(Vec<RepoPath>)` | One or more paths to be added already exist as untracked entries on disk. |
+| variant | `MergeError::Changed` | The repository `HEAD`, index, or working tree changed during the update. |
+| variant | `MergeError::Io(String)` | A filesystem or locking I/O error occurred. |
 | variant | `MergeError::Stopped` | The operation's stop signal fired. The update wrote nothing to the working tree, or restored what it wrote. |
 | struct | `pub struct RecordInputs` | The resolved identity of the candidate application. |
-| field | `RecordInputs.template: String` |  |
-| field | `RecordInputs.revision: Revision` |  |
+| field | `RecordInputs.template: String` | The formal template reference string. |
+| field | `RecordInputs.revision: Revision` | The resolved template revision. |
 | fn | `pub fn merge_apply(project: &Project, base: Base, template: &crate::template::Template, completed: &crate::interview::Completed, inputs: RecordInputs, options: MergeOptions, runner: &dyn crate::hook::HookRunner) -> Result<Merged, MergeError>` | Apply a template update to the project: build the candidate application through the throwaway checkout, stop early when the result is already current, and otherwise merge it into the working tree. `--update` merges from a base application; `--baseline` merges from an empty base. |
 | struct | `pub struct UpdateReport` | Messages and hook outcomes from the candidate apply. Captured hook streams remain private to the apply loop. |
-| field | `UpdateReport.messages: Vec<String>` |  |
-| field | `UpdateReport.hooks: Vec<crate::apply::HookReport>` |  |
+| field | `UpdateReport.messages: Vec<String>` | Messages emitted during the interview and template application. |
+| field | `UpdateReport.hooks: Vec<crate::apply::HookReport>` | Outcomes of hooks executed while building the candidate application. |
 | fn | `pub fn merge_apply_reported(project: &Project, base: Base, template: &crate::template::Template, completed: &crate::interview::Completed, inputs: RecordInputs, options: MergeOptions, runner: &dyn crate::hook::HookRunner) -> Result<(Merged, UpdateReport), MergeError>` | Apply an update and retain its messages and hook outcomes for caller output. |
 | struct | `pub struct Project` | A target directory inside a git repository, opened with driver programs disabled in memory. |
 | enum | `pub enum Cleanliness` | Whether a target is clean, or the repository-relative paths that are not. |
-| variant | `Cleanliness::Clean` |  |
-| variant | `Cleanliness::Dirty {paths: Vec<RepoPath>}` |  |
+| variant | `Cleanliness::Clean` | The target and applied record have no uncommitted or untracked changes. |
+| variant | `Cleanliness::Dirty {paths: Vec<RepoPath>,}` | One or more repository-relative paths under the target or record are dirty. |
 | method | `Project::open(target: &CanonicalTarget) -> Result<Option<Project>, ProjectError>` | Open the repository that contains `target`, or `Ok(None)` when the target is not inside a git repository. The returned project has every configured driver removed from its in-memory config. Discovery starts from the nearest ancestor of `target` that exists on disk, so a target subdirectory an `apply` has not created yet still resolves its repository (an approved clean-git generate into a fresh subpath, and its repository-wide application reader, both open the project before the subpath exists). The target-relative identity, path validation, and repository-containment bound are unchanged: `rel` is still computed from `target` itself against the canonical working tree, and a target outside the working tree is still refused. For a target that already exists, the nearest existing ancestor is the target, so discovery is byte-for-byte as before. |
 | method | `Project::target(&self) -> &RepoPath` | The target directory relative to the repository root. |
 | method | `Project::cleanliness(&self) -> Result<Cleanliness, ProjectError>` | Whether the target directory has no tracked modification, no staged change, and no untracked file git does not ignore. Dirt outside the target does not count. |
 | method | `Project::record_relative(&self) -> Result<String, ProjectError>` | Resolve and validate the reserved record path before interview or planning. |
-| method | `Project::record_path(&self) -> Result<std::path::PathBuf, ProjectError>` |  |
-| method | `Project::read_record(&self) -> Result<AppliedRecord, ProjectError>` |  |
-| method | `Project::applications(&self) -> Result<Vec<Application>, ProjectError>` |  |
-| method | `Project::restore_base(&self, application: &mut Application, plan: crate::plan::Plan) -> Result<(), ProjectError>` |  |
-| method | `Project::application(&self, source: &str) -> Result<Application, ProjectError>` |  |
+| method | `Project::record_path(&self) -> Result<std::path::PathBuf, ProjectError>` | Returns the absolute filesystem path to the repository's applied record file. |
+| method | `Project::read_record(&self) -> Result<AppliedRecord, ProjectError>` | Reads and validates the repository's applied record, returning an empty record if none exists. |
+| method | `Project::applications(&self) -> Result<Vec<Application>, ProjectError>` | Returns all application entries stored in the repository's applied record. |
+| method | `Project::restore_base(&self, application: &mut Application, plan: crate::plan::Plan) -> Result<(), ProjectError>` | Reconstructs transient base file entries and region markers for `application` from `plan`. |
+| method | `Project::application(&self, source: &str) -> Result<Application, ProjectError>` | Returns the installed application for `source` at this project's target, or an error if absent. |
 | method | `Project::installed(&self, source: &str) -> Result<Option<Application>, ProjectError>` | The installed entry for `source` at this project's target, or `None` when the record holds no such pair. A read or validation failure is an error, never an absent entry. |
-| method | `Project::record_bytes_with(&self, application: Application) -> Result<Vec<u8>, ProjectError>` |  |
-| method | `Project::write_application(&self, application: Application) -> Result<(), ProjectError>` |  |
-| method | `Project::ensure_record_clean(&self) -> Result<(), ProjectError>` |  |
+| method | `Project::record_bytes_with(&self, application: Application) -> Result<Vec<u8>, ProjectError>` | Returns serialized JSON bytes of the applied record updated with `application`. |
+| method | `Project::write_application(&self, application: Application) -> Result<(), ProjectError>` | Atomically writes the applied record updated with `application` to disk. |
+| method | `Project::ensure_record_clean(&self) -> Result<(), ProjectError>` | Fails if the applied record file has uncommitted or untracked changes relative to `HEAD`. |
 | enum | `pub enum ProjectError` | A failure to open or inspect the repository. Every variant names a path or a diagnostic and never an answer value or a file's content. |
-| variant | `ProjectError::Open(String)` |  |
-| variant | `ProjectError::Bare` |  |
-| variant | `ProjectError::Outside(String)` |  |
-| variant | `ProjectError::Status(String)` |  |
-| variant | `ProjectError::Config(String)` |  |
-| variant | `ProjectError::Path(String)` |  |
-| variant | `ProjectError::Io(String)` |  |
-| variant | `ProjectError::RemoteMissing(String)` |  |
-| variant | `ProjectError::Record(#[from] RecordError)` |  |
+| variant | `ProjectError::Open(String)` | Opening or discovering the git repository failed. |
+| variant | `ProjectError::Bare` | The git repository is bare and has no working tree. |
+| variant | `ProjectError::Outside(String)` | The target directory is outside the repository working tree. |
+| variant | `ProjectError::Status(String)` | Inspecting git repository status failed. |
+| variant | `ProjectError::Config(String)` | Updating in-memory git configuration failed. |
+| variant | `ProjectError::Path(String)` | A repository or record path is invalid. |
+| variant | `ProjectError::Io(String)` | A filesystem I/O error or validation failure occurred. |
+| variant | `ProjectError::RemoteMissing(String)` | The named git remote does not exist. |
+| variant | `ProjectError::Record(#[from] RecordError)` | Parsing or validating the applied record failed. |
 | const | `pub const SCHEMA_ID: &str = "https://wyrd.foo/toha/schemas/applied-record/1"` | The line 1 schema identifier. A published line is immutable. |
 | const | `pub const SCHEMA: &str` | The line 1 schema source. |
 | const | `pub const SCHEMA_ID_2: &str = "https://wyrd.foo/toha/schemas/applied-record/2"` | The line 2 schema identifier. Line 2 adds the optional `template_version` and `render_inputs` members to each application. |
@@ -117,65 +117,65 @@ The record validates at its JSON boundary. Whole-file and hook ownership retains
 | method | `RepoPath::root() -> Self` | The repository root. |
 | method | `RepoPath::parse(text: &str) -> Result<Self, RecordError>` | Parse a repository-relative path. `.` and the empty string both name the root. Any other value must be a clean relative path. |
 | method | `RepoPath::is_root(&self) -> bool` | Whether this path names the repository root. |
-| method | `RepoPath::as_str(&self) -> &str` |  |
+| method | `RepoPath::as_str(&self) -> &str` | Returns the repository-relative path as a string slice. |
 | struct | `pub struct CommitId(String)` | A resolved 40-hex git commit. |
 | method | `CommitId::parse(text: &str) -> Result<Self, RecordError>` | Parse a lowercase 40-hex commit id. |
-| method | `CommitId::as_str(&self) -> &str` |  |
+| method | `CommitId::as_str(&self) -> &str` | Returns the lowercase 40-hex commit id as a string slice. |
 | struct | `pub struct ContentDigest(String)` | A lowercase SHA-256 content identity, distinct from a Git object id. |
-| method | `ContentDigest::parse(text: &str) -> Result<Self, RecordError>` |  |
-| method | `ContentDigest::as_str(&self) -> &str` |  |
+| method | `ContentDigest::parse(text: &str) -> Result<Self, RecordError>` | Parses a lowercase 64-hex SHA-256 content digest. |
+| method | `ContentDigest::as_str(&self) -> &str` | Returns the lowercase SHA-256 digest as a string slice. |
 | enum | `pub enum Revision` | The template revision a application was built at. |
 | variant | `Revision::Commit(CommitId)` | A git-addressed template resolved to this commit. |
 | variant | `Revision::Content(ContentDigest)` | Content-addressed template bytes; never a Git object id. |
 | variant | `Revision::Unversioned` | A folder template, which has no commit. |
 | struct | `pub struct FrozenNow(jiff::ZonedDateTime, String)` | The instant every render of a project uses, frozen at the first application so a template that renders a date stays byte-stable across updates. |
 | method | `FrozenNow::new(instant: jiff::ZonedDateTime) -> Self` | Wrap a zoned instant. |
-| method | `FrozenNow::parse(text: &str) -> Result<Self, RecordError>` |  |
-| method | `FrozenNow::get(&self) -> &jiff::ZonedDateTime` |  |
+| method | `FrozenNow::parse(text: &str) -> Result<Self, RecordError>` | Parses a zoned date-time string into a frozen instant. |
+| method | `FrozenNow::get(&self) -> &jiff::ZonedDateTime` | Returns the underlying zoned date-time value. |
 | enum | `pub enum Origin` | What Toha owns at one captured path. |
 | variant | `Origin::Toha` | A whole file Toha owns. |
 | variant | `Origin::Edit {regions: Vec<String>, values: Vec<String>,}` | A file Toha edits inside, owning the listed region keys and JSON paths. |
 | variant | `Origin::Hook` | A file a hook created or changed. |
 | struct | `pub struct PathOwnership` | One entry in an application's `paths`: a captured file and what Toha owns there. |
 | method | `PathOwnership::new(path: TargetPath, origin: Origin) -> Self` | A captured path with its ownership. |
-| method | `PathOwnership::with_blob(mut self, blob: gix::ObjectId) -> Self` |  |
-| method | `PathOwnership::with_mode(mut self, mode: gix::objs::tree::EntryKind) -> Self` |  |
-| method | `PathOwnership::mode(&self) -> Option<gix::objs::tree::EntryKind>` |  |
-| method | `PathOwnership::blob(&self) -> Option<gix::ObjectId>` |  |
-| method | `PathOwnership::path(&self) -> &TargetPath` |  |
-| method | `PathOwnership::origin(&self) -> &Origin` |  |
+| method | `PathOwnership::with_blob(mut self, blob: gix::ObjectId) -> Self` | Attaches the captured git blob object id when the origin is not `Origin::Edit`. |
+| method | `PathOwnership::with_mode(mut self, mode: gix::objs::tree::EntryKind) -> Self` | Attaches the captured git tree entry mode when the origin is not `Origin::Edit`. |
+| method | `PathOwnership::mode(&self) -> Option<gix::objs::tree::EntryKind>` | Returns the captured git tree entry mode, if recorded. |
+| method | `PathOwnership::blob(&self) -> Option<gix::ObjectId>` | Returns the captured git blob object id, if recorded. |
+| method | `PathOwnership::path(&self) -> &TargetPath` | Returns the target-relative path of this entry. |
+| method | `PathOwnership::origin(&self) -> &Origin` | Returns the ownership origin recorded for this path. |
 | struct | `pub struct Application` | One application in the committed record. Rendered file entries are transient; only the recorded ownership and object ids cross the JSON boundary. |
-| field | `Application.parts: Vec<String>` |  |
-| field | `Application.answers: BTreeMap<String, Value>` |  |
-| field | `Application.context: BTreeMap<String, Value>` |  |
-| method | `Application::new(template: String, revision: Revision, target: RepoPath, generated: FrozenNow, answers: BTreeMap<String, Value>, context: BTreeMap<String, Value>, parts: Vec<String>, paths: Vec<PathOwnership>) -> Self` |  |
+| field | `Application.parts: Vec<String>` | Part names selected for this application. |
+| field | `Application.answers: BTreeMap<String, Value>` | Recorded interview answers keyed by question id. |
+| field | `Application.context: BTreeMap<String, Value>` | Recorded context values keyed by variable name. |
+| method | `Application::new(template: String, revision: Revision, target: RepoPath, generated: FrozenNow, answers: BTreeMap<String, Value>, context: BTreeMap<String, Value>, parts: Vec<String>, paths: Vec<PathOwnership>) -> Self` | Creates a new application entry from its template identity, inputs, and owned paths. |
 | method | `Application::template_version(&self) -> Option<&crate::TemplateVersion>` | The template version this application declared, or `None` when its template declared none. |
-| method | `Application::template(&self) -> &str` |  |
-| method | `Application::source(&self) -> &str` |  |
-| method | `Application::revision(&self) -> &Revision` |  |
-| method | `Application::target(&self) -> &RepoPath` |  |
-| method | `Application::generated(&self) -> &FrozenNow` |  |
-| method | `Application::paths(&self) -> &[PathOwnership]` |  |
-| method | `Application::submissions(&self) -> Vec<IndexMap<String, Value>>` |  |
-| method | `Application::to_value(&self) -> Value` |  |
+| method | `Application::template(&self) -> &str` | Returns the formal template reference string. |
+| method | `Application::source(&self) -> &str` | Returns the normalized template source identity. |
+| method | `Application::revision(&self) -> &Revision` | Returns the template revision recorded for this application. |
+| method | `Application::target(&self) -> &RepoPath` | Returns the target directory path relative to the repository root. |
+| method | `Application::generated(&self) -> &FrozenNow` | Returns the frozen render timestamp for this application. |
+| method | `Application::paths(&self) -> &[PathOwnership]` | Returns the captured path ownership entries for this application. |
+| method | `Application::submissions(&self) -> Vec<IndexMap<String, Value>>` | Returns the recorded answers wrapped as a single submission map. |
+| method | `Application::to_value(&self) -> Value` | Serializes this application entry to its JSON value representation. |
 | struct | `pub struct AppliedRecord` | A validated record. Unknown members follow the published line's schema. |
 | method | `AppliedRecord::parse(bytes: &[u8]) -> Result<Self, RecordError>` | Parses a record and validates it against the schema line its `$schema` declares. An unsupported `$schema` fails at `/$schema`. |
-| method | `AppliedRecord::applications(&self) -> &[Application]` |  |
-| method | `AppliedRecord::replace(&mut self, app: Application)` |  |
-| method | `AppliedRecord::to_json_bytes(&self) -> Result<Vec<u8>, RecordError>` |  |
-| fn | `pub fn source_identity(formal: &str) -> String` |  |
-| enum | `pub enum RecordError` |  |
-| variant | `RecordError::Json(#[source] serde_json::Error)` |  |
-| variant | `RecordError::Schema(String)` |  |
-| variant | `RecordError::Duplicate` |  |
-| variant | `RecordError::Source {template: String, declared: String}` |  |
-| variant | `RecordError::Commit(String)` |  |
-| variant | `RecordError::ContentDigest(String)` |  |
-| variant | `RecordError::ConflictingRevision` |  |
-| variant | `RecordError::Instant(String)` |  |
-| variant | `RecordError::Path {path: String, message: String}` |  |
-| variant | `RecordError::Unknown(String)` |  |
-| variant | `RecordError::Git(String)` |  |
+| method | `AppliedRecord::applications(&self) -> &[Application]` | Returns the application entries recorded in this file. |
+| method | `AppliedRecord::replace(&mut self, app: Application)` | Inserts or replaces the application matching the same target and source, keeping entries sorted. |
+| method | `AppliedRecord::to_json_bytes(&self) -> Result<Vec<u8>, RecordError>` | Validates and serializes the applied record to pretty-printed JSON bytes with a trailing newline. |
+| fn | `pub fn source_identity(formal: &str) -> String` | Extracts the versionless source identity from a formal template reference. |
+| enum | `pub enum RecordError` | Errors returned when parsing, validating, or reading an applied record. |
+| variant | `RecordError::Json(#[source] serde_json::Error)` | The record bytes are not valid JSON. |
+| variant | `RecordError::Schema(String)` | The record fails JSON Schema validation at the given JSON pointer. |
+| variant | `RecordError::Duplicate` | The record contains more than one entry for the same target and source. |
+| variant | `RecordError::Source {template: String, declared: String,}` | The declared `source` field does not match the formal `template` reference. |
+| variant | `RecordError::Commit(String)` | A recorded git commit id is not a valid 40-hex SHA-1. |
+| variant | `RecordError::ContentDigest(String)` | A recorded content digest is not a valid lowercase 64-hex SHA-256. |
+| variant | `RecordError::ConflictingRevision` | An application entry specifies both `commit` and `content_digest`. |
+| variant | `RecordError::Instant(String)` | A recorded render timestamp cannot be parsed. |
+| variant | `RecordError::Path {path: String, message: String,}` | A recorded target or repository path is invalid. |
+| variant | `RecordError::Unknown(String)` | No application entry was found for the requested template source. |
+| variant | `RecordError::Git(String)` | Reading git state or files for the applied record failed. |
 | enum | `pub enum UpdateDrive<'a>` | The outcome of driving an update interview, for a crate caller and the command driver: the three cases of the crate-private adapter, carried over already-public interview types. The adapter itself (`Replay`, `replay`) stays crate-private; this is the seam a driver consumes. |
 | variant | `UpdateDrive::Completed {completed: Completed, submissions: Vec<IndexMap<Id, RawAnswer>>,}` | The interview completed; `submissions` are the raw values actually submitted, in batch order, for the new application to record. |
 | variant | `UpdateDrive::Ask {pending: Pending<'a>, rejections: Rejections, submissions: Vec<IndexMap<Id, RawAnswer>>,}` | The first batch the replay could not complete. The route takes over: the person is prompted with the recorded values as defaults; the script route reports `questions`; the agent route stages the interview. `submissions` are the batches submitted before this one, which a staged update records. |
@@ -183,45 +183,47 @@ The record validates at its JSON boundary. Whole-file and hook ownership retains
 | fn | `pub fn drive_update<'a>(template: &'a Template, seed: Seed, recorded: &[IndexMap<Id, RawAnswer>], overrides: RawAnswers, reanswer: bool) -> Result<UpdateDrive<'a>, EvalError>` | Drive an update interview from a base application's `recorded` submissions, with the route's `overrides` applied first and `reanswer` handing every batch to the route. This is the driver-facing seam over the crate-private replay adapter: it keeps the adapter's queue mechanics internal and returns the typed outcome the person, script, and agent routes branch on. |
 | fn | `pub fn drive_update_resume<'a>(template: &'a Template, seed: Seed, recorded: &[IndexMap<Id, RawAnswer>], staged: &[IndexMap<Id, RawAnswer>], reanswer: bool) -> Result<UpdateDrive<'a>, EvalError>` | Resume a staged update interview: rebuild the adapter from the base's `recorded` submissions, replay the `staged` submissions already accepted, and continue at the pending batch. The driver-facing seam for `continue PATH` and `apply PATH` on an update record. |
 | enum | `pub enum RecordOutcome` | Whether an apply wrote its repository's record. |
-| variant | `RecordOutcome::Written(String)` |  |
-| variant | `RecordOutcome::NotGit` |  |
-| variant | `RecordOutcome::Internal` |  |
-| fn | `pub fn validate_record_path(root: &std::path::Path) -> Result<String, ProjectError>` |  |
+| variant | `RecordOutcome::Written(String)` | The applied record was written at the given repository-relative path. |
+| variant | `RecordOutcome::NotGit` | No applied record was written because the target is not inside a git repository. |
+| variant | `RecordOutcome::Internal` | No applied record was written because no record identity was attached to the plan. |
+| fn | `pub fn validate_record_path(root: &std::path::Path) -> Result<String, ProjectError>` | Validates and returns the repository-relative applied record path under `root`. |
 
 ## `toha::apply`
 
+Applying a rendered `Plan` to a target directory, including writes, edits, git setup, and hooks.
+
 | Kind | Signature | Summary |
 | --- | --- | --- |
-| struct | `pub struct ApplyOptions` |  |
-| field | `ApplyOptions.force: bool` |  |
-| field | `ApplyOptions.trusted: bool` |  |
+| struct | `pub struct ApplyOptions` | Flags controlling conflict handling and hook trust during `Plan::apply`. |
+| field | `ApplyOptions.force: bool` | Overwrite conflicting files and drifted managed regions. |
+| field | `ApplyOptions.trusted: bool` | Permit hooks in the plan to execute. |
 | struct | `pub struct HookReport` | One hook that ran to completion during a successful apply: its id when the hook declares one, its exit code, and whether it succeeded (an `allow-failure` hook can succeed the apply with a nonzero code). Captured streams never appear here, so no hook output bytes leave the apply. |
-| field | `HookReport.id: Option<Id>` |  |
-| field | `HookReport.exit_code: Option<i32>` |  |
-| field | `HookReport.success: bool` |  |
-| enum | `pub enum Applied` |  |
-| variant | `Applied::Written {files: Vec<TargetPath>, record: crate::applied::RecordOutcome, hooks_run: usize, hooks: Vec<HookReport>, after_apply: Option<String>, git: Option<GitReport>,}` |  |
-| variant | `Applied::NeedsTrust(Plan)` |  |
-| enum | `pub enum ApplyError` |  |
-| variant | `ApplyError::Conflicts(Vec<TargetPath>)` |  |
-| variant | `ApplyError::Io {path: PathBuf, source: std::io::Error,}` |  |
-| variant | `ApplyError::Symlink(TargetPath)` |  |
-| variant | `ApplyError::Hook {index: usize, hook: PlannedHook, outcome: HookOutcome,}` |  |
-| variant | `ApplyError::HookIo {index: usize, hook: PlannedHook, source: HookError,}` |  |
+| field | `HookReport.id: Option<Id>` | Declared result identifier of the hook, if any. |
+| field | `HookReport.exit_code: Option<i32>` | Process exit code, or `None` if terminated by a signal. |
+| field | `HookReport.success: bool` | Whether the hook exited with success. |
+| enum | `pub enum Applied` | Outcome of calling `Plan::apply` or `Plan::apply_reporting`. |
+| variant | `Applied::Written {files: Vec<TargetPath>, record: crate::applied::RecordOutcome, hooks_run: usize, hooks: Vec<HookReport>, after_apply: Option<String>, git: Option<GitReport>,}` | Files, edits, git setup, and hooks were applied to the target. |
+| variant | `Applied::NeedsTrust(Plan)` | The plan contains hooks and was not marked `trusted`; returns the unapplied `Plan`. |
+| enum | `pub enum ApplyError` | Errors that can abort `Plan::apply` or `Plan::apply_reporting`. |
+| variant | `ApplyError::Conflicts(Vec<TargetPath>)` | One or more target files already exist and `force` is false. |
+| variant | `ApplyError::Io {path: PathBuf, source: std::io::Error,}` | An I/O error creating directories, reading, or writing target files. |
+| variant | `ApplyError::Symlink(TargetPath)` | A target path or hook working directory traverses a symbolic link. |
+| variant | `ApplyError::Hook {index: usize, hook: PlannedHook, outcome: HookOutcome,}` | A hook exited unsuccessfully without `allow_failure`. |
+| variant | `ApplyError::HookIo {index: usize, hook: PlannedHook, source: HookError,}` | Spawning or waiting on a hook process failed. |
 | variant | `ApplyError::Deferred(PlanError)` | A deferred hook or after-apply message failed to render, or its deferred `cwd` was invalid, in the apply loop. |
 | variant | `ApplyError::Drift(Vec<(TargetPath, RegionKey)>)` | An operator edited an owned region; `--force` would replace it. Writes nothing. Each entry is a `path (region)` pair. |
 | variant | `ApplyError::Region(#[from] RegionError)` | A region edit could not be resolved against the target. |
-| variant | `ApplyError::UserSections {path: TargetPath, message: String}` | A user-section marker or ownership overlap could not be resolved. |
+| variant | `ApplyError::UserSections {path: TargetPath, message: String,}` | A user-section marker or ownership overlap could not be resolved. |
 | variant | `ApplyError::Json(#[from] JsonEditError)` | A JSON-family edit could not be resolved against the target. |
 | variant | `ApplyError::HookOutput {index: usize, id: Id, fault: OutputFault,}` | A captured stream could not be decoded or parsed. Carries no bytes: only the hook index, its id, and the fault's position. |
 | variant | `ApplyError::Record(String)` | The applied record could not be captured or written. |
 | variant | `ApplyError::Git(GitTargetError)` | The `git` question's repository could not be set up. |
 | variant | `ApplyError::Stopped` | The operation's stop signal fired. Files written before it stay; no later file, hook or applied record is written. |
 | enum | `pub enum OutputFault` | A fault in a hook's captured output. Every variant is byte-free: a message carries only a position, never the stream's bytes. |
-| variant | `OutputFault::NotUtf8 {valid_up_to: usize}` | The captured stream was not valid UTF-8, first invalid at `valid_up_to`. |
+| variant | `OutputFault::NotUtf8 {valid_up_to: usize,}` | The captured stream was not valid UTF-8, first invalid at `valid_up_to`. |
 | variant | `OutputFault::Empty` | `parse: json` on an exit-0 hook whose stdout was empty. |
-| variant | `OutputFault::NotJson {line: usize, column: usize}` | `parse: json` on an exit-0 hook whose stdout was not valid JSON. |
-| method | `Plan::apply(self, target: &CanonicalTarget, options: ApplyOptions, runner: &dyn HookRunner) -> Result<Applied, ApplyError>` |  |
+| variant | `OutputFault::NotJson {line: usize, column: usize,}` | `parse: json` on an exit-0 hook whose stdout was not valid JSON. |
+| method | `Plan::apply(self, target: &CanonicalTarget, options: ApplyOptions, runner: &dyn HookRunner) -> Result<Applied, ApplyError>` | Applies this plan to `target` using `options` and `runner`, returning the outcome. |
 | method | `Plan::apply_reporting(self, target: &CanonicalTarget, options: ApplyOptions, runner: &dyn HookRunner, on_written: &mut dyn FnMut(&TargetPath)) -> Result<Applied, ApplyError>` | `apply`, calling `on_written` with each file path as soon as the file is written, so that a caller can report the files before any hook runs. |
 
 ## `toha::config`
@@ -230,42 +232,42 @@ Layered configuration for template lookup.
 
 | Kind | Signature | Summary |
 | --- | --- | --- |
-| struct | `pub struct PresetName(String)` |  |
-| method | `PresetName::parse(value: &str) -> Result<Self, String>` |  |
-| method | `PresetName::as_str(&self) -> &str` |  |
-| enum | `pub enum DefaultSource` |  |
-| variant | `DefaultSource::Ref(PresetName)` |  |
-| variant | `DefaultSource::Literal(Value)` |  |
-| enum | `pub enum ConfigLayer` |  |
-| variant | `ConfigLayer::System` |  |
-| variant | `ConfigLayer::User` |  |
-| variant | `ConfigLayer::Local` |  |
-| struct | `pub struct ConfigOrigin` |  |
-| field | `ConfigOrigin.layer: ConfigLayer` |  |
-| field | `ConfigOrigin.path: PathBuf` |  |
-| struct | `pub struct ConfigEntry<T>` |  |
-| field | `ConfigEntry.value: T` |  |
-| field | `ConfigEntry.origin: ConfigOrigin` |  |
-| struct | `pub struct ConfigPaths` |  |
-| field | `ConfigPaths.system_config: PathBuf` |  |
-| field | `ConfigPaths.user_config: PathBuf` |  |
-| field | `ConfigPaths.local_config_override: Option<PathBuf>` |  |
-| field | `ConfigPaths.system_data: PathBuf` |  |
-| field | `ConfigPaths.user_data: PathBuf` |  |
-| field | `ConfigPaths.cache: PathBuf` |  |
-| field | `ConfigPaths.home: PathBuf` |  |
-| struct | `pub struct Config` |  |
-| field | `Config.templates_paths: Vec<PathBuf>` |  |
-| field | `Config.local_templates_paths: Vec<PathBuf>` |  |
-| field | `Config.presets: IndexMap<PresetName, ConfigEntry<Value>>` |  |
-| field | `Config.template_defaults: IndexMap<String, IndexMap<Id, ConfigEntry<DefaultSource>>>` |  |
-| field | `Config.hosts: IndexMap<String, String>` |  |
-| field | `Config.local_config_name: String` |  |
-| enum | `pub enum ConfigError` |  |
-| variant | `ConfigError::Io {path: PathBuf, source: std::io::Error,}` |  |
-| variant | `ConfigError::Parse {path: PathBuf, message: String}` |  |
-| variant | `ConfigError::Schema {path: PathBuf, instance_path: String, message: String,}` |  |
-| fn | `pub fn load(dirs: &ConfigPaths, cwd: &Path) -> Result<Config, ConfigError>` |  |
+| struct | `pub struct PresetName(String)` | Validated identifier for a reusable configuration preset. |
+| method | `PresetName::parse(value: &str) -> Result<Self, String>` | Validate and construct a `PresetName` from `value`. |
+| method | `PresetName::as_str(&self) -> &str` | Return the underlying preset name string slice. |
+| enum | `pub enum DefaultSource` | Source of a template question's default value in configuration. |
+| variant | `DefaultSource::Ref(PresetName)` | Reference to a named entry in `presets`. |
+| variant | `DefaultSource::Literal(Value)` | Inline literal JSON value. |
+| enum | `pub enum ConfigLayer` | Configuration layer from which an entry originated. |
+| variant | `ConfigLayer::System` | System-wide configuration file. |
+| variant | `ConfigLayer::User` | Per-user configuration file. |
+| variant | `ConfigLayer::Local` | Project-local configuration file. |
+| struct | `pub struct ConfigOrigin` | Provenance of a configuration entry. |
+| field | `ConfigOrigin.layer: ConfigLayer` | Layer that defined the entry. |
+| field | `ConfigOrigin.path: PathBuf` | Path to the configuration file that defined the entry. |
+| struct | `pub struct ConfigEntry<T>` | A configuration value paired with the layer and file that supplied it. |
+| field | `ConfigEntry.value: T` | Effective configuration value. |
+| field | `ConfigEntry.origin: ConfigOrigin` | Layer and file path where this value was defined. |
+| struct | `pub struct ConfigPaths` | Explicit filesystem locations used to load layered configuration. |
+| field | `ConfigPaths.system_config: PathBuf` | Path to the system configuration file. |
+| field | `ConfigPaths.user_config: PathBuf` | Path to the user configuration file. |
+| field | `ConfigPaths.local_config_override: Option<PathBuf>` | Optional explicit path overriding the project-local configuration file. |
+| field | `ConfigPaths.system_data: PathBuf` | Default system templates data directory. |
+| field | `ConfigPaths.user_data: PathBuf` | Default user templates data directory. |
+| field | `ConfigPaths.cache: PathBuf` | Cache directory path. |
+| field | `ConfigPaths.home: PathBuf` | User home directory used for tilde (`~`) expansion. |
+| struct | `pub struct Config` | Merged configuration resolved across system, user, and local layers. |
+| field | `Config.templates_paths: Vec<PathBuf>` | Ordered search paths for discovering local, user, and system templates. |
+| field | `Config.local_templates_paths: Vec<PathBuf>` | Search paths contributed by the local configuration layer. |
+| field | `Config.presets: IndexMap<PresetName, ConfigEntry<Value>>` | Named preset values keyed by `PresetName`. |
+| field | `Config.template_defaults: IndexMap<String, IndexMap<Id, ConfigEntry<DefaultSource>>>` | Per-template question default sources keyed by formal template name and question `Id`. |
+| field | `Config.hosts: IndexMap<String, String>` | Short host prefix mappings (for example `gh`) to base repository URLs. |
+| field | `Config.local_config_name: String` | Filename used when searching the working directory for local configuration. |
+| enum | `pub enum ConfigError` | Errors returned while reading, parsing, or schema-validating configuration files. |
+| variant | `ConfigError::Io {path: PathBuf, source: std::io::Error,}` | An I/O error occurred while reading a configuration file. |
+| variant | `ConfigError::Parse {path: PathBuf, message: String,}` | A configuration file failed YAML parsing or semantic validation. |
+| variant | `ConfigError::Schema {path: PathBuf, instance_path: String, message: String,}` | A configuration file failed validation against the embedded JSON Schema. |
+| fn | `pub fn load(dirs: &ConfigPaths, cwd: &Path) -> Result<Config, ConfigError>` | Load and merge system, user, and local configuration files for `dirs` and `cwd`. |
 
 ## `toha::context`
 
@@ -282,26 +284,26 @@ This module owns the typed facts, their projection into the seventeen reserved J
 | const | `pub const ENVIRONMENT_NAMES: [&str; 5]` | The five fixed environment names, the closed vocabulary the trust gate governs. Every value is captured together or not at all. |
 | struct | `pub struct InvocationContext` | The immutable per-invocation context carried through the interview engine. A current context projects the seventeen reserved names; a legacy context (restored from a pre-context staged record) projects none of them and keeps the pre-context Jinja contract. |
 | enum | `pub enum ContextError` | A failure to assemble an `InvocationContext` from supplied facts. |
-| variant | `ContextError::EmptyFormalName` |  |
-| variant | `ContextError::EmptyShortName` |  |
+| variant | `ContextError::EmptyFormalName` | Selected template had an empty formal name. |
+| variant | `ContextError::EmptyShortName` | Selected template had an empty short name. |
 | method | `InvocationContext::new(target: CanonicalTarget, selected: SelectedTemplate, host: HostFacts, execution: ExecutionFacts, environment: EnvironmentSnapshot) -> Result<Self, ContextError>` | Assembles a current context from resolved facts. |
-| method | `InvocationContext::target(&self) -> &CanonicalTarget` |  |
+| method | `InvocationContext::target(&self) -> &CanonicalTarget` | Return the canonical target path for this invocation. |
 | method | `InvocationContext::for_target(target: CanonicalTarget) -> Self` | A direct-caller convenience: a current context bound to `target` with a generic identity, captured host facts, no administrative or interactive status, and no environment snapshot. For callers and tests that carry a context through the engine without exercising the seventeen values. |
 | method | `InvocationContext::with_recorded(mut self, values: BTreeMap<String, Value>) -> Self` | Restore the inputs that the recorded template read for a merge-base render. |
 | struct | `pub struct SelectedTemplate` | The selected template's identity, assembled at the resolution boundary. A name/alias/short-name selection carries the registry entry's effective alias list and source; a folder, direct Git, or bundled selection carries `[]` and `None`. |
-| method | `SelectedTemplate::new(formal_name: String, short_name: String, aliases: Vec<String>, source: Option<String>) -> Self` |  |
+| method | `SelectedTemplate::new(formal_name: String, short_name: String, aliases: Vec<String>, source: Option<String>) -> Self` | Construct a `SelectedTemplate` from its resolved names, aliases, and source. |
 | struct | `pub struct HostFacts` | Host facts captured by the command adapter. Never fails template load, interview, or planning. |
-| method | `HostFacts::new(os: String, arch: String, os_name: Option<String>, os_id: Option<String>, os_id_like: Vec<String>) -> Self` |  |
+| method | `HostFacts::new(os: String, arch: String, os_name: Option<String>, os_id: Option<String>, os_id_like: Vec<String>) -> Self` | Construct `HostFacts` from explicit OS, architecture, and distribution values. |
 | method | `HostFacts::capture() -> Self` | Captures the Rust target OS/arch vocabulary and, on Linux, the `/etc/os-release` fallbacks. No file is executed and no subprocess runs. |
 | struct | `pub struct ExecutionFacts` | Execution facts captured by the command adapter, frozen on resume. |
-| method | `ExecutionFacts::new(is_admin: bool, is_interactive: bool) -> Self` |  |
+| method | `ExecutionFacts::new(is_admin: bool, is_interactive: bool) -> Self` | Construct `ExecutionFacts` from admin and interactivity flags. |
 | enum | `pub enum EnvironmentSnapshot` | The environment snapshot: either no captured values, or the closed set of five optional plaintext values. Its `Debug` is redacted. |
-| variant | `EnvironmentSnapshot::Unavailable` |  |
-| variant | `EnvironmentSnapshot::Captured(FixedEnvironment)` |  |
+| variant | `EnvironmentSnapshot::Unavailable` | No environment values were captured or admitted. |
+| variant | `EnvironmentSnapshot::Captured(FixedEnvironment)` | The five fixed environment values were captured. |
 | struct | `pub struct FixedEnvironment` | The closed set of five optional fixed environment values. Absent, empty, or non-Unicode input is `None`. Its `Debug` is redacted so captured values never enter diagnostics, protocol output, logs, or evidence. |
-| method | `FixedEnvironment::new(user: Option<String>, hostname: Option<String>, editor: Option<String>, shell: Option<String>, visual: Option<String>) -> Self` |  |
+| method | `FixedEnvironment::new(user: Option<String>, hostname: Option<String>, editor: Option<String>, shell: Option<String>, visual: Option<String>) -> Self` | Construct a `FixedEnvironment` from optional values for the five environment fields. |
 | trait | `pub trait FixedEnvironmentSource` | A source of the five fixed environment values. The command adapter's implementation reads the process environment and native hostname; tests and direct callers supply their own. |
-| method | `FixedEnvironmentSource::capture(&mut self) -> FixedEnvironment` |  |
+| method | `FixedEnvironmentSource::capture(&mut self) -> FixedEnvironment` | Capture the five fixed environment values from the underlying source. |
 | enum | `pub enum EnvironmentDecision` | One caller decision about environment access, combined with the immutable analysis need by `admit`. |
 | variant | `EnvironmentDecision::Deny` | No access; project five nulls. |
 | variant | `EnvironmentDecision::GrantIfNeeded` | Capture only when the loaded program references a fixed value. |
@@ -309,13 +311,13 @@ This module owns the typed facts, their projection into the seventeen reserved J
 | variant | `EnvironmentDecision::CarryStageGrant` | Stage with the flag: capture all five once even without an initial need. |
 | method | `EnvironmentDecision::grant_if_needed(granted: bool) -> Self` | The new-apply decision: capture when granted and the program needs a value; deny outright when the effective-trust gate does not hold. |
 | struct | `pub struct RenderOrigin` | The first deterministic location that references a fixed environment value, carried by a refusal without any captured value. |
-| method | `RenderOrigin::new(location: impl Into<String>) -> Self` |  |
-| method | `RenderOrigin::location(&self) -> &str` |  |
+| method | `RenderOrigin::new(location: impl Into<String>) -> Self` | Create a `RenderOrigin` from a template location description. |
+| method | `RenderOrigin::location(&self) -> &str` | Return the template location string. |
 | enum | `pub enum EnvironmentNeed` | The immutable analysis result: whether the loaded render program can observe any fixed environment value, and the first location that does. This is the private analysis mask; it is not exposed to callers. |
-| variant | `EnvironmentNeed::None` |  |
-| variant | `EnvironmentNeed::Needed(RenderOrigin)` |  |
+| variant | `EnvironmentNeed::None` | The template does not reference any fixed environment value. |
+| variant | `EnvironmentNeed::Needed(RenderOrigin)` | The template references a fixed environment value at the given origin. |
 | enum | `pub enum EnvironmentAdmissionError` | A failure to admit environment access. Only `Self::TrustRequired` maps to a stage trust refusal; any other fault retains its typed detail. |
-| variant | `EnvironmentAdmissionError::TrustRequired {reference: RenderOrigin}` |  |
+| variant | `EnvironmentAdmissionError::TrustRequired {reference: RenderOrigin,}` | Template references a fixed environment value without stage trust. |
 
 ## `toha::document`
 
@@ -323,15 +325,15 @@ Document question contracts and the filesystem/network admission boundary.
 
 | Kind | Signature | Summary |
 | --- | --- | --- |
-| struct | `pub struct DocumentQuestion` |  |
-| field | `DocumentQuestion.input: PathBuf` |  |
-| field | `DocumentQuestion.schemas: Vec<String>` |  |
-| method | `DocumentQuestion::admitted(&self) -> Option<&Value>` |  |
-| method | `DocumentQuestion::validate(&self, value: &Value) -> Result<(), String>` |  |
+| struct | `pub struct DocumentQuestion` | Contract and optional admitted JSON value for a document question. |
+| field | `DocumentQuestion.input: PathBuf` | Relative path inside the target where a default document file is sought. |
+| field | `DocumentQuestion.schemas: Vec<String>` | Accepted JSON Schema `$schema` URIs for this question. |
+| method | `DocumentQuestion::admitted(&self) -> Option<&Value>` | Return the admitted JSON document value, if one has been loaded. |
+| method | `DocumentQuestion::validate(&self, value: &Value) -> Result<(), String>` | Validate `value` as a JSON object matching one of this question's schemas. |
 | enum | `pub enum PrepareError` | Admission distinguishes command usage from a selected document's run error. |
-| variant | `PrepareError::Usage(String)` |  |
-| variant | `PrepareError::Run(String)` |  |
-| method | `PrepareError::is_usage(&self) -> bool` |  |
+| variant | `PrepareError::Usage(String)` | Caller-supplied document flags or schema routing was invalid. |
+| variant | `PrepareError::Run(String)` | Reading, validating, or locating a document failed during execution. |
+| method | `PrepareError::is_usage(&self) -> bool` | Return whether this error represents invalid command usage. |
 | fn | `pub fn prepare(template: &mut Template, target: &Path, inputs: &[PathBuf], answers: &RawAnswers) -> Result<(), PrepareError>` | Select and validate documents before starting an interview. Inputs override explicit answers; explicit answers override default files. No output is written. |
 | fn | `pub fn prepare_staged(template: &mut Template, target: &Path, inputs: &[PathBuf], recorded: &RawAnswers, incoming: &RawAnswers) -> Result<(), PrepareError>` | Admit only unanswered session questions; recorded answers remain fixed. |
 | fn | `pub fn restore_missing(template: &mut Template, recorded: &RawAnswers) -> Result<(), String>` | Restore recorded session documents before checking the session progress. Admission for unanswered questions happens separately through `prepare_staged`. |
@@ -346,20 +348,20 @@ Initializes an apply target as a git repository for a template's `git` question,
 | const | `pub const DEFAULT_BRANCH: &str = "main"` | The branch `HEAD` names when the configured `init.defaultBranch` is unset or is the outdated `master`. |
 | const | `pub const REMOTE_NAME: &str = "origin"` | The name of the remote a non-empty `git` answer adds. |
 | struct | `pub struct PlannedGit` | The repository a reached `git` question asks the apply to set up. `remote` is `None` for an empty answer. |
-| field | `PlannedGit.remote: Option<String>` |  |
+| field | `PlannedGit.remote: Option<String>` | Optional `origin` remote URL answered for the `git` question. |
 | enum | `pub enum GitSetup` | What the apply did for the `git` question. |
 | variant | `GitSetup::Initialized {branch: String, remote: Option<String>,}` | The target was not inside a repository; the apply initialized one. |
 | variant | `GitSetup::Existing` | The target was already inside a repository; the apply left it as it was. |
 | struct | `pub struct GitReport` | The apply's report for the `git` question: the setup, and a warning when the remote could not be inspected. |
-| field | `GitReport.setup: GitSetup` |  |
-| field | `GitReport.warning: Option<String>` |  |
+| field | `GitReport.setup: GitSetup` | Whether a new repository was initialized or an existing one was kept. |
+| field | `GitReport.warning: Option<String>` | Non-fatal warning emitted if the remote could not be probed. |
 | method | `PlannedGit::preview_line(&self) -> String` | The dry-run line: `git init`, with the remote when one was given. |
 | method | `GitReport::lines(&self) -> Vec<String>` | The human lines for an applied report: the warning first, then what the apply did. |
-| enum | `pub enum GitTargetError` |  |
-| variant | `GitTargetError::RemoteHasHistory {url: String}` |  |
-| variant | `GitTargetError::Discover {path: String, message: String}` |  |
-| variant | `GitTargetError::Init {path: String, message: String}` |  |
-| variant | `GitTargetError::CredentialRefused {url: String, reason: String}` |  |
+| enum | `pub enum GitTargetError` | Errors raised while probing or initializing a git repository at the target. |
+| variant | `GitTargetError::RemoteHasHistory {url: String,}` | The configured remote already contains commits or refs. |
+| variant | `GitTargetError::Discover {path: String, message: String,}` | Checking whether the target resides inside an existing git repository failed. |
+| variant | `GitTargetError::Init {path: String, message: String,}` | Initializing the git repository or configuring its branch or remote failed. |
+| variant | `GitTargetError::CredentialRefused {url: String, reason: String,}` | The credential resolver refused access to the remote URL. |
 | variant | `GitTargetError::Stopped` | The operation's stop signal fired while the remote was probed. |
 | variant | `GitTargetError::RemotePassword` | The remote holds a password, which Toha does not accept. |
 | enum | `pub enum RemoteState` | What listing a remote's references found. |
@@ -379,24 +381,26 @@ Initializes an apply target as a git repository for a template's `git` question,
 
 ## `toha::hook`
 
+Hook execution runners and per-apply hook result storage.
+
 | Kind | Signature | Summary |
 | --- | --- | --- |
 | struct | `pub struct HookOutcome` | The outcome of running one hook. `stdout`/`stderr` hold the raw captured bytes of a stream the hook declared in `capture`, and are `None` for an uncaptured stream. The bytes are raw so that `apply` can strict-UTF-8 decode them only after the tolerance-aware failure gate; the runner never decodes, because it does not know whether a nonzero exit is tolerated. |
-| field | `HookOutcome.success: bool` |  |
-| field | `HookOutcome.code: Option<i32>` |  |
-| field | `HookOutcome.stdout: Option<Vec<u8>>` |  |
-| field | `HookOutcome.stderr: Option<Vec<u8>>` |  |
-| enum | `pub enum HookError` |  |
-| variant | `HookError::Io(#[from] std::io::Error)` |  |
-| variant | `HookError::EmptyCommand` |  |
-| trait | `pub trait HookRunner` |  |
-| method | `HookRunner::run(&self, hook: &PlannedHook, target: &Path) -> Result<HookOutcome, HookError>` |  |
-| struct | `pub struct ProcessRunner` |  |
+| field | `HookOutcome.success: bool` | Whether the hook process exited with a zero status. |
+| field | `HookOutcome.code: Option<i32>` | Exit status code, or `None` if terminated by a signal. |
+| field | `HookOutcome.stdout: Option<Vec<u8>>` | Raw captured stdout bytes when stdout capture was enabled. |
+| field | `HookOutcome.stderr: Option<Vec<u8>>` | Raw captured stderr bytes when stderr capture was enabled. |
+| enum | `pub enum HookError` | Errors raised when constructing or spawning a hook command. |
+| variant | `HookError::Io(#[from] std::io::Error)` | Operating system error while spawning or reading from the hook process. |
+| variant | `HookError::EmptyCommand` | The hook's `run` vector was empty or began with an empty program name. |
+| trait | `pub trait HookRunner` | Abstraction for executing a `PlannedHook` against a target directory. |
+| method | `HookRunner::run(&self, hook: &PlannedHook, target: &Path) -> Result<HookOutcome, HookError>` | Executes `hook` with `target` as its base working directory. |
+| struct | `pub struct ProcessRunner` | Production `HookRunner` that spawns child processes with inherited or captured stdio. |
 | struct | `pub struct ScriptedRunner` | A hook runner for the scripted route (`apply TEMPLATE PATH --answers FILE`). It behaves exactly like `ProcessRunner` except that a hook's *uncaptured* stdout — which `ProcessRunner` inherits onto the parent's standard output — is instead forwarded to the parent's standard error, so the scripted route's own standard output stays exactly one JSON result document. A captured stdout is already stored in `HookOutcome` and never reaches the parent's standard output, so those cases delegate to `ProcessRunner` unchanged. Non-scripted routes keep `ProcessRunner`'s inherited stdout, so terminal and agent runs are unaffected. The forwarded bytes are the hook's, unchanged; nothing is suppressed. |
-| struct | `pub struct RecordingRunner` |  |
-| method | `RecordingRunner::new() -> Self` |  |
-| method | `RecordingRunner::fail_at(index: usize) -> Self` |  |
-| method | `RecordingRunner::calls(&self) -> Vec<(Vec<String>, String)>` |  |
+| struct | `pub struct RecordingRunner` | Test `HookRunner` that records invocations without spawning processes. |
+| method | `RecordingRunner::new() -> Self` | Creates a `RecordingRunner` whose simulated hooks all succeed. |
+| method | `RecordingRunner::fail_at(index: usize) -> Self` | Creates a `RecordingRunner` that fails at the zero-based call `index`. |
+| method | `RecordingRunner::calls(&self) -> Vec<(Vec<String>, String)>` | Returns the recorded `(argv, cwd)` pairs in invocation order. |
 
 ## `toha::inject`
 
@@ -413,72 +417,72 @@ Both resolvers are pure: they take the current bytes and a planned edit and retu
 | Kind | Signature | Summary |
 | --- | --- | --- |
 | enum | `pub enum PlannedEdit` | One planned edit of a target file: a visible region or a typed JSON value. |
-| variant | `PlannedEdit::Region(PlannedRegionEdit)` |  |
-| variant | `PlannedEdit::JsonValue(PlannedJsonEdit)` |  |
+| variant | `PlannedEdit::Region(PlannedRegionEdit)` | A checksum-marked region edit in a non-JSON text file. |
+| variant | `PlannedEdit::JsonValue(PlannedJsonEdit)` | A typed value edit at a parsed path in a JSON-family file. |
 | method | `PlannedEdit::path(&self) -> &TargetPath` | The target this edit mutates. |
 | struct | `pub struct PlannedRegionEdit` | A visible managed region in a non-JSON text target. Toha owns the marker pair and the checksummed body between them. |
-| field | `PlannedRegionEdit.path: TargetPath` |  |
-| field | `PlannedRegionEdit.region: RegionKey` |  |
+| field | `PlannedRegionEdit.path: TargetPath` | Destination file path relative to the target root. |
+| field | `PlannedRegionEdit.region: RegionKey` | Unique region identifier within the target file. |
 | field | `PlannedRegionEdit.body: String` | The rendered body Toha owns between the markers. |
-| field | `PlannedRegionEdit.marker: MarkerStyle` |  |
+| field | `PlannedRegionEdit.marker: MarkerStyle` | Comment delimiter style used for the region markers. |
 | field | `PlannedRegionEdit.anchor: Option<Anchor>` | The bootstrap anchor, used only when the markers do not yet exist. |
-| field | `PlannedRegionEdit.create: bool` |  |
+| field | `PlannedRegionEdit.create: bool` | Whether to create the target file if it does not yet exist. |
 | field | `PlannedRegionEdit.source: Option<std::path::PathBuf>` | The support file the body was rendered from, or `None` for an inline `content` body. Retained for diagnostics and parity with `files:`. |
 | struct | `pub struct PlannedJsonEdit` | A typed value at a parsed path in a JSON-family target. Toha owns the value at the path and converges it on every apply. |
-| field | `PlannedJsonEdit.path: TargetPath` |  |
-| field | `PlannedJsonEdit.json_path: JsonPath` |  |
-| field | `PlannedJsonEdit.desired: Value` |  |
-| field | `PlannedJsonEdit.format: JsonFormat` |  |
-| field | `PlannedJsonEdit.create: bool` |  |
+| field | `PlannedJsonEdit.path: TargetPath` | Destination file path relative to the target root. |
+| field | `PlannedJsonEdit.json_path: JsonPath` | Parsed path within the JSON document to update or insert. |
+| field | `PlannedJsonEdit.desired: Value` | Target JSON value to converge the path to. |
+| field | `PlannedJsonEdit.format: JsonFormat` | JSON-family dialect used to parse and validate the target. |
+| field | `PlannedJsonEdit.create: bool` | Whether to create an empty `{}` target file if it does not yet exist. |
 | struct | `pub struct RegionKey(String)` | The region key: lowercase ASCII letters, digits, `_`, and `-`. Unique per target. |
-| method | `RegionKey::parse(value: &str) -> Result<Self, String>` |  |
-| method | `RegionKey::as_str(&self) -> &str` |  |
+| method | `RegionKey::parse(value: &str) -> Result<Self, String>` | Parses and validates a region key containing lowercase ASCII letters, digits, `_`, or `-`. |
+| method | `RegionKey::as_str(&self) -> &str` | Returns the region key as a string slice. |
 | struct | `pub struct MarkerStyle` | The comment syntax that carries a region's markers. `suffix` is empty for a line comment and the closing delimiter for a block comment. |
-| field | `MarkerStyle.prefix: String` |  |
-| field | `MarkerStyle.suffix: String` |  |
+| field | `MarkerStyle.prefix: String` | Opening comment delimiter placed before the marker text. |
+| field | `MarkerStyle.suffix: String` | Closing comment delimiter placed after the marker text, or empty for line comments. |
 | method | `MarkerStyle::line(prefix: &str) -> Self` | A line comment with the given prefix and no suffix. |
 | method | `MarkerStyle::block(open: &str, close: &str) -> Self` | A block comment with an opening and closing delimiter. |
 | method | `MarkerStyle::infer(path: &TargetPath) -> Option<Self>` | Infers a comment style from a target's file name, or `None` when the extension is unknown and the author must supply a `marker` override. |
 | struct | `pub struct Anchor` | Where a region is first placed when its markers do not yet exist. |
 | field | `Anchor.after: String` | The rendered line to place the region after. |
-| field | `Anchor.occurrence: Occurrence` |  |
-| enum | `pub enum Occurrence` |  |
+| field | `Anchor.occurrence: Occurrence` | Which matching line to anchor after when multiple matches exist. |
+| enum | `pub enum Occurrence` | Selects which occurrence of an anchor line to insert a new region after. |
 | variant | `Occurrence::Only` | Exactly one matching line; more than one is an ambiguity error. |
-| variant | `Occurrence::First` |  |
-| variant | `Occurrence::Last` |  |
+| variant | `Occurrence::First` | Insert after the first matching line. |
+| variant | `Occurrence::Last` | Insert after the last matching line. |
 | enum | `pub enum JsonFormat` | The JSON-family format selected from the target extension. |
-| variant | `JsonFormat::Json` |  |
-| variant | `JsonFormat::Jsonc` |  |
-| variant | `JsonFormat::Json5` |  |
+| variant | `JsonFormat::Json` | Strict RFC 8259 JSON. |
+| variant | `JsonFormat::Jsonc` | JSON with comments and trailing commas. |
+| variant | `JsonFormat::Json5` | Permissive JSON5 dialect. |
 | method | `JsonFormat::parse_options(self) -> ParseOptions` | The named `ParseOptions` bundle. Every field is set explicitly rather than inheriting the dependency's all-enabled default: `Json` disables every relaxation, `Jsonc` enables comments and trailing commas only, and `Json5` enables the full permissive bundle. The `Json5` bundle is a JSON5-compatible superset — it also permits missing commas — not a strict JSON5 grammar validator. |
 | struct | `pub struct JsonPath(Vec<JsonPathSegment>)` | A parsed typed path: dot-separated object keys and bracketed array indexes. |
-| enum | `pub enum JsonPathSegment` |  |
-| variant | `JsonPathSegment::Key(String)` |  |
-| variant | `JsonPathSegment::Index(usize)` |  |
+| enum | `pub enum JsonPathSegment` | One step in a `JsonPath`: an object key or an array index. |
+| variant | `JsonPathSegment::Key(String)` | An object property key. |
+| variant | `JsonPathSegment::Index(usize)` | A zero-based array element index. |
 | method | `JsonPath::parse(value: &str) -> Result<Self, String>` | Parses `routes[0].name` into segments. `.` separates object keys, `[n]` selects an array index, and a backslash escapes `.`, ``, ``, and `\` in a key. The path must begin with a key. |
-| method | `JsonPath::segments(&self) -> &[JsonPathSegment]` |  |
+| method | `JsonPath::segments(&self) -> &[JsonPathSegment]` | Returns the parsed path segments in traversal order. |
 | method | `JsonPath::overlaps(&self, other: &Self) -> bool` | Whether this path is an ancestor of, a descendant of, or equal to `other` — the overlap that makes two edits on one target conflict. |
 | enum | `pub enum EditResolution` | The complete candidate file a resolver returns, or the signal that nothing changed or that the operator drifted. |
-| variant | `EditResolution::Unchanged` |  |
-| variant | `EditResolution::Write(Vec<u8>)` |  |
+| variant | `EditResolution::Unchanged` | The target already matches the desired edit. |
+| variant | `EditResolution::Write(Vec<u8>)` | Complete updated file bytes ready to write. |
 | variant | `EditResolution::Drift {forced: Vec<u8>,}` | The operator changed the owned region bytes; `forced` is the replacement a `--force` apply would write. |
 | enum | `pub enum EditReport` | How an edit reports in a dry run: it would place a new region or value, change an existing one, leave it unchanged, or refuse an operator's drift. |
-| variant | `EditReport::Inject` |  |
-| variant | `EditReport::Update` |  |
-| variant | `EditReport::Unchanged` |  |
-| variant | `EditReport::Drift` |  |
-| enum | `pub enum RegionError` |  |
-| variant | `RegionError::TargetMissing(RegionKey)` |  |
-| variant | `RegionError::NotUtf8(RegionKey)` |  |
-| variant | `RegionError::MalformedMarkers(RegionKey)` |  |
-| variant | `RegionError::AnchorMissing(RegionKey)` |  |
-| variant | `RegionError::AnchorAmbiguous(RegionKey)` |  |
-| enum | `pub enum JsonEditError` |  |
-| variant | `JsonEditError::TargetMissing {path: JsonPath}` |  |
-| variant | `JsonEditError::NotUtf8 {path: JsonPath}` |  |
-| variant | `JsonEditError::Parse {path: JsonPath, format: JsonFormat, message: String,}` |  |
-| variant | `JsonEditError::Traversal {path: JsonPath, message: String}` |  |
-| variant | `JsonEditError::IndexOutOfRange {path: JsonPath, index: usize}` |  |
+| variant | `EditReport::Inject` | The edit would insert a new region or JSON property. |
+| variant | `EditReport::Update` | The edit would modify an existing region or JSON value. |
+| variant | `EditReport::Unchanged` | The target already matches the desired state. |
+| variant | `EditReport::Drift` | Operator changes inside a managed region block an unforced apply. |
+| enum | `pub enum RegionError` | Errors raised when resolving or reporting a managed region edit. |
+| variant | `RegionError::TargetMissing(RegionKey)` | The target file does not exist and `create` is false. |
+| variant | `RegionError::NotUtf8(RegionKey)` | The existing target file is not valid UTF-8 text. |
+| variant | `RegionError::MalformedMarkers(RegionKey)` | Region markers are unpaired, duplicated, or out of order. |
+| variant | `RegionError::AnchorMissing(RegionKey)` | No line in the target file matches the configured anchor. |
+| variant | `RegionError::AnchorAmbiguous(RegionKey)` | Multiple lines match an `Occurrence::Only` anchor. |
+| enum | `pub enum JsonEditError` | Errors raised when resolving or reporting a JSON-family edit. |
+| variant | `JsonEditError::TargetMissing {path: JsonPath,}` | The target file does not exist and `create` is false. |
+| variant | `JsonEditError::NotUtf8 {path: JsonPath,}` | The existing target file is not valid UTF-8 text. |
+| variant | `JsonEditError::Parse {path: JsonPath, format: JsonFormat, message: String,}` | The existing target file failed to parse under its `JsonFormat`. |
+| variant | `JsonEditError::Traversal {path: JsonPath, message: String,}` | A container along `path` has an incompatible JSON type or is missing. |
+| variant | `JsonEditError::IndexOutOfRange {path: JsonPath, index: usize,}` | An array segment in `path` is out of bounds for the existing array. |
 | fn | `pub fn json_value_to_cst_input(value: &Value) -> CstInputValue` | Converts a `serde_json::Value` into the dependency's `CstInputValue`. The dependency has no `From<serde_json::Value>`, so Toha owns this recursive mapping. Numbers use `Number::to_string()`, and objects retain the map's iteration order (sorted, since Toha's `serde_json` has no `preserve_order`). |
 | fn | `pub fn resolve_region_edit(current: Option<&[u8]>, edit: &PlannedRegionEdit) -> Result<EditResolution, RegionError>` | Resolves a region edit into a complete candidate file. Never performs I/O. |
 | fn | `pub fn report_region_edit(current: Option<&[u8]>, edit: &PlannedRegionEdit) -> Result<EditReport, RegionError>` | Classifies a region edit for a dry run without producing bytes for a write. |
@@ -487,144 +491,146 @@ Both resolvers are pure: they take the current bytes and a planned edit and retu
 
 ## `toha::interview`
 
+Interactive template interview state machine, answer validation, and default resolution.
+
 | Kind | Signature | Summary |
 | --- | --- | --- |
-| enum | `pub enum Answer` |  |
-| variant | `Answer::Text(String)` |  |
-| variant | `Answer::Bool(bool)` |  |
-| variant | `Answer::List(Vec<String>)` |  |
-| variant | `Answer::None` |  |
-| variant | `Answer::Value(Value)` |  |
-| method | `Answer::to_json(&self) -> Value` |  |
-| type | `pub type Answers = IndexMap<Id, Answer>` |  |
-| struct | `pub struct RawAnswer(pub Value)` |  |
-| type | `pub type RawAnswers = IndexMap<Id, RawAnswer>` |  |
-| struct | `pub struct Seed` |  |
-| field | `Seed.now: jiff::ZonedDateTime` |  |
-| field | `Seed.defaults: IndexMap<Id, RawAnswer>` |  |
-| field | `Seed.context: InvocationContext` |  |
+| enum | `pub enum Answer` | Typed answer recorded for an interview question or computed node. |
+| variant | `Answer::Text(String)` | Single string answer (`text`, `multiline`, `git`, `select`). |
+| variant | `Answer::Bool(bool)` | Boolean answer (`confirm`). |
+| variant | `Answer::List(Vec<String>)` | List of string answers (`multiselect`, `loop`). |
+| variant | `Answer::None` | Empty or skipped answer with no value. |
+| variant | `Answer::Value(Value)` | Arbitrary JSON value (`document` or `computed`). |
+| method | `Answer::to_json(&self) -> Value` | Converts this answer into its corresponding `serde_json::Value`. |
+| type | `pub type Answers = IndexMap<Id, Answer>` | Ordered map from question or computed node identifiers to their resolved `Answer`. |
+| struct | `pub struct RawAnswer(/// Underlying JSON value before kind validation and formatting. pub Value)` | Unvalidated JSON answer value submitted by a caller or loaded from a record. |
+| type | `pub type RawAnswers = IndexMap<Id, RawAnswer>` | Ordered map from question identifiers to unvalidated `RawAnswer` values. |
+| struct | `pub struct Seed` | Initial timestamp, default answers, and invocation context used to start an interview. |
+| field | `Seed.now: jiff::ZonedDateTime` | Current timestamp exposed to template expressions during the interview. |
+| field | `Seed.defaults: IndexMap<Id, RawAnswer>` | Pre-populated default raw answers keyed by question identifier. |
+| field | `Seed.context: InvocationContext` | Host and environment metadata projected into template rendering contexts. |
 | struct | `pub struct ApplicationSeed` | An application-sourced seed for `Resolution::start_with_seed`: the folded defaults (one raw answer per id) and the application target they came from. Built at the CLI-side boundary from a selected application; the engine never sees a `Application`, a `Project`, or any gitoxide type. |
-| field | `ApplicationSeed.defaults: IndexMap<Id, RawAnswer>` |  |
+| field | `ApplicationSeed.defaults: IndexMap<Id, RawAnswer>` | Folded raw answers keyed by question identifier. |
 | field | `ApplicationSeed.from: String` | The application target, for prompt and rejection provenance and the result docs. |
-| enum | `pub enum Interview<'a>` |  |
-| variant | `Interview::Asking(Pending<'a>)` |  |
-| variant | `Interview::Complete(Completed)` |  |
+| enum | `pub enum Interview<'a>` | Current state of an interview walk. |
+| variant | `Interview::Asking(Pending<'a>)` | Waiting on answers for the next batch of prompts. |
+| variant | `Interview::Complete(Completed)` | Finished walking all nodes and ready for planning or apply. |
 | variant | `Interview::Ended(Ended)` | A flow `stop` or `abort` ended the interview. No `Completed` exists, so there is no API path to a plan or apply. |
 | enum | `pub enum Disposition` | How a completed interview's plan step is treated. A `dry-run` flow action rides here as `Disposition::DryRun`; re-derived on every walk, never persisted. |
-| variant | `Disposition::Proceed` |  |
-| variant | `Disposition::DryRun` |  |
+| variant | `Disposition::Proceed` | Apply changes normally after planning. |
+| variant | `Disposition::DryRun` | Suppress apply and execute planning only. |
 | enum | `pub enum EndKind` | How a flow terminated the interview. Both write no files and run no hooks; `Abort` additionally asks the driver to remove the staged record. |
-| variant | `EndKind::Stop` |  |
-| variant | `EndKind::Abort` |  |
+| variant | `EndKind::Stop` | End the interview without writing files or running hooks. |
+| variant | `EndKind::Abort` | End the interview and ask the driver to remove the target's staged record. |
 | enum | `pub enum Step` | The routing outcome of a completed interview. Stop/abort are not here — they are `Interview::Ended`, handled before any `Completed` exists. |
-| variant | `Step::Plan {apply: bool}` |  |
+| variant | `Step::Plan {apply: bool,}` | Proceed to planning, applying changes only when `apply` is true. |
 | struct | `pub struct Ended` | A stop or abort. Carries only what a driver prints; nothing a plan consumes. |
 | field | `Ended.kind: EndKind` | `Abort` instructs the driver to remove the target's staged record. |
 | field | `Ended.messages: Vec<String>` | Every message reached, in interview order. |
 | field | `Ended.last_messages: Vec<String>` | The messages reached by the step that ended the interview. |
 | field | `Ended.label: Option<String>` | The diagnostic label of the flow node that ended the interview. |
-| method | `Ended::kind(&self) -> EndKind` |  |
-| method | `Ended::messages(&self) -> &[String]` |  |
-| method | `Ended::label(&self) -> Option<&str>` |  |
-| struct | `pub struct Pending<'a>` |  |
-| struct | `pub struct Completed` |  |
-| field | `Completed.answers: Answers` |  |
+| method | `Ended::kind(&self) -> EndKind` | Returns whether the interview ended with `Stop` or `Abort`. |
+| method | `Ended::messages(&self) -> &[String]` | Returns all messages reached before the interview ended. |
+| method | `Ended::label(&self) -> Option<&str>` | Returns the optional diagnostic label of the terminating flow node. |
+| struct | `pub struct Pending<'a>` | Active interview state waiting on the user or caller to answer a batch of prompts. |
+| struct | `pub struct Completed` | Completed interview holding final answers, rendered hooks, messages, and disposition. |
+| field | `Completed.answers: Answers` | Final resolved answers keyed by question or computed node identifier. |
 | field | `Completed.messages: Vec<String>` | Every message reached, in interview order. |
 | field | `Completed.last_messages: Vec<String>` | The messages reached by the step that completed the interview. |
-| field | `Completed.hooks: Vec<RenderedHook>` |  |
-| field | `Completed.now: jiff::ZonedDateTime` |  |
+| field | `Completed.hooks: Vec<RenderedHook>` | Interview hooks rendered and queued for execution during apply. |
+| field | `Completed.now: jiff::ZonedDateTime` | Timestamp carried from the interview `Seed`. |
 | field | `Completed.disposition: Disposition` | Whether a flow `dry-run` fired; re-derived each walk, never persisted. |
 | method | `Completed::accepted_raw(&self) -> &IndexMap<Id, RawAnswer>` | The accepted effective raw values (pre-format) per id, including the application-seeded defaults the interview applied. |
-| method | `Completed::disposition(&self) -> Disposition` |  |
+| method | `Completed::disposition(&self) -> Disposition` | Returns whether a flow `dry-run` disposition is active for this interview. |
 | method | `Completed::context(&self) -> Option<&InvocationContext>` | The immutable invocation context this interview carried, or `None` for a context-free start. |
 | method | `Completed::step(&self) -> Step` | The one policy seam: how a completed interview's plan step is treated. |
 | method | `Completed::was_skipped(&self, id: &Id) -> bool` | Whether the question `id` was skipped, by its own `when`, an enclosing group's, or a flow skip. |
 | method | `Completed::git_user_name_warning(&self) -> Option<&str>` | The warning for a `git` answer whose URL carries a user name outside SSH, which can be a token, in the accepted answer that the applied record keeps or in the formatted answer that renders. It names the question, never the URL, and is also among `messages`. A command shows it before it writes the project. |
 | fn | `pub fn skipped_warning(id: &Id) -> String` | The warning for an answer to `id` that is not used because its question is skipped. |
-| struct | `pub struct RenderedHook` |  |
-| field | `RenderedHook.program: RenderedProgram` |  |
-| field | `RenderedHook.cwd: Option<String>` |  |
+| struct | `pub struct RenderedHook` | Interview hook with its command, working directory, and capture settings rendered. |
+| field | `RenderedHook.program: RenderedProgram` | Rendered command or script invocation to execute. |
+| field | `RenderedHook.cwd: Option<String>` | Optional rendered working directory for the hook process. |
 | field | `RenderedHook.id: Option<crate::template::Id>` | Opt-in result identity, carried from the hook node so the plan and apply can record this hook's result. `None` for a hook exactly as before. |
-| field | `RenderedHook.capture: crate::template::Capture` |  |
-| field | `RenderedHook.allow_failure: bool` |  |
-| field | `RenderedHook.parse_json: bool` |  |
-| field | `RenderedHook.status_id: Option<crate::template::Id>` |  |
-| enum | `pub enum RenderedProgram` |  |
-| variant | `RenderedProgram::Run(Vec<String>)` |  |
-| variant | `RenderedProgram::Script {path: std::path::PathBuf, args: Vec<String>,}` |  |
-| struct | `pub struct Batch` |  |
-| field | `Batch.items: Vec<Item>` |  |
+| field | `RenderedHook.capture: crate::template::Capture` | Streams piped to Toha so later surfaces can read the hook output. |
+| field | `RenderedHook.allow_failure: bool` | Whether a nonzero exit status is tolerated instead of failing apply. |
+| field | `RenderedHook.parse_json: bool` | Whether captured standard output is parsed as JSON. |
+| field | `RenderedHook.status_id: Option<crate::template::Id>` | Optional identifier receiving execution metadata when `parse_json` is enabled. |
+| enum | `pub enum RenderedProgram` | Rendered command invocation for a `RenderedHook`. |
+| variant | `RenderedProgram::Run(Vec<String>)` | Direct command and rendered argument strings. |
+| variant | `RenderedProgram::Script {path: std::path::PathBuf, args: Vec<String>,}` | Template-confined script path with rendered argument strings. |
+| struct | `pub struct Batch` | Next batch of prompts and messages produced by advancing an interview. |
+| field | `Batch.items: Vec<Item>` | Ordered prompts and messages ready for display or answering. |
 | field | `Batch.errors: Rejections` | Recoverable errors for configured defaults and for answers held from an earlier document that failed validation when their question was reached. |
-| enum | `pub enum Item` |  |
-| variant | `Item::Prompt(Prompt)` |  |
-| variant | `Item::Message(String)` |  |
-| struct | `pub struct Prompt` |  |
-| field | `Prompt.id: Id` |  |
-| field | `Prompt.kind: PromptKind` |  |
-| field | `Prompt.title: String` |  |
-| field | `Prompt.description: Option<String>` |  |
-| field | `Prompt.placeholder: Option<String>` |  |
-| field | `Prompt.default: Option<Answer>` |  |
-| field | `Prompt.options: Vec<String>` |  |
-| field | `Prompt.constraints: Constraints` |  |
-| field | `Prompt.document: Option<Box<DocumentPrompt>>` |  |
-| struct | `pub struct DocumentPrompt` |  |
-| field | `DocumentPrompt.target: Option<std::path::PathBuf>` |  |
-| field | `DocumentPrompt.schemas: Vec<String>` |  |
-| field | `DocumentPrompt.input: std::path::PathBuf` |  |
-| enum | `pub enum PromptKind` |  |
-| variant | `PromptKind::Document` |  |
-| variant | `PromptKind::Text` |  |
-| variant | `PromptKind::Multiline` |  |
+| enum | `pub enum Item` | Single element in a `Batch`, either an interactive prompt or a message. |
+| variant | `Item::Prompt(Prompt)` | Question ready to be answered. |
+| variant | `Item::Message(String)` | Informational message emitted at this point in the interview. |
+| struct | `pub struct Prompt` | Rendered prompt ready for presentation to a user or caller. |
+| field | `Prompt.id: Id` | Identifier of the question being asked. |
+| field | `Prompt.kind: PromptKind` | Input type of the question. |
+| field | `Prompt.title: String` | Rendered prompt title. |
+| field | `Prompt.description: Option<String>` | Optional rendered description text. |
+| field | `Prompt.placeholder: Option<String>` | Optional rendered placeholder text. |
+| field | `Prompt.default: Option<Answer>` | Optional pre-populated default answer. |
+| field | `Prompt.options: Vec<String>` | Rendered selectable options for `Select` and `MultiSelect` prompts. |
+| field | `Prompt.constraints: Constraints` | Rendered validation constraints for the answer. |
+| field | `Prompt.document: Option<Box<DocumentPrompt>>` | Schema and file metadata for `Document` prompts. |
+| struct | `pub struct DocumentPrompt` | Schema and input file metadata for a document prompt. |
+| field | `DocumentPrompt.target: Option<std::path::PathBuf>` | Optional target output path associated with the document. |
+| field | `DocumentPrompt.schemas: Vec<String>` | Schema identifiers validating the document answer. |
+| field | `DocumentPrompt.input: std::path::PathBuf` | Relative input file path or schema input reference. |
+| enum | `pub enum PromptKind` | Input type of a rendered `Prompt`. |
+| variant | `PromptKind::Document` | Structured JSON/YAML/TOML document validated against schemas. |
+| variant | `PromptKind::Text` | Single-line text input. |
+| variant | `PromptKind::Multiline` | Multi-line text input. |
 | variant | `PromptKind::Git` | A one-line remote URL for the target repository; answered as text. |
-| variant | `PromptKind::Confirm` |  |
-| variant | `PromptKind::Select` |  |
-| variant | `PromptKind::MultiSelect` |  |
-| variant | `PromptKind::TextLoop` |  |
-| struct | `pub struct Constraints` |  |
-| field | `Constraints.required: bool` |  |
-| field | `Constraints.min: Option<u32>` |  |
-| field | `Constraints.max: Option<u32>` |  |
-| field | `Constraints.regex: Option<String>` |  |
-| field | `Constraints.loop_min: Option<u32>` |  |
-| field | `Constraints.loop_max: Option<u32>` |  |
-| struct | `pub struct Rejection` |  |
-| field | `Rejection.id: Id` |  |
-| field | `Rejection.message: String` |  |
-| field | `Rejection.kind: RejectionKind` |  |
+| variant | `PromptKind::Confirm` | Boolean yes/no confirmation. |
+| variant | `PromptKind::Select` | Single-choice selection from options. |
+| variant | `PromptKind::MultiSelect` | Multi-choice selection from options. |
+| variant | `PromptKind::TextLoop` | Repeated single-line text entries forming a list. |
+| struct | `pub struct Constraints` | Evaluated validation bounds attached to a `Prompt`. |
+| field | `Constraints.required: bool` | Whether an answer must be provided and non-empty. |
+| field | `Constraints.min: Option<u32>` | Minimum character length (or minimum item count for multiselect). |
+| field | `Constraints.max: Option<u32>` | Maximum character length (or maximum item count for multiselect). |
+| field | `Constraints.regex: Option<String>` | Regular expression pattern string that text answers must match. |
+| field | `Constraints.loop_min: Option<u32>` | Minimum number of items for a `TextLoop` prompt. |
+| field | `Constraints.loop_max: Option<u32>` | Maximum number of items for a `TextLoop` prompt. |
+| struct | `pub struct Rejection` | Validation or state rejection for a single question answer. |
+| field | `Rejection.id: Id` | Identifier of the question whose answer was rejected. |
+| field | `Rejection.message: String` | Human-readable reason the answer was rejected. |
+| field | `Rejection.kind: RejectionKind` | Classification of why the answer was rejected. |
 | enum | `pub enum RejectionKind` | Why an answer is rejected. |
 | variant | `RejectionKind::Invalid` | The answer fails a constraint of its question. |
 | variant | `RejectionKind::Answered` | The question already has a different answer. A driver adds how to change it. |
-| type | `pub type Rejections = Vec<Rejection>` |  |
+| type | `pub type Rejections = Vec<Rejection>` | Collection of answer rejections. |
 | struct | `pub struct EvalError` | A failure to evaluate the interview. When `expression` is set, the fault is in that template expression at `id`.`field`. When `field` is `CONFIGURED_DEFAULT`, the fault is in the configured default of `id`. |
-| field | `EvalError.id: Id` |  |
-| field | `EvalError.field: &'static str` |  |
-| field | `EvalError.message: String` |  |
-| field | `EvalError.expression: Option<String>` |  |
-| field | `EvalError.config_key: Option<String>` |  |
+| field | `EvalError.id: Id` | Identifier of the node or question where evaluation failed. |
+| field | `EvalError.field: &'static str` | Field name or attribution constant identifying the failing expression or source. |
+| field | `EvalError.message: String` | Error message describing the evaluation failure. |
+| field | `EvalError.expression: Option<String>` | Optional template expression source string that failed. |
+| field | `EvalError.config_key: Option<String>` | Optional configuration key provenance when a configured default failed. |
 | const | `pub const CONFIGURED_DEFAULT: &str = "configured default"` | The `field` of an `EvalError` in a configured default. |
 | const | `pub const RECORDED_ANSWER: &str = "recorded answer"` | The `field` of an `EvalError` in an answer the applied record holds: a recorded answer an update offers, or a saved skipped answer a merge base restores. |
 | const | `pub const SUPPLIED_ANSWER: &str = "supplied answer"` | The `field` of an `EvalError` in an answer the caller supplied to an update, which the update offers ahead of the recorded one. |
-| enum | `pub enum AnswerError<'a>` |  |
-| variant | `AnswerError::Rejected {pending: Pending<'a>, rejections: Rejections,}` |  |
-| variant | `AnswerError::Eval(EvalError)` |  |
-| struct | `pub struct Resolution` |  |
-| method | `Resolution::warnings(&self) -> &[String]` |  |
+| enum | `pub enum AnswerError<'a>` | Error returned when submitting answers to a `Pending` interview fails. |
+| variant | `AnswerError::Rejected {pending: Pending<'a>, rejections: Rejections,}` | One or more submitted answers were rejected; returns the unchanged `Pending` state. |
+| variant | `AnswerError::Eval(EvalError)` | Template expression or default evaluation failed while advancing the interview. |
+| struct | `pub struct Resolution` | Resolved configured defaults and warnings produced for a template. |
+| method | `Resolution::warnings(&self) -> &[String]` | Returns warnings emitted while resolving configured defaults against the template. |
 | method | `Resolution::start<'a>(self, template: &'a Template, now: jiff::ZonedDateTime) -> Result<Interview<'a>, EvalError>` | The existing consuming producer entry: moves each origin-bearing `ResolvedDefault` into the configured default bank and starts with the pre-context legacy projection (no reserved names). Its context-aware sibling is `Self::start_with_context`. |
 | method | `Resolution::start_with_context<'a>(self, template: &'a Template, now: jiff::ZonedDateTime, context: InvocationContext) -> Result<Interview<'a>, EvalError>` | Consumes the origin-bearing configured defaults and the supplied invocation context, moving each `ResolvedDefault` into the configured default bank. This is the configured sibling of `Interview::start`; it never flattens provenance through `Seed` or `into_flat_defaults`. |
 | method | `Resolution::start_with_seed<'a>(self, template: &'a Template, now: jiff::ZonedDateTime, context: InvocationContext, seed: Option<ApplicationSeed>) -> Result<(Interview<'a>, Vec<String>), EvalError>` | Start an interview with application-sourced defaults layered over the configured defaults (the generate axis, `--like`). For each question the template defines, precedence resolves at this seam, before the bank is built, so the single-occupant invariant holds: 1. an application value that parses to the question's kind → an `Application` entry, shadowing any configured entry for that id; 2. else the configured default (this `Resolution`) → a `Configured` entry; 3. else the template's own `default` expression (no bank entry); 4. else the question is asked. An application value whose kind no longer matches the question is dropped and returned as a warning; it falls through to (2)/(3) and is never a hard error and never forces an invalid value. An application value for an id the template no longer defines is silently ignored (ordinary template evolution). With `seed == None` this is byte-for-byte `start_with_context`, so the no-`--like` path and every driver's parity are unchanged. |
-| method | `Resolution::into_flat_defaults(self) -> (IndexMap<Id, RawAnswer>, Vec<String>)` |  |
-| fn | `pub fn configured_defaults(formal_name: &str, template: &Template, presets: &IndexMap<PresetName, ConfigEntry<Value>>, mappings: &IndexMap<String, IndexMap<Id, ConfigEntry<DefaultSource>>>) -> Result<Resolution, EvalError>` |  |
-| method | `Interview<'a>::start(template: &'a Template, seed: Seed) -> Result<Self, EvalError>` |  |
-| method | `Pending<'_>::batch(&self) -> &Batch` |  |
-| method | `Pending<'_>::messages_reached(&self) -> usize` |  |
-| method | `Pending<'_>::accepts_id(&self, id: &Id) -> bool` |  |
+| method | `Resolution::into_flat_defaults(self) -> (IndexMap<Id, RawAnswer>, Vec<String>)` | Consumes this resolution and returns flat raw defaults alongside any warnings. |
+| fn | `pub fn configured_defaults(formal_name: &str, template: &Template, presets: &IndexMap<PresetName, ConfigEntry<Value>>, mappings: &IndexMap<String, IndexMap<Id, ConfigEntry<DefaultSource>>>) -> Result<Resolution, EvalError>` | Resolves configured template defaults and preset references for `formal_name` against `template`. |
+| method | `Interview<'a>::start(template: &'a Template, seed: Seed) -> Result<Self, EvalError>` | Starts an interview for `template` using the provided `seed`. |
+| method | `Pending<'_>::batch(&self) -> &Batch` | Returns the current batch of prompts and messages awaiting answers. |
+| method | `Pending<'_>::messages_reached(&self) -> usize` | Returns the number of messages reached so far in the interview. |
+| method | `Pending<'_>::accepts_id(&self, id: &Id) -> bool` | Returns whether `id` identifies any question defined by the template. |
 | method | `Pending<'_>::holds(&self, id: &Id) -> bool` | Whether an answer is held for a question that has not been reached. |
-| method | `Pending<'_>::check(&self, id: &Id, raw: RawAnswer) -> Result<Answer, CheckError>` |  |
-| enum | `pub enum CheckError` |  |
-| variant | `CheckError::Rejected(Rejection)` |  |
-| variant | `CheckError::Eval(EvalError)` |  |
-| method | `Pending<'a>::answer(self, incoming: RawAnswers) -> Result<Interview<'a>, AnswerError<'a>>` |  |
+| method | `Pending<'_>::check(&self, id: &Id, raw: RawAnswer) -> Result<Answer, CheckError>` | Validates and formats a raw answer against the matching prompt in the current batch. |
+| enum | `pub enum CheckError` | Error returned by `Pending::check` when validating a single answer. |
+| variant | `CheckError::Rejected(Rejection)` | The answer failed constraint or type validation. |
+| variant | `CheckError::Eval(EvalError)` | Formatting or evaluating the answer failed. |
+| method | `Pending<'a>::answer(self, incoming: RawAnswers) -> Result<Interview<'a>, AnswerError<'a>>` | Submits incoming answers, validates the current batch, and advances the interview. |
 
 ## `toha::parts`
 
@@ -633,66 +639,68 @@ Selection of the options of a template's part question.
 | Kind | Signature | Summary |
 | --- | --- | --- |
 | struct | `pub struct Selection` | Part flags and the copied selection they modify. Kept in staged interviews. |
-| field | `Selection.with: Vec<String>` |  |
-| field | `Selection.without: Vec<String>` |  |
-| field | `Selection.base: Option<Vec<String>>` |  |
-| method | `Selection::is_present(&self) -> bool` |  |
+| field | `Selection.with: Vec<String>` | Part names explicitly enabled with `--with`. |
+| field | `Selection.without: Vec<String>` | Part names explicitly excluded with `--without`. |
+| field | `Selection.base: Option<Vec<String>>` | Previously selected parts carried over from a staged or baseline interview. |
+| method | `Selection::is_present(&self) -> bool` | Returns whether any `--with` or `--without` flag was supplied. |
 | method | `Selection::admit(&self, template: &Template, supplied: &RawAnswers) -> Result<(), String>` | Check usage before starting an interview. Answer constraints remain the interview engine's responsibility. |
 
 ## `toha::plan`
 
+Rendering a template and completed interview into an execution plan.
+
 | Kind | Signature | Summary |
 | --- | --- | --- |
-| struct | `pub struct TargetPath(PathBuf)` |  |
-| method | `TargetPath::parse(value: &str) -> Result<Self, String>` |  |
-| method | `TargetPath::as_path(&self) -> &Path` |  |
-| struct | `pub struct Plan` |  |
+| struct | `pub struct TargetPath(PathBuf)` | A validated, relative, `/`-separated path inside a target directory. |
+| method | `TargetPath::parse(value: &str) -> Result<Self, String>` | Parses and normalizes a relative target path, rejecting empty, rooted, `.git`, or escaping paths. |
+| method | `TargetPath::as_path(&self) -> &Path` | Returns the normalized path as a `Path` slice. |
+| struct | `pub struct Plan` | The complete set of filesystem, injection, git, and hook operations planned for a target. |
 | field | `Plan.record: Option<crate::applied::CaptureInputs>` | Inputs for the applied record. Internal candidate renders clear this. |
-| field | `Plan.files: Vec<PlannedFile>` |  |
+| field | `Plan.files: Vec<PlannedFile>` | Whole files to render or copy into the target. |
 | field | `Plan.directories: Vec<TargetPath>` | Explicit directories; these carry no file ownership in the applied record. |
-| field | `Plan.edits: Vec<PlannedEdit>` |  |
-| field | `Plan.conflicts: Vec<TargetPath>` |  |
-| field | `Plan.hooks: Vec<Planned<PlannedHook>>` |  |
-| field | `Plan.before_apply: Option<String>` |  |
-| field | `Plan.after_apply: Option<Planned<String>>` |  |
+| field | `Plan.edits: Vec<PlannedEdit>` | Bounded region and JSON-value edits to apply to target files. |
+| field | `Plan.conflicts: Vec<TargetPath>` | Planned whole-file paths that already exist in the target directory. |
+| field | `Plan.hooks: Vec<Planned<PlannedHook>>` | Planned hooks in execution order, either ready or deferred until prior hook results are known. |
+| field | `Plan.before_apply: Option<String>` | Rendered message to display before applying the plan, if non-empty. |
+| field | `Plan.after_apply: Option<Planned<String>>` | Rendered or deferred message to display after applying the plan. |
 | field | `Plan.git: Option<PlannedGit>` | The repository a reached `git` question asks for; `None` when the template has no `git` question or the interview skipped it. |
 | enum | `pub enum Planned<T>` | A surface rendered at plan build (`Ready`) or retained to render in the apply loop after its producer hooks run (`AfterHooks`). A result-free surface — the overwhelming common case — is always `Ready` and identical to before this feature. |
-| variant | `Planned::Ready(T)` |  |
+| variant | `Planned::Ready(T)` | A surface already rendered during plan construction. |
 | variant | `Planned::AfterHooks(Box<Deferred>)` | Boxed so a `Vec<Planned<PlannedHook>>` stays small: the deferred case is rare and carries a large retained render program. |
-| struct | `pub struct PlannedFile` |  |
-| field | `PlannedFile.path: TargetPath` |  |
-| field | `PlannedFile.content: Content` |  |
-| field | `PlannedFile.source: PathBuf` |  |
-| enum | `pub enum Content` |  |
-| variant | `Content::Rendered(String)` |  |
-| variant | `Content::Copied(PathBuf)` |  |
-| struct | `pub struct PlannedHook` |  |
-| field | `PlannedHook.program: PlannedProgram` |  |
-| field | `PlannedHook.cwd: Option<TargetPath>` |  |
-| field | `PlannedHook.template_root: PathBuf` |  |
+| struct | `pub struct PlannedFile` | A single file to be written to the target directory. |
+| field | `PlannedFile.path: TargetPath` | Destination path relative to the target root. |
+| field | `PlannedFile.content: Content` | Rendered text or static source path for the file. |
+| field | `PlannedFile.source: PathBuf` | Template source file this planned file originates from. |
+| enum | `pub enum Content` | The payload for a `PlannedFile`. |
+| variant | `Content::Rendered(String)` | In-memory UTF-8 content rendered from a template. |
+| variant | `Content::Copied(PathBuf)` | Path to a static file to copy verbatim. |
+| struct | `pub struct PlannedHook` | A hook invocation ready to be executed against the target. |
+| field | `PlannedHook.program: PlannedProgram` | Command or script and its rendered arguments. |
+| field | `PlannedHook.cwd: Option<TargetPath>` | Working directory relative to the target root, if overridden. |
+| field | `PlannedHook.template_root: PathBuf` | Root directory of the template defining this hook. |
 | field | `PlannedHook.id: Option<Id>` | Opt-in result identity. `None` is a hook exactly as before this feature. |
-| field | `PlannedHook.capture: Capture` |  |
-| field | `PlannedHook.allow_failure: bool` |  |
-| field | `PlannedHook.parse_json: bool` |  |
-| field | `PlannedHook.status_id: Option<Id>` |  |
-| enum | `pub enum PlannedProgram` |  |
-| variant | `PlannedProgram::Run(Vec<String>)` |  |
-| variant | `PlannedProgram::Script {path: PathBuf, args: Vec<String>}` |  |
-| method | `PlannedHook::argv(&self) -> Vec<String>` |  |
+| field | `PlannedHook.capture: Capture` | Which output streams (`stdout` and/or `stderr`) are captured. |
+| field | `PlannedHook.allow_failure: bool` | Whether a non-zero exit code is tolerated without failing the apply. |
+| field | `PlannedHook.parse_json: bool` | Whether captured stdout is parsed as JSON when recording the hook result. |
+| field | `PlannedHook.status_id: Option<Id>` | Optional identifier under which execution metadata is bound for a JSON hook. |
+| enum | `pub enum PlannedProgram` | The executable and arguments for a `PlannedHook`. |
+| variant | `PlannedProgram::Run(Vec<String>)` | A command and argument vector executed directly. |
+| variant | `PlannedProgram::Script {path: PathBuf, args: Vec<String>,}` | A template-bundled script file and its arguments. |
+| method | `PlannedHook::argv(&self) -> Vec<String>` | Returns the full argument vector, starting with the program or script path. |
 | struct | `pub struct Deferred(DeferredKind)` | A hook or after-apply message retained at plan build to render in the apply loop, after its producer hooks have run and their results are known. Opaque: it owns its compiled result-reading fields, one plan-time context, and its eagerly-rendered parts (`run[0]`, the script path). A hook's `each` is already expanded at build, so one `Deferred` is one planned invocation. |
 | method | `Deferred::hook_preview(&self) -> Option<(Vec<String>, Option<String>)>` | The source-form argv and cwd of a deferred hook, for the dry-run/trust listing: `run[0]` shows its rendered value, later arguments and cwd show their template source with `{{ id.field }}` placeholders intact. |
-| enum | `pub enum PlanError` |  |
-| variant | `PlanError::Path(String)` |  |
-| variant | `PlanError::Io {path: PathBuf, source: std::io::Error,}` |  |
-| variant | `PlanError::Render {path: PathBuf, message: String}` |  |
-| variant | `PlanError::Duplicate {target: TargetPath, first: PathBuf, second: PathBuf,}` |  |
-| variant | `PlanError::ContextTarget` |  |
-| variant | `PlanError::Inject {field: String, message: String}` |  |
-| method | `Plan::record_identity(&mut self, template: String, revision: crate::applied::Revision)` |  |
-| method | `Plan::build(template: &Template, completed: &Completed, target: &CanonicalTarget) -> Result<Self, PlanError>` |  |
+| enum | `pub enum PlanError` | Errors produced while building a `Plan` from a template and interview. |
+| variant | `PlanError::Path(String)` | A target path or directory conflict error. |
+| variant | `PlanError::Io {path: PathBuf, source: std::io::Error,}` | An I/O error reading template files or inspecting target paths. |
+| variant | `PlanError::Render {path: PathBuf, message: String,}` | A template evaluation, rendering, or validation failure. |
+| variant | `PlanError::Duplicate {target: TargetPath, first: PathBuf, second: PathBuf,}` | Two template rules targeted the same destination path. |
+| variant | `PlanError::ContextTarget` | The interview's context target does not match the target passed to `Plan::build`. |
+| variant | `PlanError::Inject {field: String, message: String,}` | An `inject` rule failed validation or rendering. |
+| method | `Plan::record_identity(&mut self, template: String, revision: crate::applied::Revision)` | Updates the template name and revision recorded in `self.record`, if present. |
+| method | `Plan::build(template: &Template, completed: &Completed, target: &CanonicalTarget) -> Result<Self, PlanError>` | Builds a `Plan` by rendering a `Template` against a `Completed` interview for `target`. |
 | method | `Plan::mutations(&self) -> impl Iterator<Item = FileMutation<'_>>` | The derived ownership view over every planned mutation: a whole file, a region, or a typed JSON value. Project update consumes this. |
 | enum | `pub enum FileMutation<'a>` | The ownership identity of one planned mutation, derived from the plan. |
-| variant | `FileMutation::Whole {path: &'a TargetPath}` | Toha owns and replaces the complete file. |
+| variant | `FileMutation::Whole {path: &'a TargetPath,}` | Toha owns and replaces the complete file. |
 | variant | `FileMutation::Region {path: &'a TargetPath, region: &'a RegionKey,}` | Toha owns the marker pair and enclosed byte span. |
 | variant | `FileMutation::JsonValue {path: &'a TargetPath, json_path: &'a JsonPath,}` | Toha owns the typed value at the path and converges it on replay. |
 
@@ -702,74 +710,74 @@ The interview protocol boundary: the external answers envelope, the identity gat
 
 | Kind | Signature | Summary |
 | --- | --- | --- |
-| struct | `pub struct Context` |  |
-| method | `Context::new(target: &CanonicalTarget, record: &StagedRecord) -> Self` |  |
+| struct | `pub struct Context` | Target and template metadata included in protocol result documents. |
+| method | `Context::new(target: &CanonicalTarget, record: &StagedRecord) -> Self` | Creates a protocol context from a canonical target and a staged interview record. |
 | method | `Context::for_template(target: &CanonicalTarget, template: &str, commit: &str) -> Self` | Context for a selected template before an interview record has been created. |
 | fn | `pub fn shell(status: &str, context: &Context) -> Value` | The shared shell of a result document — `protocol`, `status`, and `context` — that a caller extends with the members of a specific status. The update route uses it to build the `applied`, `planned`, and `already-current` documents with their `record` and `merge` members. |
-| fn | `pub fn batch_document(batch: &Batch, context: &Context, errors: Option<&Rejections>) -> Value` |  |
+| fn | `pub fn batch_document(batch: &Batch, context: &Context, errors: Option<&Rejections>) -> Value` | Builds a `questions` protocol document containing JSON Schema properties and errors for `batch`. |
 | struct | `pub struct AppliedFile` | One written target and the action that produced it: `create`, `overwrite`, `inject`, or `update`. The CLI classifies each against the plan and target. |
-| field | `AppliedFile.path: String` |  |
-| field | `AppliedFile.action: String` |  |
+| field | `AppliedFile.path: String` | The target-relative path of the written file. |
+| field | `AppliedFile.action: String` | The file action name (`create`, `overwrite`, `inject`, or `update`). |
 | struct | `pub struct AppliedHook` | One hook that ran during a successful apply: its id when the hook declares one, its exit code, and whether it succeeded. Captured streams never appear here, so a result document carries no hook output bytes. |
-| field | `AppliedHook.id: Option<String>` |  |
-| field | `AppliedHook.exit_code: Option<i32>` |  |
-| field | `AppliedHook.success: bool` |  |
+| field | `AppliedHook.id: Option<String>` | The optional identifier declared by the hook. |
+| field | `AppliedHook.exit_code: Option<i32>` | The process exit code returned by the hook, if available. |
+| field | `AppliedHook.success: bool` | Whether the hook exited successfully. |
 | struct | `pub struct ApplyReport` | The record of a completed apply, built by the CLI from the plan, the written paths, the completed interview's messages, and the hooks that ran. The scripted route serializes it as the `applied` result document. |
-| field | `ApplyReport.files: Vec<AppliedFile>` |  |
-| field | `ApplyReport.messages: Vec<String>` |  |
-| field | `ApplyReport.hooks: Vec<AppliedHook>` |  |
+| field | `ApplyReport.files: Vec<AppliedFile>` | Files written during the apply. |
+| field | `ApplyReport.messages: Vec<String>` | Messages emitted during the interview and apply. |
+| field | `ApplyReport.hooks: Vec<AppliedHook>` | Outcomes of hooks that ran during the apply. |
 | field | `ApplyReport.git: Option<GitSetup>` | What the apply did for the template's `git` question, when reached. |
 | fn | `pub fn applied_document(report: &ApplyReport, context: &Context) -> Value` | The `applied` result document: every written path with its action, the completion messages, the hooks that ran, and the `git` setup when the template's `git` question was reached. Exit 0. |
 | enum | `pub enum TrustState` | Whether a planned apply's hooks would run without an extra grant. |
-| variant | `TrustState::Trusted` |  |
-| variant | `TrustState::Untrusted` |  |
+| variant | `TrustState::Trusted` | Hooks are trusted and permitted to run. |
+| variant | `TrustState::Untrusted` | Hooks are not yet trusted and will not run without consent. |
 | struct | `pub struct PlannedPath` | One planned write: its path, its action (`create`/`overwrite`/`conflict` for a whole-file rule, `inject`/`update` for an edit), and the region key or JSON path an edit governs. The CLI classifies each against the target before any write. |
-| field | `PlannedPath.path: String` |  |
-| field | `PlannedPath.action: String` |  |
-| field | `PlannedPath.owner: Option<String>` |  |
+| field | `PlannedPath.path: String` | The target-relative path of the planned write. |
+| field | `PlannedPath.action: String` | The planned action name for this path. |
+| field | `PlannedPath.owner: Option<String>` | The region key or JSON path owned by an edit rule, if applicable. |
 | fn | `pub fn planned_document(files: &[PlannedPath], plan: &crate::Plan, messages: &[String], context: &Context, trust: TrustState) -> Value` | The `planned` result document: every planned path with its action, the completion messages, the planned hooks, and whether they are trusted. Exit 0, or exit 3 when the hooks are untrusted. |
 | enum | `pub enum ErrorKind` | The kind of a scripted `error` result document. Every route-preparation and document fault maps to exactly one kind. |
-| variant | `ErrorKind::Input` |  |
-| variant | `ErrorKind::Document` |  |
-| variant | `ErrorKind::Identity` |  |
-| variant | `ErrorKind::Staged` |  |
-| variant | `ErrorKind::Source` |  |
-| variant | `ErrorKind::Replay` |  |
-| variant | `ErrorKind::Conflict` |  |
-| variant | `ErrorKind::Render` |  |
-| variant | `ErrorKind::Hook` |  |
-| variant | `ErrorKind::Ambiguous` |  |
+| variant | `ErrorKind::Input` | Invalid CLI arguments or input syntax. |
+| variant | `ErrorKind::Document` | The submitted answers JSON document is invalid. |
+| variant | `ErrorKind::Identity` | The answers document template identity is missing, malformed, or mismatched. |
+| variant | `ErrorKind::Staged` | Staged interview state is missing, invalid, or conflicts with the request. |
+| variant | `ErrorKind::Source` | Resolving, fetching, or loading the template source failed. |
+| variant | `ErrorKind::Replay` | Replaying prior answers or staged submissions failed. |
+| variant | `ErrorKind::Conflict` | Target file or directory conflicts prevent applying the template. |
+| variant | `ErrorKind::Render` | Template rendering or injection failed. |
+| variant | `ErrorKind::Hook` | A template hook failed to run or exited non-zero. |
+| variant | `ErrorKind::Ambiguous` | Multiple templates matched and the selection is ambiguous. |
 | variant | `ErrorKind::Record` | A `--like` seed selector could not be honoured (unknown, ambiguous, wrong-source, absent, or no project). Exit 1. |
 | variant | `ErrorKind::Requirement` | A program the template `requires` is not on `PATH`. Exit 1. |
 | variant | `ErrorKind::Git` | The `git` question's repository could not be set up: the remote already has history, or the target could not be inspected or initialized. Exit 1. |
 | struct | `pub struct ResultError` | A scripted-route failure: its kind, a message, and the commands that finish, discard, or retry the request, when there are any. |
-| field | `ResultError.kind: ErrorKind` |  |
-| field | `ResultError.message: String` |  |
-| field | `ResultError.commands: Vec<String>` |  |
+| field | `ResultError.kind: ErrorKind` | The machine-readable error classification. |
+| field | `ResultError.message: String` | The human-readable error message. |
+| field | `ResultError.commands: Vec<String>` | Suggested follow-up commands to recover or continue. |
 | fn | `pub fn error_document(error: &ResultError, context: Option<&Context>) -> Value` | The `error` result document: a `kind`, a `message`, and optional `commands`. `context` is present once the route established a target and template. Exit 1, or exit 5 for an `ambiguous` template. |
 | fn | `pub fn ended_document(ended: &Ended, context: &Context) -> Value` | The document for a flow `stop`/`abort`. The only serializer of an end, used by the headless and staged drivers, so their bytes match for identical submissions. |
-| enum | `pub enum SubmitDocumentError` |  |
-| variant | `SubmitDocumentError::Document(#[from] AnswersDocumentError)` |  |
-| variant | `SubmitDocumentError::Evaluation(#[from] EvalError)` |  |
-| enum | `pub enum AnswersDocumentError` |  |
-| variant | `AnswersDocumentError::Json {message: String}` |  |
-| variant | `AnswersDocumentError::Shape {message: String}` |  |
-| variant | `AnswersDocumentError::MissingIdentity` |  |
-| variant | `AnswersDocumentError::MalformedIdentity` |  |
-| variant | `AnswersDocumentError::TemplateMismatch {declared: String, expected: String}` |  |
+| enum | `pub enum SubmitDocumentError` | Errors returned when validating and submitting an answers document. |
+| variant | `SubmitDocumentError::Document(#[from] AnswersDocumentError)` | The answers document failed JSON, shape, or identity checks. |
+| variant | `SubmitDocumentError::Evaluation(#[from] EvalError)` | Evaluating the interview with the submitted answers failed. |
+| enum | `pub enum AnswersDocumentError` | Errors returned when parsing or verifying an external answers document. |
+| variant | `AnswersDocumentError::Json {message: String,}` | The input text is not valid JSON. |
+| variant | `AnswersDocumentError::Shape {message: String,}` | The JSON value does not match the expected answers envelope shape. |
+| variant | `AnswersDocumentError::MissingIdentity` | The answers document omits the required `template` member. |
+| variant | `AnswersDocumentError::MalformedIdentity` | The `template` member is not a non-empty string. |
+| variant | `AnswersDocumentError::TemplateMismatch {declared: String, expected: String,}` | The declared `template` does not match the expected template. |
 | fn | `pub fn document_answers(expected_template: &str, text: &str) -> Result<RawAnswers, AnswersDocumentError>` | Verify an answers envelope before admitting document question values. |
 | enum | `pub enum DocumentStep<'a>` | The outcome of `answer_document_once`: the interview advanced by one accepted document, or the same batch with the rejections of a refused document. |
-| variant | `DocumentStep::Accepted {interview: Interview<'a>, submission: IndexMap<String, Value>,}` |  |
-| variant | `DocumentStep::Rejected {pending: Box<Pending<'a>>, rejections: Rejections,}` |  |
+| variant | `DocumentStep::Accepted {interview: Interview<'a>, submission: IndexMap<String, Value>,}` | The submission was accepted and the interview advanced. |
+| variant | `DocumentStep::Rejected {pending: Box<Pending<'a>>, rejections: Rejections,}` | The submission was rejected and the same batch remains pending. |
 | fn | `pub fn answer_document_once<'a>(expected_template: &str, pending: Pending<'a>, text: &str) -> Result<DocumentStep<'a>, SubmitDocumentError>` | `continue PATH FILE`: verifies the document identity, then submits it as one step (`Pending::answer` at most once). On acceptance it returns the advanced interview and the inner accepted map to store; on rejection it returns the same batch and the rejections and nothing is stored. |
 | fn | `pub fn verify_answers(expected_template: &str, text: &str) -> Result<RawAnswers, AnswersDocumentError>` | Verify an answers envelope's identity against `expected_template` and return its raw answer map. The update route uses this to read override answers and to enforce that an update document names the base application's template: the same exact-string identity check the scripted route applies, before any evaluation. |
 | fn | `pub fn answer_document_headless<'a>(expected_template: &str, template: &'a Template, interview: Interview<'a>, text: &str) -> Result<Headless<'a>, SubmitDocumentError>` | The scripted route: verifies the document identity, then drives the existing multi-batch headless walk. The whole document is one submission; later batches take their defaults. |
-| fn | `pub fn protocol_schema() -> &'static Value` |  |
-| enum | `pub enum Headless<'a>` |  |
-| variant | `Headless::Completed {completed: Completed, accepted: Vec<IndexMap<String, Value>>,}` |  |
-| variant | `Headless::Pending {pending: Box<Pending<'a>>, rejections: Rejections, accepted: Vec<IndexMap<String, Value>>,}` |  |
+| fn | `pub fn protocol_schema() -> &'static Value` | Returns the embedded interview protocol JSON Schema. |
+| enum | `pub enum Headless<'a>` | Outcome of driving an interview headlessly with a single answers document. |
+| variant | `Headless::Completed {completed: Completed, accepted: Vec<IndexMap<String, Value>>,}` | The interview finished and produced completed outputs. |
+| variant | `Headless::Pending {pending: Box<Pending<'a>>, rejections: Rejections, accepted: Vec<IndexMap<String, Value>>,}` | The interview stopped at a batch that rejected or lacked required answers. |
 | variant | `Headless::Ended {ended: Ended, accepted: Vec<IndexMap<String, Value>>,}` | A flow `stop`/`abort` ended the interview. |
-| fn | `pub fn answer_headless<'a>(template: &Template, mut interview: Interview<'a>, document: RawAnswers) -> Result<Headless<'a>, EvalError>` |  |
+| fn | `pub fn answer_headless<'a>(template: &Template, mut interview: Interview<'a>, document: RawAnswers) -> Result<Headless<'a>, EvalError>` | Drives an interview through one or more batches using a single raw answers map. |
 
 ## `toha::registry`
 
@@ -777,56 +785,56 @@ Validated registry layers, discovery, and name resolution.
 
 | Kind | Signature | Summary |
 | --- | --- | --- |
-| enum | `pub enum Layer` |  |
-| variant | `Layer::System` |  |
-| variant | `Layer::User` |  |
-| variant | `Layer::Local` |  |
-| variant | `Layer::Discovered` |  |
-| struct | `pub struct Entry` |  |
-| field | `Entry.name: String` |  |
-| field | `Entry.source: String` |  |
-| field | `Entry.reference: Option<String>` |  |
-| field | `Entry.commit: Option<String>` |  |
-| field | `Entry.path: PathBuf` |  |
-| field | `Entry.aliases: Vec<String>` |  |
+| enum | `pub enum Layer` | Registry layer that owns or contributed a template entry. |
+| variant | `Layer::System` | System-wide read-only registry layer. |
+| variant | `Layer::User` | Writable per-user registry layer. |
+| variant | `Layer::Local` | Project-local alias registry layer. |
+| variant | `Layer::Discovered` | Template discovered on disk without a persisted registry entry. |
+| struct | `pub struct Entry` | A single template entry stored in a registry file. |
+| field | `Entry.name: String` | Short display name declared by the template manifest. |
+| field | `Entry.source: String` | Template source URL or local directory path. |
+| field | `Entry.reference: Option<String>` | Optional Git branch, tag, or commit ref recorded for the template. |
+| field | `Entry.commit: Option<String>` | Resolved Git commit hash or content digest for the installed revision. |
+| field | `Entry.path: PathBuf` | Local filesystem path to the installed template directory. |
+| field | `Entry.aliases: Vec<String>` | User-defined or local aliases that resolve to this entry. |
 | field | `Entry.approval: Option<ReviewDigest>` | The approved executable-surface digest. Approval authorizes the template's hooks only while its live digest still equals this value. |
 | field | `Entry.denied: bool` | A denial recorded by a `trusted: false` field. A denial clears any approval inherited from a lower registry layer, so the entry reads as needing review; it is written back as `trusted: false` so the denial survives a round-trip. It is set only from the legacy `false` value and carries no serde field of its own. `templates untrust` records a denial this way, persisting `trusted: false` while leaving `approval` absent, so a lower layer's approval cannot reappear; `templates trust` clears it. |
-| struct | `pub struct RegistryFile` |  |
-| field | `RegistryFile.templates: IndexMap<String, Entry>` |  |
-| struct | `pub struct Listed` |  |
-| field | `Listed.formal_name: String` |  |
-| field | `Listed.entry: Entry` |  |
-| field | `Listed.layer: Layer` |  |
+| struct | `pub struct RegistryFile` | Parsed contents of a single YAML template registry file. |
+| field | `RegistryFile.templates: IndexMap<String, Entry>` | Template entries keyed by formal template name. |
+| struct | `pub struct Listed` | A template entry produced after merging registry layers and discovery. |
+| field | `Listed.formal_name: String` | Canonical formal identifier for the template entry. |
+| field | `Listed.entry: Entry` | Merged registry entry metadata. |
+| field | `Listed.layer: Layer` | Highest-precedence registry layer that provided or overrides this entry. |
 | field | `Listed.approval: Option<ReviewDigest>` | The effective approval digest for this entry, after layer merge. |
-| struct | `pub struct Registry` |  |
-| field | `Registry.entries: IndexMap<String, Listed>` |  |
-| struct | `pub struct Resolved` |  |
-| field | `Resolved.formal_name: String` |  |
-| field | `Resolved.entry: Entry` |  |
-| field | `Resolved.layer: Layer` |  |
+| struct | `pub struct Registry` | Combined view of templates merged across layers and directory discovery. |
+| field | `Registry.entries: IndexMap<String, Listed>` | Effective template entries keyed by formal name. |
+| struct | `pub struct Resolved` | A template entry resolved by alias, short name, or formal name. |
+| field | `Resolved.formal_name: String` | Canonical formal identifier for the resolved template. |
+| field | `Resolved.entry: Entry` | Merged registry entry metadata. |
+| field | `Resolved.layer: Layer` | Highest-precedence layer that supplied this entry. |
 | field | `Resolved.approval: Option<ReviewDigest>` | The effective approval digest for this entry, after layer merge. |
-| enum | `pub enum RegistryError` |  |
-| variant | `RegistryError::Io {path: PathBuf, source: std::io::Error,}` |  |
-| variant | `RegistryError::Parse {path: PathBuf, message: String}` |  |
-| variant | `RegistryError::Schema {path: PathBuf, instance_path: String, message: String,}` |  |
-| variant | `RegistryError::AliasConflict {alias: String, formal: String}` |  |
-| variant | `RegistryError::NotFound(String)` |  |
-| enum | `pub enum ResolveError` |  |
-| variant | `ResolveError::NotFound(String)` |  |
-| variant | `ResolveError::Ambiguous {name: String, matches: Vec<String>}` |  |
-| method | `RegistryFile::load(path: &Path, layer: Layer) -> Result<Self, RegistryError>` |  |
-| method | `RegistryFile::add(&self, entries: impl IntoIterator<Item = (String, Entry)>) -> Self` |  |
-| method | `RegistryFile::set_commit(&self, formal: &str, commit: String) -> Result<Self, RegistryError>` |  |
+| enum | `pub enum RegistryError` | Errors returned when loading, validating, modifying, or saving a registry. |
+| variant | `RegistryError::Io {path: PathBuf, source: std::io::Error,}` | An I/O error occurred while reading or writing a registry file or directory. |
+| variant | `RegistryError::Parse {path: PathBuf, message: String,}` | A YAML or JSON parsing error occurred for a registry or manifest file. |
+| variant | `RegistryError::Schema {path: PathBuf, instance_path: String, message: String,}` | A registry file failed validation against the embedded JSON Schema. |
+| variant | `RegistryError::AliasConflict {alias: String, formal: String,}` | An alias duplicates another alias or an existing formal template name. |
+| variant | `RegistryError::NotFound(String)` | The requested template formal name or alias does not exist in the registry. |
+| enum | `pub enum ResolveError` | Errors returned when resolving a template name against a `Registry`. |
+| variant | `ResolveError::NotFound(String)` | No template matched the requested alias, short name, or formal name. |
+| variant | `ResolveError::Ambiguous {name: String, matches: Vec<String>,}` | Multiple templates share the requested short name. |
+| method | `RegistryFile::load(path: &Path, layer: Layer) -> Result<Self, RegistryError>` | Load and schema-validate a registry file for `layer`, returning an empty file if absent. |
+| method | `RegistryFile::add(&self, entries: impl IntoIterator<Item = (String, Entry)>) -> Self` | Return a copy with `entries` inserted or updated, preserving existing aliases and approvals when omitted. |
+| method | `RegistryFile::set_commit(&self, formal: &str, commit: String) -> Result<Self, RegistryError>` | Return a copy with `formal`'s recorded commit updated to `commit`. |
 | method | `RegistryFile::set_approval(&self, formal: &str, approval: Option<ReviewDigest>) -> Result<Self, RegistryError>` | Return a copy with `formal`'s trust state rewritten. `Some(digest)` records the approval and clears any denial; `None` clears the approval and records a denial, so an approval granted for the same formal name by a lower registry layer cannot reappear through the merge. The `approval` key round-trips sparsely — `Some` writes it, `None` omits it (absence, never `approval: null`) — and a denial is persisted as `trusted: false`. No other stored field is touched, so `source`, `ref`, `commit`, `path`, and `aliases` are unchanged and trust never moves or re-fetches the installed template. Errs `NotFound` when `formal` is absent. |
-| method | `RegistryFile::remove(&self, formal: &str) -> Result<Self, RegistryError>` |  |
-| method | `RegistryFile::add_alias(&self, formal: &str, alias: &str) -> Result<Self, RegistryError>` |  |
-| method | `RegistryFile::remove_alias(&self, alias: &str) -> Result<Self, RegistryError>` |  |
-| method | `RegistryFile::write_atomic(&self, path: &Path) -> Result<(), RegistryError>` |  |
-| method | `Registry::merge(system: &RegistryFile, user: &RegistryFile, local: &RegistryFile) -> Result<Self, RegistryError>` |  |
-| method | `Registry::apply_local_aliases(&mut self, local: &RegistryFile) -> Result<Vec<(String, String)>, RegistryError>` |  |
-| method | `Registry::check_aliases(&self) -> Result<(), RegistryError>` |  |
-| method | `Registry::discover(&mut self, paths: &[PathBuf], user_data: &Path) -> Result<(), RegistryError>` |  |
-| method | `Registry::resolve(&self, name: &str) -> Result<Resolved, ResolveError>` |  |
+| method | `RegistryFile::remove(&self, formal: &str) -> Result<Self, RegistryError>` | Return a copy with `formal` removed from the registry. |
+| method | `RegistryFile::add_alias(&self, formal: &str, alias: &str) -> Result<Self, RegistryError>` | Return a copy with `alias` added to `formal` if not already present. |
+| method | `RegistryFile::remove_alias(&self, alias: &str) -> Result<Self, RegistryError>` | Return a copy with `alias` removed from whichever entry declares it. |
+| method | `RegistryFile::write_atomic(&self, path: &Path) -> Result<(), RegistryError>` | Schema-validate and atomically persist this registry file to `path`. |
+| method | `Registry::merge(system: &RegistryFile, user: &RegistryFile, local: &RegistryFile) -> Result<Self, RegistryError>` | Merge system, user, and local registry layers and verify there are no alias conflicts. |
+| method | `Registry::apply_local_aliases(&mut self, local: &RegistryFile) -> Result<Vec<(String, String)>, RegistryError>` | Apply local-layer aliases to entries already in `self` and return any `(alias, formal)` pairs for missing templates. |
+| method | `Registry::check_aliases(&self) -> Result<(), RegistryError>` | Verify that no alias duplicates another alias or any formal template name in `self`. |
+| method | `Registry::discover(&mut self, paths: &[PathBuf], user_data: &Path) -> Result<(), RegistryError>` | Scan `paths` for unregistered template directories containing `template.yml`, skipping `user_data/repos`. |
+| method | `Registry::resolve(&self, name: &str) -> Result<Resolved, ResolveError>` | Resolve `name` by alias first, then unique short name, then formal name. |
 
 ## `toha::requirement`
 
@@ -835,11 +843,11 @@ The programs a template declares in `requires`, confirmed on `PATH` before an in
 | Kind | Signature | Summary |
 | --- | --- | --- |
 | struct | `pub struct Requirement` | One program a template requires: a bare executable name and an optional hint that tells the caller how to install it. |
-| field | `Requirement.program: String` |  |
-| field | `Requirement.hint: Option<String>` |  |
+| field | `Requirement.program: String` | Bare executable name required on `PATH`. |
+| field | `Requirement.hint: Option<String>` | Optional installation hint shown when the executable is missing. |
 | struct | `pub struct MissingRequirements` | The requirements of one template that are not on the search path, in declaration order. |
-| field | `MissingRequirements.template: String` |  |
-| field | `MissingRequirements.missing: Vec<Requirement>` |  |
+| field | `MissingRequirements.template: String` | Name of the template whose requirements could not be satisfied. |
+| field | `MissingRequirements.missing: Vec<Requirement>` | Required programs not found on `PATH`, in declaration order. |
 | fn | `pub fn check(template: &Template) -> Result<(), MissingRequirements>` | Confirms every requirement of `template` is on the process `PATH`. A relative `PATH` entry resolves against the process working directory, as it does when a hook starts the program; see `locate`. |
 | fn | `pub fn search_path() -> Option<OsString>` | The process `PATH` with each relative entry, including an empty one, made absolute against the process working directory. Every hook receives this value as its `PATH`, so a hook, a script it runs, and their children search the directories `check` searched, whatever the hook's working directory. A relative entry is dropped when it has no absolute `PATH` form: the working directory is unavailable, or its absolute form holds the platform separator (`:` on Unix). The check and every hook then search the same remaining entries, so the check refuses before the interview rather than a hook failing after files are written. `None` means no directory remains, or `PATH` is unset. The check then finds no program, and a hook inherits the environment unchanged. An empty value is never returned, because an empty `PATH` names the working directory. |
 | fn | `pub fn locate(program: &str) -> Option<PathBuf>` | The executable that `program` names on `search_path`, resolved the same way as `check`, with the platform's executable extensions on Windows. |
@@ -856,8 +864,8 @@ The module is pure and UI-free: its only I/O is reading the bytes of executed fi
 | Kind | Signature | Summary |
 | --- | --- | --- |
 | enum | `pub enum HookOrigin` | Where a hook node sits in the reviewable surface. |
-| variant | `HookOrigin::Interview {index: usize}` | The `index`-th hook node reached in interview order. |
-| variant | `HookOrigin::TopLevel {index: usize}` | The `index`-th top-level `hooks` entry. |
+| variant | `HookOrigin::Interview {index: usize,}` | The `index`-th hook node reached in interview order. |
+| variant | `HookOrigin::TopLevel {index: usize,}` | The `index`-th top-level `hooks` entry. |
 | struct | `pub struct ScriptDigest` | One executed in-tree file: its template-relative path and content hash. |
 | field | `ScriptDigest.rel: String` | Template-relative path, `/`-separated. |
 | field | `ScriptDigest.sha256: [u8; 32]` | SHA-256 of the file's bytes. |
@@ -892,15 +900,15 @@ Template addresses and immutable Git fetches.
 | Kind | Signature | Summary |
 | --- | --- | --- |
 | struct | `pub struct Credential` | A username and password for an HTTPS Git remote. Its `Debug` output hides the password. |
-| method | `Credential::new(username: impl Into<String>, password: impl Into<String>) -> Self` |  |
-| method | `Credential::username(&self) -> &str` |  |
+| method | `Credential::new(username: impl Into<String>, password: impl Into<String>) -> Self` | Construct a credential from a username and password. |
+| method | `Credential::username(&self) -> &str` | Return the credential's username. |
 | struct | `pub struct CredentialRequest` | What an HTTPS Git remote asks credentials for: its origin and the repository path on it. |
 | field | `CredentialRequest.scheme: String` | Always `https`; only HTTPS remotes consult a resolver. |
 | field | `CredentialRequest.host: String` | The host, in lowercase. |
 | field | `CredentialRequest.port: u16` | The port, with `443` when the address names none. |
 | field | `CredentialRequest.path: String` | The repository path on the origin, percent-decoded, such as `/owner/repository.git`. |
 | trait | `pub trait CredentialResolver: Send + Sync` | Resolves credentials for the HTTPS Git remotes an operation connects to. Toha asks only when an HTTPS remote requires authentication, once for each challenge, with the origin and repository that challenged. After a redirect the request names the origin the remote reached. `Ok(Some(_))` answers that challenge; `Ok(None)` leaves it to the credentials of the Git configuration, as without a resolver; `Err(reason)` fails the operation with `reason`, which must not hold a secret. |
-| method | `CredentialResolver::resolve(&self, request: &CredentialRequest) -> Result<Option<Credential>, String>` |  |
+| method | `CredentialResolver::resolve(&self, request: &CredentialRequest) -> Result<Option<Credential>, String>` | Resolve credentials for the given HTTPS `CredentialRequest`. |
 | fn | `pub fn with_credential_resolver<T>(resolver: Arc<dyn CredentialResolver>, operation: impl FnOnce() -> T) -> T` | Run `operation` with `resolver` answering the HTTPS Git remotes it connects to: template fetches, commit lookups and the `git` question's remote probe. The resolver applies on the calling thread until `operation` returns or unwinds. Operations on other threads, and code after this call, keep the behaviour without a resolver. An inner call replaces the resolver for its own operation. SSH and local remotes never consult it. While the resolver is in scope, curl's verbose output is off for the operation's HTTP connections, and a clone does not fetch a remote branch named `HEAD`, so that every connection consults the resolver. |
 | struct | `pub struct SshKey` | A public key that an SSH agent holds, for the SSH remotes of one operation, and the agent that holds it. |
 | struct | `pub struct SshKeyError(&'static str)` | The text given to `SshKey::parse` is not an SSH public key. |
@@ -909,72 +917,74 @@ Template addresses and immutable Git fetches.
 | method | `SshKey::algorithm(&self) -> &str` | The key type, such as `ssh-ed25519`. |
 | method | `SshKey::fingerprint(&self) -> String` | The SHA-256 fingerprint, as `ssh-keygen -l` prints it: `SHA256:` and the unpadded base64 digest. |
 | fn | `pub fn with_ssh_key<T>(key: SshKey, operation: impl FnOnce() -> T) -> T` | Run `operation` with every SSH connection it opens offering only `key`: template fetches, commit lookups and the `git` question's remote probe. The key applies on the calling thread until `operation` returns or unwinds. Operations on other threads, and code after this call, keep the behaviour without a key. An inner call replaces the key for its own operation. HTTPS and local remotes never use it. Before each SSH connection, Toha asks the agent for its keys. When the agent does not hold `key`, or cannot be reached, the connection fails with an error that names the key's type and fingerprint, and no other key is tried. Otherwise the connection runs the configured `ssh` program (`core.sshCommand`, `GIT_SSH_COMMAND` or `GIT_SSH`, else `ssh` on `PATH`) with the OpenSSH options `IdentitiesOnly=yes`, `IdentityFile` naming a file that holds the public key, and `IdentityAgent` naming the agent. Whether a remote is SSH is decided after Git's `url.<base>.insteadOf` rewrites. Before it connects, Toha runs that command with `ssh -G`. When the configuration it prints for the remote names another `IdentityFile`, or sets `IdentitiesOnly` or `IdentityAgent` otherwise, the connection fails with an error that names the setting and the key. The program must therefore accept OpenSSH options, including `-G`. |
-| type | `pub type Hosts = IndexMap<String, String>` |  |
-| enum | `pub enum Address` |  |
-| variant | `Address::Git {repo: String, reference: Option<String>, path: Option<String>,}` |  |
-| variant | `Address::Folder(PathBuf)` |  |
-| variant | `Address::Name(String)` |  |
-| enum | `pub enum RefKind` |  |
-| variant | `RefKind::Branch` |  |
-| variant | `RefKind::Tag` |  |
-| variant | `RefKind::Commit` |  |
-| variant | `RefKind::DefaultBranch` |  |
-| struct | `pub struct Fetched` |  |
-| field | `Fetched.commit: String` |  |
-| field | `Fetched.reference_kind: RefKind` |  |
-| enum | `pub enum SourceError` |  |
-| variant | `SourceError::Address(String)` |  |
-| variant | `SourceError::Io(PathBuf, #[source] std::io::Error)` |  |
-| variant | `SourceError::Git(String)` |  |
+| type | `pub type Hosts = IndexMap<String, String>` | Mapping from short host prefixes (such as `gh`) to base Git repository URLs. |
+| enum | `pub enum Address` | Parsed target specification for a template source or named lookup. |
+| variant | `Address::Git {repo: String, reference: Option<String>, path: Option<String>,}` | Remote or local Git repository with optional ref and subdirectory path. |
+| variant | `Address::Folder(PathBuf)` | Canonicalized local filesystem directory path. |
+| variant | `Address::Name(String)` | Unqualified template alias, short name, or formal name. |
+| enum | `pub enum RefKind` | Classification of the Git reference checked out during a fetch. |
+| variant | `RefKind::Branch` | Named Git branch. |
+| variant | `RefKind::Tag` | Named Git tag. |
+| variant | `RefKind::Commit` | Explicit commit hash. |
+| variant | `RefKind::DefaultBranch` | Repository's default branch when no reference was specified. |
+| struct | `pub struct Fetched` | Metadata describing a completed Git template fetch. |
+| field | `Fetched.commit: String` | Full 40-character hexadecimal commit hash checked out at `HEAD`. |
+| field | `Fetched.reference_kind: RefKind` | Kind of Git reference that was resolved. |
+| enum | `pub enum SourceError` | Errors returned while parsing template addresses or fetching Git sources. |
+| variant | `SourceError::Address(String)` | Input string or address could not be parsed or refused an inline password. |
+| variant | `SourceError::Io(PathBuf, #[source] std::io::Error)` | Filesystem I/O error with its associated path. |
+| variant | `SourceError::Git(String)` | Git operation failed while inspecting or cloning a repository. |
 | variant | `SourceError::Stopped` | The operation's stop signal fired. |
-| fn | `pub fn parse(arg: &str, hosts: &Hosts, cwd: &Path, home: &Path) -> Result<Address, SourceError>` |  |
-| method | `Address::formal_name(&self, hosts: &Hosts) -> String` |  |
+| fn | `pub fn parse(arg: &str, hosts: &Hosts, cwd: &Path, home: &Path) -> Result<Address, SourceError>` | Parse `arg` into a Git address, local folder path, or template name using `hosts`, `cwd`, and `home`. |
+| method | `Address::formal_name(&self, hosts: &Hosts) -> String` | Return the normalized formal template identifier for this address using `hosts`. |
 | fn | `pub fn without_userinfo(repo: &str) -> String` | A source suitable for durable registry and cache identifiers. |
 | const | `pub const PASSWORD_REFUSED: &str` | Why Toha refuses a git URL that holds a password. It names no part of the URL. |
 | fn | `pub fn has_password(url: &str) -> bool` | Whether the git URL `url` holds a password, as in `https://user:password@host/repo.git`. Toha refuses such a URL, as git does with `transfer.credentialsInUrl=die`, so a password never reaches a clone, a remote, a record or a message. A user name alone, as in `ssh://git@host/repo.git`, is accepted. |
-| fn | `pub fn cache_path(cache: &Path, address: &Address, hosts: &Hosts, commit: &str) -> PathBuf` |  |
-| fn | `pub fn install_key(formal: &str) -> String` |  |
+| fn | `pub fn cache_path(cache: &Path, address: &Address, hosts: &Hosts, commit: &str) -> PathBuf` | Return the cache directory path where `address` at `commit` is stored under `cache`. |
+| fn | `pub fn install_key(formal: &str) -> String` | Convert a formal template name into a filesystem-safe directory key. |
 | fn | `pub fn fetch(address: &Address, dest: &Path) -> Result<Fetched, SourceError>` | Clone `address` into `dest`, which must not exist, and check out the selected revision. Inside `with_stop_signal` the clone runs on a thread Toha starts, into a temporary folder beside `dest` that the thread owns, and is moved to `dest` once complete. A stopped fetch returns `SourceError::Stopped` at once, even while the remote sends nothing, and leaves `dest` absent. The abandoned clone keeps its thread, and its connection or process, until the remote acts, then removes its folder; see the limit in `with_stop_signal`. |
 
 ## `toha::staging`
 
+Staged interview persistence, canonical target identities, and replay.
+
 | Kind | Signature | Summary |
 | --- | --- | --- |
-| struct | `pub struct StagedRecord` |  |
-| field | `StagedRecord.template: String` |  |
-| field | `StagedRecord.commit: String` |  |
-| field | `StagedRecord.named: bool` |  |
-| field | `StagedRecord.now: String` |  |
-| field | `StagedRecord.submissions: Vec<IndexMap<String, Value>>` |  |
+| struct | `pub struct StagedRecord` | Persisted state of a staged interview or update, including answers and pinned context. |
+| field | `StagedRecord.template: String` | Formal name or identifier of the selected template. |
+| field | `StagedRecord.commit: String` | Resolved template revision or commit hash. |
+| field | `StagedRecord.named: bool` | Whether the template was resolved by registry or catalog name. |
+| field | `StagedRecord.now: String` | Serialized invocation timestamp fixed for replay. |
+| field | `StagedRecord.submissions: Vec<IndexMap<String, Value>>` | Accepted answer batches in submission order. |
 | field | `StagedRecord.base: Option<String>` | The serialized application selected for this update, or the baseline marker. Resume checks that the selected application still matches. |
 | field | `StagedRecord.reanswer: bool` | Whether the staged update re-asks every recorded answer. |
-| field | `StagedRecord.part_selection: crate::parts::Selection` |  |
+| field | `StagedRecord.part_selection: crate::parts::Selection` | Selected template parts and any base parts from a prior application. |
 | field | `StagedRecord.seed: Option<String>` | The seed target selected by `--like`. `seed_entry` copies its application so later changes to the live record do not change staged defaults. |
-| field | `StagedRecord.seed_entry: Option<Value>` |  |
+| field | `StagedRecord.seed_entry: Option<Value>` | Copied application entry for the `--like` seed so live changes do not alter staged defaults. |
 | method | `StagedRecord::acknowledge_downgrade(&mut self, change: &crate::VersionChange)` | Records consent to `change` when it is a downgrade; an upgrade, equal or unknown change needs none and clears any earlier acknowledgement. |
 | method | `StagedRecord::allows(&self, change: &crate::VersionChange) -> bool` | Whether this stage may proceed with `change`: it is not a downgrade, or the stage acknowledged exactly these two versions. |
-| enum | `pub enum StagingError` |  |
-| variant | `StagingError::Io(#[from] std::io::Error)` |  |
-| variant | `StagingError::Json(#[from] serde_json::Error)` |  |
-| variant | `StagingError::Replay(String)` |  |
-| variant | `StagingError::EnvironmentTrustRequired {reference: RenderOrigin}` | A stage need was analyzed but stage trust was not granted. The stage adapter maps only this admission fault; it carries the authored location and no captured value. |
+| enum | `pub enum StagingError` | Errors returned when canonicalizing targets or storing, loading, or replaying staged records. |
+| variant | `StagingError::Io(#[from] std::io::Error)` | Filesystem I/O failure. |
+| variant | `StagingError::Json(#[from] serde_json::Error)` | JSON serialization or deserialization failure. |
+| variant | `StagingError::Replay(String)` | Staged record mismatch or interview replay failure. |
+| variant | `StagingError::EnvironmentTrustRequired {reference: RenderOrigin,}` | A stage need was analyzed but stage trust was not granted. The stage adapter maps only this admission fault; it carries the authored location and no captured value. |
 | variant | `StagingError::EnvironmentAdmission {source: EnvironmentAdmissionError,}` | Any other environment-admission fault, retaining its typed source. |
 | fn | `pub fn stage_admission_error(error: EnvironmentAdmissionError) -> StagingError` | Maps an environment-admission fault to the stage command's typed error. Only a trust refusal becomes `StagingError::EnvironmentTrustRequired`; every other fault keeps its typed source under `StagingError::EnvironmentAdmission`. |
 | struct | `pub struct CanonicalTarget(PathBuf)` | A target identity produced only by `canonical_target`. Raw paths cannot enter identity-sensitive consumers: |
-| method | `CanonicalTarget::as_path(&self) -> &Path` |  |
-| fn | `pub fn canonical_target(path: &Path) -> Result<CanonicalTarget, StagingError>` |  |
-| struct | `pub struct Store` |  |
-| method | `Store::new(dir: PathBuf) -> Self` |  |
-| method | `Store::path_for(&self, target: &CanonicalTarget) -> PathBuf` |  |
-| method | `Store::load(&self, target: &CanonicalTarget) -> Result<Option<StagedRecord>, StagingError>` |  |
-| method | `Store::save(&self, target: &CanonicalTarget, record: &StagedRecord) -> Result<(), StagingError>` |  |
-| method | `Store::remove(&self, target: &CanonicalTarget) -> Result<bool, StagingError>` |  |
+| method | `CanonicalTarget::as_path(&self) -> &Path` | Return the canonical target path. |
+| fn | `pub fn canonical_target(path: &Path) -> Result<CanonicalTarget, StagingError>` | Resolve `path` to an absolute canonical target path using its deepest existing ancestor. |
+| struct | `pub struct Store` | Directory-backed store for persisting staged records keyed by `CanonicalTarget`. |
+| method | `Store::new(dir: PathBuf) -> Self` | Create a staged-record store rooted at `dir`. |
+| method | `Store::path_for(&self, target: &CanonicalTarget) -> PathBuf` | Return the storage file path for `target`. |
+| method | `Store::load(&self, target: &CanonicalTarget) -> Result<Option<StagedRecord>, StagingError>` | Load and validate the staged record for `target`, if one exists. |
+| method | `Store::save(&self, target: &CanonicalTarget, record: &StagedRecord) -> Result<(), StagingError>` | Atomically write `record` for `target` to the store. |
+| method | `Store::remove(&self, target: &CanonicalTarget) -> Result<bool, StagingError>` | Delete any staged record for `target`, returning whether one was removed. |
 | method | `StagedRecord::new(target: &CanonicalTarget, template: String, commit: String, named: bool, now: String, submissions: Vec<IndexMap<String, Value>>) -> Self` | Creates a legacy-projection record. Retained for existing crate callers; current invocations use `Self::new_with_context`. |
 | method | `StagedRecord::new_with_context(context: InvocationContext, commit: String, named: bool, now: String, submissions: Vec<IndexMap<String, Value>>) -> Self` | Creates a current record from a completed invocation context. The stored target and formal name are derived from the context; the versioned wire carries identity, host, execution, and the environment snapshot. |
 | method | `StagedRecord::invocation_context(&self, target: &CanonicalTarget) -> Result<InvocationContext, StagingError>` | Restores the invocation context from the versioned wire, validating the persisted target text against the producer-created carrier. A pre-context record restores a legacy context. |
-| method | `StagedRecord::replay<'a>(&self, template: &'a Template, target: &CanonicalTarget) -> Result<Interview<'a>, StagingError>` |  |
-| method | `StagedRecord::replay_with_defaults<'a>(&self, template: &'a Template, defaults: IndexMap<crate::Id, RawAnswer>, target: &CanonicalTarget) -> Result<Interview<'a>, StagingError>` |  |
-| method | `StagedRecord::replay_with_resolution<'a>(&self, template: &'a Template, resolution: Resolution, target: &CanonicalTarget) -> Result<Interview<'a>, StagingError>` |  |
+| method | `StagedRecord::replay<'a>(&self, template: &'a Template, target: &CanonicalTarget) -> Result<Interview<'a>, StagingError>` | Replay the staged interview from `template` with empty configured defaults. |
+| method | `StagedRecord::replay_with_defaults<'a>(&self, template: &'a Template, defaults: IndexMap<crate::Id, RawAnswer>, target: &CanonicalTarget) -> Result<Interview<'a>, StagingError>` | Replay the staged interview from `template` using the supplied `defaults`. |
+| method | `StagedRecord::replay_with_resolution<'a>(&self, template: &'a Template, resolution: Resolution, target: &CanonicalTarget) -> Result<Interview<'a>, StagingError>` | Replay the staged interview from `template` using resolved defaults in `resolution`. |
 | method | `StagedRecord::replay_with_seed<'a>(&self, template: &'a Template, resolution: Resolution, seed: Option<ApplicationSeed>, target: &CanonicalTarget) -> Result<Interview<'a>, StagingError>` | Replay a staged interview with the copied application seed layered over configured resolution through `Resolution::start_with_seed`. The caller folds `seed_entry` so resumed defaults match the staged run. With no seed this is byte-for-byte `Self::replay_with_resolution`. Any wrong-kind warning was already reported at stage time; resume discards it. |
 
 ## `toha::stop`
@@ -986,44 +996,46 @@ Run the operation inside `with_stop_signal` and call `StopSignal::stop` from any
 | Kind | Signature | Summary |
 | --- | --- | --- |
 | struct | `pub struct StopSignal(Arc<Inner>)` | A signal that stops the operations run inside `with_stop_signal`. Clones share one signal: `stop` on any clone stops every operation that holds one. A signal cannot be reset; give each operation a new one. |
-| method | `StopSignal::new() -> Self` |  |
+| method | `StopSignal::new() -> Self` | Create a new un-triggered `StopSignal`. |
 | method | `StopSignal::stop(&self)` | Stop every operation that holds this signal. Callable from any thread, any number of times. |
-| method | `StopSignal::is_stopped(&self) -> bool` |  |
+| method | `StopSignal::is_stopped(&self) -> bool` | Return whether `stop` has been called on this signal or any clone. |
 | fn | `pub fn with_stop_signal<T>(signal: StopSignal, operation: impl FnOnce() -> T) -> T` | Run `operation` so that `signal` can stop it: template fetches and commit lookups, document schema fetches while a template loads, the `git` question's remote probe, an apply and an update. The signal applies on the calling thread until `operation` returns or unwinds. Operations on other threads, and code after this call, keep the behaviour without a signal. An inner call replaces the signal for its own operation. Once the signal fires, the operation returns the `Stopped` variant of its error: `SourceError`, `ResolveError`, `CatalogError`, `UpdateError`, `ApplyError` or `MergeError`, carried by the errors that wrap them. A probe reports `RemoteState::Stopped`. A template load that the signal ended, such as while it fetched a document schema, fails with `LoadError::stopped` set. While a signal is in scope, a fetch and a probe run on a thread Toha starts, so that the calling thread can return while a remote holds the connection without answering. |
 
 ## `toha::template`
 
+Template manifest loading, validation, and compiled representation.
+
 | Kind | Signature | Summary |
 | --- | --- | --- |
-| struct | `pub struct Id(String)` |  |
-| method | `Id::parse(value: &str) -> Result<Self, String>` |  |
-| method | `Id::as_str(&self) -> &str` |  |
-| struct | `pub struct Template` |  |
-| field | `Template.name: String` |  |
-| field | `Template.description: Option<String>` |  |
-| field | `Template.source_dir: PathBuf` |  |
-| field | `Template.data: IndexMap<Id, Value>` |  |
-| field | `Template.interview: Vec<Node>` |  |
-| field | `Template.part_selection: crate::parts::Selection` |  |
-| field | `Template.root: PathBuf` |  |
+| struct | `pub struct Id(String)` | Validated lowercase ASCII identifier used for template keys, questions, and hooks. |
+| method | `Id::parse(value: &str) -> Result<Self, String>` | Parses and validates an identifier starting with `a-z` or `_` and containing only `a-z`, `0-9`, or `_`. |
+| method | `Id::as_str(&self) -> &str` | Returns the identifier as a string slice. |
+| struct | `pub struct Template` | Loaded and validated template definition ready to drive an interview and plan generation. |
+| field | `Template.name: String` | Human-readable template name from `template.yml`. |
+| field | `Template.description: Option<String>` | Optional description of the template from `template.yml`. |
+| field | `Template.source_dir: PathBuf` | Canonical path to the directory containing source files to copy or render. |
+| field | `Template.data: IndexMap<Id, Value>` | Static data entries declared under `data` in `template.yml`. |
+| field | `Template.interview: Vec<Node>` | Ordered interview nodes executed when gathering answers. |
+| field | `Template.part_selection: crate::parts::Selection` | Selected template parts applied during interview execution. |
+| field | `Template.root: PathBuf` | Canonical path to the template root directory. |
 | field | `Template.partials: Partials` | The single include-confinement owner for this template's file bodies, created once from the canonical `root`. It is retained so a source-tree body compiled during a later load step, and every stored `files:` body, resolves includes against the same root without a runtime loader. |
-| field | `Template.files: Vec<FileRule>` |  |
-| field | `Template.directories: Vec<DirectoryRule>` |  |
-| field | `Template.inject: Vec<InjectRule>` |  |
-| field | `Template.ignore: GlobSet` |  |
-| field | `Template.static_files: GlobSet` |  |
-| field | `Template.hooks: Vec<HookNode>` |  |
-| field | `Template.messages: ApplyMessages` |  |
+| field | `Template.files: Vec<FileRule>` | Dynamic `files` rules that generate output files per item in a sequence. |
+| field | `Template.directories: Vec<DirectoryRule>` | Explicit `directories` rules created during apply. |
+| field | `Template.inject: Vec<InjectRule>` | File modification rules from `inject` in `template.yml`. |
+| field | `Template.ignore: GlobSet` | Glob patterns matching source paths excluded from generation. |
+| field | `Template.static_files: GlobSet` | Glob patterns matching source files copied verbatim without Jinja rendering. |
+| field | `Template.hooks: Vec<HookNode>` | Top-level hooks executed during apply. |
+| field | `Template.messages: ApplyMessages` | Messages displayed before and after applying the template. |
 | field | `Template.requires: Vec<Requirement>` | The programs that must be on `PATH` before the interview starts, in declaration order. |
 | field | `Template.interview_hook_nodes: Vec<Value>` | Parsed, post-`!include`, pre-render interview hook node values, in interview order. The reviewable surface reads these, so any field — known or future — is covered without changing review code. |
 | field | `Template.top_hook_nodes: Vec<Value>` | Parsed, post-`!include`, pre-render top-level hook node values, in list order. |
 | field | `Template.render_program: Vec<SourceEntry>` | The retained, compiled source-tree render program, in deterministic walk order. Planning renders these; it does not reopen a Jinja source after admission. |
 | struct | `pub struct SourceEntry` | One compiled source-tree file: its relative path (as compiled path-segment templates) and its body, retained at load so planning renders without reopening the file. |
-| field | `SourceEntry.relative: PathBuf` |  |
-| field | `SourceEntry.source: PathBuf` |  |
-| field | `SourceEntry.segments: Vec<Tmpl>` |  |
-| field | `SourceEntry.body: SourceBody` |  |
-| enum | `pub enum SourceBody` |  |
+| field | `SourceEntry.relative: PathBuf` | Path relative to the template source directory. |
+| field | `SourceEntry.source: PathBuf` | Full path to the source file on disk. |
+| field | `SourceEntry.segments: Vec<Tmpl>` | Compiled path-segment templates used to compute the output path. |
+| field | `SourceEntry.body: SourceBody` | Compiled or static representation of the file contents. |
+| enum | `pub enum SourceBody` | Compiled representation of a source-tree file body. |
 | variant | `SourceBody::Static` | A static file, copied verbatim from its source path. |
 | variant | `SourceBody::Rendered(FileTmpl)` | A rendered body, compiled at load as an include-capable file body. |
 | variant | `SourceBody::NonUtf8` | A non-static, non-UTF-8 body. Planning surfaces the existing "add it to static" error without reopening the file. |
@@ -1031,133 +1043,133 @@ Run the operation inside `with_stop_signal` and call `StopSignal::stop` from any
 | method | `Template::admit_environment(&self, decision: EnvironmentDecision, source: &mut impl FixedEnvironmentSource) -> Result<EnvironmentSnapshot, EnvironmentAdmissionError>` | Combines the immutable render-program analysis with one caller decision, capturing the closed five-value environment snapshot exactly once when granted and never otherwise. |
 | method | `Template::reserves_context(&self) -> bool` | Whether this template reserves and exposes the seventeen context names. |
 | method | `Template::version(&self) -> Option<&crate::TemplateVersion>` | The declared template version, or `None` when `template.yml` declares none. A Git tag or commit never supplies one. |
-| method | `Template::question(&self, id: &Id) -> Option<&Question>` |  |
+| method | `Template::question(&self, id: &Id) -> Option<&Question>` | Returns the question with the given `id`, searching recursively into groups. |
 | method | `Template::part_question(&self) -> Option<&Question>` | The single, top-level question whose options name parts. |
-| method | `Template::selected_parts(&self, completed: &crate::Completed) -> Vec<String>` |  |
-| method | `Template::document_question_ids(&self) -> Vec<Id>` |  |
-| method | `Template::has_question_id(&self, id: &Id) -> bool` |  |
-| enum | `pub enum Node` |  |
-| variant | `Node::Question(Question)` |  |
-| variant | `Node::Computed(Computed)` |  |
-| variant | `Node::Group(Group)` |  |
-| variant | `Node::Message(Message)` |  |
-| variant | `Node::Hook(HookNode)` |  |
-| variant | `Node::Flow(FlowNode)` |  |
+| method | `Template::selected_parts(&self, completed: &crate::Completed) -> Vec<String>` | Returns the list of part names answered for the template's part question. |
+| method | `Template::document_question_ids(&self) -> Vec<Id>` | Returns the identifiers of all document-type questions in interview order. |
+| method | `Template::has_question_id(&self, id: &Id) -> bool` | Returns whether any question in the interview has the given `id`. |
+| enum | `pub enum Node` | A single node within a template's interview tree. |
+| variant | `Node::Question(Question)` | An interactive prompt that collects an answer. |
+| variant | `Node::Computed(Computed)` | A derived value computed from an expression without prompting. |
+| variant | `Node::Group(Group)` | A named group of child nodes sharing an optional `when` condition. |
+| variant | `Node::Message(Message)` | A rendered message emitted when reached during the interview. |
+| variant | `Node::Hook(HookNode)` | A command or script hook executed during the interview. |
+| variant | `Node::Flow(FlowNode)` | A flow-control directive that alters interview progression. |
 | struct | `pub struct FlowNode` | A control node: a peer of message/hook/computed. It has no id, records no answer, and fires once at its position when its `when` is true (or always, when `when` is absent). The action is declared data, never inferred. |
 | field | `FlowNode.when: Option<Expr>` | Reused `when`; `None` ⇒ always fires at its position. |
 | field | `FlowNode.label: Option<String>` | Optional diagnostic name; the node has no id. |
-| field | `FlowNode.action: FlowAction` |  |
-| enum | `pub enum FlowAction` |  |
+| field | `FlowNode.action: FlowAction` | Flow-control action performed when this node fires. |
+| enum | `pub enum FlowAction` | Control-flow action executed by a `FlowNode`. |
 | variant | `FlowAction::Stop` | End the interview: write no files, run no hooks. |
 | variant | `FlowAction::Abort` | Stop, and additionally remove the target's staged record. |
 | variant | `FlowAction::DryRun` | Complete normally but suppress the apply (plan only). |
-| variant | `FlowAction::Skip(SkipScope)` |  |
-| enum | `pub enum SkipScope` |  |
+| variant | `FlowAction::Skip(SkipScope)` | Skip remaining questions within the given scope. |
+| enum | `pub enum SkipScope` | Scope of questions skipped by a `FlowAction::Skip` directive. |
 | variant | `SkipScope::Rest` | Skip every remaining question in the interview. |
 | variant | `SkipScope::Group` | Skip the remaining siblings of the enclosing group; a load error at the top level, which names `{ skip: rest }`. |
-| struct | `pub struct Question` |  |
-| field | `Question.id: Id` |  |
-| field | `Question.prompt: Tmpl` |  |
-| field | `Question.description: Option<Tmpl>` |  |
-| field | `Question.placeholder: Option<Tmpl>` |  |
-| field | `Question.required: Typed<bool>` |  |
-| field | `Question.kind: QuestionKind` |  |
-| field | `Question.parts: bool` |  |
-| field | `Question.validate: Validate` |  |
-| field | `Question.format: Option<Expr>` |  |
-| field | `Question.when: Option<Expr>` |  |
-| enum | `pub enum QuestionKind` |  |
-| variant | `QuestionKind::Document {contract: crate::document::DocumentQuestion,}` |  |
-| variant | `QuestionKind::Text {default: Option<Tmpl>,}` |  |
-| variant | `QuestionKind::Multiline {default: Option<Tmpl>,}` |  |
+| struct | `pub struct Question` | Interactive prompt node definition in an interview. |
+| field | `Question.id: Id` | Unique identifier for this question and its answer. |
+| field | `Question.prompt: Tmpl` | Template for the prompt text shown to the user. |
+| field | `Question.description: Option<Tmpl>` | Optional template for descriptive help text. |
+| field | `Question.placeholder: Option<Tmpl>` | Optional template for input placeholder text. |
+| field | `Question.required: Typed<bool>` | Expression or literal determining whether an answer is required. |
+| field | `Question.kind: QuestionKind` | Question input type and type-specific configuration. |
+| field | `Question.parts: bool` | Whether this multiselect question selects template parts. |
+| field | `Question.validate: Validate` | Length and pattern validation constraints for the answer. |
+| field | `Question.format: Option<Expr>` | Optional expression applied to transform the accepted answer. |
+| field | `Question.when: Option<Expr>` | Optional guard expression controlling whether this question is asked. |
+| enum | `pub enum QuestionKind` | Kind-specific configuration for a `Question`. |
+| variant | `QuestionKind::Document {contract: crate::document::DocumentQuestion,}` | Structured JSON/YAML/TOML document validated against schemas. |
+| variant | `QuestionKind::Text {default: Option<Tmpl>,}` | Single-line text input. |
+| variant | `QuestionKind::Multiline {default: Option<Tmpl>,}` | Multi-line text input. |
 | variant | `QuestionKind::Git {default: Option<Tmpl>,}` | The target repository's remote URL. A reached `git` question makes the apply initialize the target as a git repository; a non-empty answer adds it as the `origin` remote. |
-| variant | `QuestionKind::Confirm {default: Option<Typed<bool>>,}` |  |
-| variant | `QuestionKind::Select {options: Typed<Vec<String>>, default: Option<Tmpl>,}` |  |
-| variant | `QuestionKind::MultiSelect {options: Typed<Vec<String>>, default: Option<Typed<Vec<String>>>,}` |  |
-| variant | `QuestionKind::TextLoop {default: Option<Typed<Vec<String>>>, min: Option<Typed<u32>>, max: Option<Typed<u32>>,}` |  |
-| struct | `pub struct Validate` |  |
-| field | `Validate.min: Option<Typed<u32>>` |  |
-| field | `Validate.max: Option<Typed<u32>>` |  |
-| field | `Validate.regex: Option<Regex>` |  |
-| struct | `pub struct Computed` |  |
-| field | `Computed.id: Id` |  |
-| field | `Computed.expr: Expr` |  |
-| field | `Computed.when: Option<Expr>` |  |
-| struct | `pub struct Group` |  |
-| field | `Group.name: Id` |  |
-| field | `Group.nodes: Vec<Node>` |  |
-| field | `Group.when: Option<Expr>` |  |
-| struct | `pub struct Message` |  |
-| field | `Message.text: Tmpl` |  |
-| field | `Message.when: Option<Expr>` |  |
-| struct | `pub struct HookNode` |  |
-| field | `HookNode.command: HookCommand` |  |
-| field | `HookNode.each: Option<Each>` |  |
-| field | `HookNode.when: Option<Expr>` |  |
+| variant | `QuestionKind::Confirm {default: Option<Typed<bool>>,}` | Boolean yes/no confirmation prompt. |
+| variant | `QuestionKind::Select {options: Typed<Vec<String>>, default: Option<Tmpl>,}` | Single-choice selection from a list of options. |
+| variant | `QuestionKind::MultiSelect {options: Typed<Vec<String>>, default: Option<Typed<Vec<String>>>,}` | Multi-choice selection from a list of options. |
+| variant | `QuestionKind::TextLoop {default: Option<Typed<Vec<String>>>, min: Option<Typed<u32>>, max: Option<Typed<u32>>,}` | Repeated single-line text input collecting a list of strings. |
+| struct | `pub struct Validate` | Validation bounds for question answers. |
+| field | `Validate.min: Option<Typed<u32>>` | Minimum character length (or minimum item count for multiselect). |
+| field | `Validate.max: Option<Typed<u32>>` | Maximum character length (or maximum item count for multiselect). |
+| field | `Validate.regex: Option<Regex>` | Regular expression that string answers must match. |
+| struct | `pub struct Computed` | Computed interview node evaluated from an expression without prompting. |
+| field | `Computed.id: Id` | Identifier under which the computed value is stored. |
+| field | `Computed.expr: Expr` | Expression evaluated to produce the value. |
+| field | `Computed.when: Option<Expr>` | Optional guard expression; when false, the computed answer is `None`. |
+| struct | `pub struct Group` | Named container of child interview nodes with an optional guard condition. |
+| field | `Group.name: Id` | Identifier for the group. |
+| field | `Group.nodes: Vec<Node>` | Child interview nodes contained in the group. |
+| field | `Group.when: Option<Expr>` | Optional guard expression; when false, child questions are skipped. |
+| struct | `pub struct Message` | Informational message node displayed when reached during an interview. |
+| field | `Message.text: Tmpl` | Template for the message text. |
+| field | `Message.when: Option<Expr>` | Optional guard expression controlling whether the message is emitted. |
+| struct | `pub struct HookNode` | External command or script hook declared in the interview or top-level `hooks`. |
+| field | `HookNode.command: HookCommand` | Program and working directory configuration for the hook. |
+| field | `HookNode.each: Option<Each>` | Optional iteration binding that runs the hook once per sequence item. |
+| field | `HookNode.when: Option<Expr>` | Optional guard expression controlling whether the hook runs. |
 | field | `HookNode.id: Option<Id>` | Opt-in result identity. `None` is a hook exactly as before this feature: it produces no readable result and is byte-identical in every path. |
 | field | `HookNode.capture: Capture` | The streams piped to Toha (and so readable), empty unless a stream is read. An uncaptured stream inherits the terminal as before. |
 | field | `HookNode.allow_failure: bool` | Literal opt-in; a nonzero exit is tolerated. Only ever true with a read `id` (text) or a read `status_id` (JSON). |
 | field | `HookNode.parse_json: bool` | `parse: json`: the parsed stdout is read directly at `id`; execution metadata moves to `status_id`. |
 | field | `HookNode.status_id: Option<Id>` | The author-declared name that carries `{exit_code, stdout, stderr, parsed}` for a `parse: json` hook. |
 | struct | `pub struct Capture` | The streams a hook pipes to Toha so a later surface can read them. An uncaptured stream inherits the terminal exactly as before this feature. |
-| field | `Capture.stdout: bool` |  |
-| field | `Capture.stderr: bool` |  |
-| struct | `pub struct HookCommand` |  |
-| field | `HookCommand.program: HookProgram` |  |
-| field | `HookCommand.cwd: Option<Tmpl>` |  |
-| enum | `pub enum HookProgram` |  |
-| variant | `HookProgram::Run(Vec<Tmpl>)` |  |
-| variant | `HookProgram::Script {path: PathBuf, args: Vec<Tmpl>}` |  |
-| struct | `pub struct FileRule` |  |
-| field | `FileRule.each: Each` |  |
-| field | `FileRule.source: PathBuf` |  |
-| field | `FileRule.path: Tmpl` |  |
-| field | `FileRule.when: Option<Expr>` |  |
+| field | `Capture.stdout: bool` | Whether standard output is captured into the hook result. |
+| field | `Capture.stderr: bool` | Whether standard error is captured into the hook result. |
+| struct | `pub struct HookCommand` | Command specification for a `HookNode`. |
+| field | `HookCommand.program: HookProgram` | Executable command or template-confined script to run. |
+| field | `HookCommand.cwd: Option<Tmpl>` | Optional template for the command's working directory. |
+| enum | `pub enum HookProgram` | Program invocation form for a `HookCommand`. |
+| variant | `HookProgram::Run(Vec<Tmpl>)` | Inline command and argument templates executed directly. |
+| variant | `HookProgram::Script {path: PathBuf, args: Vec<Tmpl>,}` | Executable script confined to the template root with argument templates. |
+| struct | `pub struct FileRule` | Rule generating one output file per item produced by an `each` expression. |
+| field | `FileRule.each: Each` | Sequence expression and loop variable binding. |
+| field | `FileRule.source: PathBuf` | Root-relative path to the source template file. |
+| field | `FileRule.path: Tmpl` | Template for the generated target file path. |
+| field | `FileRule.when: Option<Expr>` | Optional guard expression controlling whether the rule runs. |
 | field | `FileRule.body: Option<FileTmpl>` | The rule's source file body, compiled at load as an include-capable file body with the `each` binding in scope, so planning renders it and its selected partial closure without reopening any file. `None` only for a non-UTF-8 source, which planning surfaces on its existing read path. |
 | struct | `pub struct DirectoryRule` | An explicitly created directory, optionally repeated and conditional. |
-| field | `DirectoryRule.path: Tmpl` |  |
-| field | `DirectoryRule.each: Option<Each>` |  |
-| field | `DirectoryRule.when: Option<Expr>` |  |
+| field | `DirectoryRule.path: Tmpl` | Template for the directory path to create. |
+| field | `DirectoryRule.each: Option<Each>` | Optional iteration binding to create one directory per item. |
+| field | `DirectoryRule.when: Option<Expr>` | Optional guard expression controlling whether the directory is created. |
 | struct | `pub struct Each` | `<expression> as <name>`: each sequence item is bound to `binding` in turn. |
-| field | `Each.expr: Expr` |  |
-| field | `Each.binding: Id` |  |
+| field | `Each.expr: Expr` | Expression evaluated to a JSON array of items. |
+| field | `Each.binding: Id` | Variable name bound to each item in turn. |
 | method | `Each::contexts(&self, ctx: &std::collections::BTreeMap<String, Value>) -> Result<Vec<std::collections::BTreeMap<String, Value>>, String>` | One evaluation context per item, in item order, each holding the item under the binding name. |
 | enum | `pub enum InjectRule` | One `inject` rule: a visible managed region in a non-JSON text target, or a typed value at a path in a JSON-family target. Rendered into a `crate::inject::PlannedEdit` at plan time. |
-| variant | `InjectRule::Region(RegionRule)` |  |
-| variant | `InjectRule::Struct(StructRule)` |  |
+| variant | `InjectRule::Region(RegionRule)` | Visible managed-region injection into a text target file. |
+| variant | `InjectRule::Struct(StructRule)` | Typed value injection at a structured path in a JSON-family target file. |
 | struct | `pub struct RegionRule` | A visible-region rule. Its body comes from an inline `content` template or a `source` support file. The marker style is an explicit override or inferred from the target extension at plan time. |
-| field | `RegionRule.into: Tmpl` |  |
-| field | `RegionRule.region: crate::inject::RegionKey` |  |
-| field | `RegionRule.body: RegionBody` |  |
-| field | `RegionRule.anchor: Option<AnchorRule>` |  |
-| field | `RegionRule.marker: Option<crate::inject::MarkerStyle>` |  |
-| field | `RegionRule.create: bool` |  |
-| field | `RegionRule.when: Option<Expr>` |  |
-| enum | `pub enum RegionBody` |  |
-| variant | `RegionBody::Content(Tmpl)` |  |
-| variant | `RegionBody::Source {path: PathBuf, body: FileTmpl}` |  |
-| struct | `pub struct AnchorRule` |  |
-| field | `AnchorRule.after: Tmpl` |  |
-| field | `AnchorRule.occurrence: crate::inject::Occurrence` |  |
+| field | `RegionRule.into: Tmpl` | Template for the target file path. |
+| field | `RegionRule.region: crate::inject::RegionKey` | Identifier of the managed region within the target file. |
+| field | `RegionRule.body: RegionBody` | Inline template or source file providing the region content. |
+| field | `RegionRule.anchor: Option<AnchorRule>` | Optional anchor specifying where to insert a new region. |
+| field | `RegionRule.marker: Option<crate::inject::MarkerStyle>` | Explicit comment marker override, or `None` to infer from the target extension. |
+| field | `RegionRule.create: bool` | Whether to create the target file if it does not already exist. |
+| field | `RegionRule.when: Option<Expr>` | Optional guard expression controlling whether this injection runs. |
+| enum | `pub enum RegionBody` | Content source for a `RegionRule`. |
+| variant | `RegionBody::Content(Tmpl)` | Inline Jinja template string for the region body. |
+| variant | `RegionBody::Source {path: PathBuf, body: FileTmpl,}` | External file within the template root compiled as an include-capable body. |
+| struct | `pub struct AnchorRule` | Insertion anchor specifying where a new managed region is placed in a target file. |
+| field | `AnchorRule.after: Tmpl` | Template for the text pattern after which the region is inserted. |
+| field | `AnchorRule.occurrence: crate::inject::Occurrence` | Which match of `after` in the target file to anchor against. |
 | struct | `pub struct StructRule` | A structured JSON-family rule. `path` is parsed at load; `value` renders its string leaves at plan time and keeps every other JSON type. |
-| field | `StructRule.into: Tmpl` |  |
-| field | `StructRule.path: crate::inject::JsonPath` |  |
-| field | `StructRule.value: InjectValue` |  |
-| field | `StructRule.create: bool` |  |
-| field | `StructRule.when: Option<Expr>` |  |
+| field | `StructRule.into: Tmpl` | Template for the target JSON-family file path. |
+| field | `StructRule.path: crate::inject::JsonPath` | Parsed path within the target document where the value is injected. |
+| field | `StructRule.value: InjectValue` | Value tree whose string leaves are rendered at plan time. |
+| field | `StructRule.create: bool` | Whether to create the target file if it does not already exist. |
+| field | `StructRule.when: Option<Expr>` | Optional guard expression controlling whether this injection runs. |
 | enum | `pub enum InjectValue` | A JSON-compatible value whose string leaves are templates. Rendered to a `serde_json::Value` at plan time. |
-| variant | `InjectValue::Template(Tmpl)` |  |
-| variant | `InjectValue::Literal(Value)` |  |
-| variant | `InjectValue::Array(Vec<InjectValue>)` |  |
-| variant | `InjectValue::Object(Vec<(String, InjectValue)>)` |  |
-| struct | `pub struct ApplyMessages` |  |
-| field | `ApplyMessages.before_apply: Option<Tmpl>` |  |
-| field | `ApplyMessages.after_apply: Option<Tmpl>` |  |
-| struct | `pub struct Problem` |  |
-| field | `Problem.path: String` |  |
-| field | `Problem.message: String` |  |
-| struct | `pub struct LoadError` |  |
-| field | `LoadError.problems: Vec<Problem>` |  |
+| variant | `InjectValue::Template(Tmpl)` | String leaf compiled as a Jinja template. |
+| variant | `InjectValue::Literal(Value)` | Non-string JSON literal preserved verbatim. |
+| variant | `InjectValue::Array(Vec<InjectValue>)` | JSON array of nested `InjectValue` elements. |
+| variant | `InjectValue::Object(Vec<(String, InjectValue)>)` | JSON object of ordered key-value pairs. |
+| struct | `pub struct ApplyMessages` | Messages displayed before and after applying a template. |
+| field | `ApplyMessages.before_apply: Option<Tmpl>` | Optional message template shown before applying changes. |
+| field | `ApplyMessages.after_apply: Option<Tmpl>` | Optional message template shown after hooks and file writes finish. |
+| struct | `pub struct Problem` | Single validation or loading diagnostic tied to a template path. |
+| field | `Problem.path: String` | Location path within `template.yml` or the template tree where the problem occurred. |
+| field | `Problem.message: String` | Human-readable description of the problem. |
+| struct | `pub struct LoadError` | Error returned when loading or validating a template fails. |
+| field | `LoadError.problems: Vec<Problem>` | Collected validation and loading problems. |
 | field | `LoadError.stopped: bool` | The operation's stop signal fired before the load failed, such as while it fetched a document schema. When a fetch was interrupted, it is among `problems`. |
 | method | `Template::load(folder: &Path) -> Result<Self, LoadError>` | Loads a template in the current context mode: the seventeen reserved names collide with authored ids and resolve as available references. |
 | method | `Template::requirements(&self) -> Vec<Requirement>` | The programs that must be on `PATH` before the interview starts, in order: the declared `requires` entries, then `git` when the template has a `git` question and does not declare `git` itself. The pre-interview check reads this list, not the field. |
@@ -1182,7 +1194,7 @@ A template's declared release version and the comparison between an installed ap
 | variant | `VersionComparison::Upgrade` | The incoming version has higher precedence. |
 | variant | `VersionComparison::Downgrade` | The incoming version has lower precedence. |
 | struct | `pub struct VersionChange` | The installed and incoming declared versions of one application. An update or baseline that replaces an existing entry compares that entry's recorded version with the incoming declaration. A fresh apply and a first adoption have no installed version, so they compare as unknown. The library performs no terminal interaction: a caller inspects this value and decides whether to continue. |
-| method | `VersionChange::new(installed: Option<TemplateVersion>, incoming: Option<TemplateVersion>) -> Self` |  |
+| method | `VersionChange::new(installed: Option<TemplateVersion>, incoming: Option<TemplateVersion>) -> Self` | Creates a `VersionChange` comparing an optional `installed` version against an optional `incoming` version. |
 | method | `VersionChange::installed(&self) -> Option<&TemplateVersion>` | The version recorded by the application being replaced. |
 | method | `VersionChange::incoming(&self) -> Option<&TemplateVersion>` | The version the incoming template declares. |
 | method | `VersionChange::comparison(&self) -> VersionComparison` | The SemVer precedence relation of the pair; unknown when either side has no declared version. |
@@ -1194,20 +1206,20 @@ Seed defaults from an application of the same source, selected by target.
 
 | Kind | Signature | Summary |
 | --- | --- | --- |
-| enum | `pub enum LikeSelector` |  |
-| variant | `LikeSelector::Reference(String)` |  |
-| struct | `pub struct LikeSeed` |  |
-| field | `LikeSeed.engine: ApplicationSeed` |  |
-| field | `LikeSeed.id: String` |  |
-| field | `LikeSeed.label: String` |  |
-| field | `LikeSeed.entry: Value` |  |
-| enum | `pub enum LikeError` |  |
-| variant | `LikeError::NoProject` |  |
-| variant | `LikeError::Missing {name: String, target: String}` |  |
-| variant | `LikeError::Record(String)` |  |
-| fn | `pub fn candidates(project: &Project, source: &str) -> Result<Vec<Application>, ProjectError>` |  |
-| fn | `pub fn find_required(project: Option<&Project>, source: &str, target: &str) -> Result<Application, LikeError>` |  |
-| fn | `pub fn seed(application: &Application) -> LikeSeed` |  |
+| enum | `pub enum LikeSelector` | Selector identifying a prior application to seed defaults from. |
+| variant | `LikeSelector::Reference(String)` | Target path reference of the prior application. |
+| struct | `pub struct LikeSeed` | Seed defaults and metadata extracted from a prior application. |
+| field | `LikeSeed.engine: ApplicationSeed` | Seed answers and source label passed to the interview engine. |
+| field | `LikeSeed.id: String` | Canonical target string of the seed application. |
+| field | `LikeSeed.label: String` | Human-readable label combining the target and template source. |
+| field | `LikeSeed.entry: Value` | Serialized JSON representation of the seed application. |
+| enum | `pub enum LikeError` | Errors returned when locating a `--like` seed application. |
+| variant | `LikeError::NoProject` | Target is not inside a git repository. |
+| variant | `LikeError::Missing {name: String, target: String,}` | No recorded application matched `name` at `target`. |
+| variant | `LikeError::Record(String)` | Reading the project's applied record failed. |
+| fn | `pub fn candidates(project: &Project, source: &str) -> Result<Vec<Application>, ProjectError>` | List all recorded applications in `project` matching `source`. |
+| fn | `pub fn find_required(project: Option<&Project>, source: &str, target: &str) -> Result<Application, LikeError>` | Find the recorded application for `source` at `target`, or return a `LikeError`. |
+| fn | `pub fn seed(application: &Application) -> LikeSeed` | Build a `LikeSeed` from a recorded `Application`. |
 
 ## `toha::bundled`
 
@@ -1219,9 +1231,9 @@ The offline bundled demo template.
 | --- | --- | --- |
 | const | `pub const RESERVED: &str = "toha-demo"` | The one reserved resolution token and the demo's stable formal name. Distinct from the demo template's own short name (`name: demo`). |
 | struct | `pub struct BundledRow` | A read-only descriptor for the discoverability row (see D3). Not a registry entry; never consulted by resolution. |
-| field | `BundledRow.formal: &'static str` |  |
-| field | `BundledRow.short: &'static str` |  |
-| field | `BundledRow.trusted: bool` |  |
+| field | `BundledRow.formal: &'static str` | Reserved formal name of the bundled demo template. |
+| field | `BundledRow.short: &'static str` | Short name declared by the bundled demo template. |
+| field | `BundledRow.trusted: bool` | Always `false`, because the bundled demo carries no approval digest. |
 | fn | `pub fn listing_row() -> BundledRow` | The read-only row the unfiltered `templates list` presents for the bundled demo. Presentation only; resolution never consults it. |
 | fn | `pub fn commit() -> &'static str` | Content version of the embedded tree: lowercase sha256 hex (64 chars), derived once at runtime from the embedded bytes. Changes iff the demo content changes; a toha version bump that leaves the demo untouched keeps the same commit, so staged interviews still resume. Satisfies the registry commit pattern `^[0-9a-f]{40}([0-9a-f]{24})?$`. |
 | fn | `pub fn resolve(dirs: &crate::resolve::Paths) -> Result<ResolvedTemplate, ResolveError>` | Resolve the reserved demo on first run: materialize + describe. Called only after every registry layer returned `NotFound` for exactly `RESERVED`. |
@@ -1229,36 +1241,38 @@ The offline bundled demo template.
 
 ## `toha::resolve`
 
+Storage locations and template resolution across registries, Git remotes, and bundled assets.
+
 | Kind | Signature | Summary |
 | --- | --- | --- |
 | struct | `pub struct Paths` | Explicit Toha storage locations; callers also pass the resolution working directory. Git dependencies retain their supported process-global configuration lookup (including HOME/XDG Git config), the calling thread's HTTPS credential resolver (`crate::source::with_credential_resolver`) and SSH key (`crate::source::with_ssh_key`), and SSH executable lookup through PATH. Requirements and the default process hook runner also consult PATH. Applied-record operations retain the TOHA_RECORD override. These inputs do not provide process or environment isolation. |
-| field | `Paths.system_config: PathBuf` |  |
-| field | `Paths.user_config: PathBuf` |  |
-| field | `Paths.local_config_override: Option<PathBuf>` |  |
-| field | `Paths.system_data: PathBuf` |  |
-| field | `Paths.user_data: PathBuf` |  |
-| field | `Paths.cache: PathBuf` |  |
-| field | `Paths.state: PathBuf` |  |
-| field | `Paths.home: PathBuf` |  |
-| method | `Paths::config_paths(&self) -> crate::config::ConfigPaths` |  |
-| struct | `pub struct ResolvedTemplate` |  |
-| field | `ResolvedTemplate.formal_name: String` |  |
-| field | `ResolvedTemplate.commit: String` |  |
-| field | `ResolvedTemplate.folder: PathBuf` |  |
+| field | `Paths.system_config: PathBuf` | Path to the system configuration file. |
+| field | `Paths.user_config: PathBuf` | Path to the user configuration file. |
+| field | `Paths.local_config_override: Option<PathBuf>` | Optional explicit path overriding the project-local configuration file. |
+| field | `Paths.system_data: PathBuf` | Directory containing system-wide registry data. |
+| field | `Paths.user_data: PathBuf` | Directory containing user registry data and cloned repositories. |
+| field | `Paths.cache: PathBuf` | Cache directory for fetched template revisions. |
+| field | `Paths.state: PathBuf` | State directory for staged interviews. |
+| field | `Paths.home: PathBuf` | User home directory used for tilde (`~`) expansion. |
+| method | `Paths::config_paths(&self) -> crate::config::ConfigPaths` | Project these paths into a `ConfigPaths` value for loading configuration. |
+| struct | `pub struct ResolvedTemplate` | Resolved template location, revision identity, and registry trust metadata. |
+| field | `ResolvedTemplate.formal_name: String` | Canonical formal name of the resolved template. |
+| field | `ResolvedTemplate.commit: String` | Resolved Git commit hash, content digest, or empty string for an unversioned folder. |
+| field | `ResolvedTemplate.folder: PathBuf` | Local directory containing the resolved template files. |
 | field | `ResolvedTemplate.approval: Option<ReviewDigest>` | The approved executable-surface digest for a template resolved by name from a writable registry, or `None` for an address, folder, or local template, which run hooks only through `--trust`. |
-| field | `ResolvedTemplate.named: bool` |  |
+| field | `ResolvedTemplate.named: bool` | Whether the template was resolved as a named registry entry rather than a direct path or address. |
 | field | `ResolvedTemplate.aliases: Vec<String>` | Effective aliases of the selected named registry entry, in registry order; empty for a folder, direct Git, or bundled selection. |
 | field | `ResolvedTemplate.source: Option<String>` | The selected named entry's source; `None` when the selection has no registry entry. |
-| enum | `pub enum ResolveError` |  |
-| variant | `ResolveError::Error(String)` |  |
-| variant | `ResolveError::NotFound(String)` |  |
-| variant | `ResolveError::StaleRevision {message: String,}` |  |
-| variant | `ResolveError::Ambiguous {name: String, matches: Vec<String>,}` |  |
+| enum | `pub enum ResolveError` | Errors returned while loading configuration/registries or resolving a template. |
+| variant | `ResolveError::Error(String)` | General resolution error message. |
+| variant | `ResolveError::NotFound(String)` | No installed or bundled template matched the given name. |
+| variant | `ResolveError::StaleRevision {message: String,}` | Cached or resumed revision does not match the recorded commit or bundled digest. |
+| variant | `ResolveError::Ambiguous {name: String, matches: Vec<String>,}` | Short name matched multiple installed templates. |
 | variant | `ResolveError::Stopped` | The operation's stop signal fired during a fetch. |
-| fn | `pub fn load_context(dirs: &self::Paths, cwd: &Path) -> Result<(Config, Registry, Vec<String>), ResolveError>` |  |
-| fn | `pub fn resolve_template(arg: &str, config: &Config, registry: &Registry, dirs: &self::Paths, cwd: &Path) -> Result<ResolvedTemplate, ResolveError>` |  |
+| fn | `pub fn load_context(dirs: &self::Paths, cwd: &Path) -> Result<(Config, Registry, Vec<String>), ResolveError>` | Load layered configuration, merged registries, discovered templates, and local-alias warnings. |
+| fn | `pub fn resolve_template(arg: &str, config: &Config, registry: &Registry, dirs: &self::Paths, cwd: &Path) -> Result<ResolvedTemplate, ResolveError>` | Resolve a template argument (folder path, Git address, alias, short name, or formal name). |
 | fn | `pub fn formal_name(arg: &str, config: &Config, registry: &Registry, dirs: &self::Paths, cwd: &Path) -> Result<String, ResolveError>` | The formal name a `<TEMPLATE>` argument resolves to, without fetching it. |
-| fn | `pub fn resume_template(formal: &str, commit: &str, named: bool, config: &Config, registry: &Registry, dirs: &self::Paths, cwd: &Path) -> Result<ResolvedTemplate, ResolveError>` |  |
+| fn | `pub fn resume_template(formal: &str, commit: &str, named: bool, config: &Config, registry: &Registry, dirs: &self::Paths, cwd: &Path) -> Result<ResolvedTemplate, ResolveError>` | Resume a previously resolved template at `formal` and `commit`, verifying or re-fetching as needed. |
 | fn | `pub fn applied_revision(formal: &str, commit: &str) -> Result<crate::applied::Revision, crate::applied::RecordError>` | Interpret the selected template revision without treating content as Git. |
 | fn | `pub fn resume_application_template(formal: &str, revision: &crate::applied::Revision, config: &Config, registry: &Registry, dirs: &self::Paths, cwd: &Path) -> Result<ResolvedTemplate, ResolveError>` | Resume a content application only through a content-aware source resolver. |
 
@@ -1268,52 +1282,54 @@ Installed-template transactions shared by embedded callers and the command line.
 
 | Kind | Signature | Summary |
 | --- | --- | --- |
-| enum | `pub enum Event` |  |
-| variant | `Event::Added(String)` |  |
-| variant | `Event::SharedShortName {name: String, formal: String,}` |  |
-| variant | `Event::Pinned(String)` |  |
-| variant | `Event::Updated(String)` |  |
-| variant | `Event::ApprovalLapsed(String)` |  |
-| variant | `Event::Removed(String)` |  |
-| variant | `Event::AliasRemoved(String)` |  |
-| variant | `Event::AliasAdded {alias: String, formal: String,}` |  |
-| variant | `Event::AliasShadowsShortName(String)` |  |
-| variant | `Event::Trusted {formal: String, already: bool, surface: Option<crate::HookSurface>,}` |  |
-| variant | `Event::Untrusted {formal: String, already: bool,}` |  |
-| struct | `pub struct ListedTemplate` |  |
-| field | `ListedTemplate.listed: registry::Listed` |  |
-| field | `ListedTemplate.trusted: bool` |  |
-| struct | `pub struct Listing` |  |
-| field | `Listing.entries: Vec<ListedTemplate>` |  |
-| field | `Listing.bundled: Option<bundled::BundledRow>` |  |
-| enum | `pub enum CatalogError` |  |
-| variant | `CatalogError::Error(String)` |  |
-| variant | `CatalogError::UserOnly(String)` |  |
-| variant | `CatalogError::AddressRequired {name: String, folder_exists: bool,}` |  |
-| variant | `CatalogError::AliasMultiple {alias: String, addresses: Vec<String>,}` |  |
-| variant | `CatalogError::AliasInUse {template: String, alias: String, removable: bool,}` |  |
-| variant | `CatalogError::Surface {formal: String, error: crate::ReviewError,}` |  |
-| variant | `CatalogError::Ambiguous {name: String, matches: Vec<String>,}` |  |
+| enum | `pub enum Event` | Outcomes emitted by catalog operations for caller reporting. |
+| variant | `Event::Added(String)` | A template with the given formal name was added to the user registry. |
+| variant | `Event::SharedShortName {name: String, formal: String,}` | Multiple installed templates share the same short name. |
+| variant | `Event::Pinned(String)` | A template pinned to a tag or commit was skipped during update. |
+| variant | `Event::Updated(String)` | An installed Git template was updated to a newer commit. |
+| variant | `Event::ApprovalLapsed(String)` | An updated template's executable surface changed, invalidating its prior approval. |
+| variant | `Event::Removed(String)` | A template with the given formal name was removed from the user registry. |
+| variant | `Event::AliasRemoved(String)` | An alias was removed from the user registry. |
+| variant | `Event::AliasAdded {alias: String, formal: String,}` | An alias was added to an entry in the user registry. |
+| variant | `Event::AliasShadowsShortName(String)` | A newly added alias matches another template's short name. |
+| variant | `Event::Trusted {formal: String, already: bool, surface: Option<crate::HookSurface>,}` | A template's executable surface was approved (or was already trusted). |
+| variant | `Event::Untrusted {formal: String, already: bool,}` | Approval for a template's hooks was revoked (or was already revoked). |
+| struct | `pub struct ListedTemplate` | A registry entry paired with its live executable-surface trust status. |
+| field | `ListedTemplate.listed: registry::Listed` | Merged registry entry details. |
+| field | `ListedTemplate.trusted: bool` | Whether the entry's stored approval matches its live executable surface. |
+| struct | `pub struct Listing` | Result of listing installed templates and the optional fallback bundled demo row. |
+| field | `Listing.entries: Vec<ListedTemplate>` | Listed template entries matching the requested layer filter. |
+| field | `Listing.bundled: Option<bundled::BundledRow>` | Read-only descriptor for the bundled demo when unfiltered and not shadowed by a registry entry. |
+| enum | `pub enum CatalogError` | Errors returned by catalog management operations. |
+| variant | `CatalogError::Error(String)` | General catalog error message. |
+| variant | `CatalogError::UserOnly(String)` | Operation attempted on a template not present in the writable user registry. |
+| variant | `CatalogError::AddressRequired {name: String, folder_exists: bool,}` | Bare template name could not be installed without a full source address. |
+| variant | `CatalogError::AliasMultiple {alias: String, addresses: Vec<String>,}` | Adding an alias failed because the source address expanded to multiple templates. |
+| variant | `CatalogError::AliasInUse {template: String, alias: String, removable: bool,}` | Requested alias is already registered to another template or formal name. |
+| variant | `CatalogError::Surface {formal: String, error: crate::ReviewError,}` | Failed to inspect the executable hook surface of a template during `trust`. |
+| variant | `CatalogError::Ambiguous {name: String, matches: Vec<String>,}` | Short name matched multiple installed templates. |
 | variant | `CatalogError::Stopped` | The operation's stop signal fired during a fetch, or, in `add` and `trust`, while a template load fetched a document schema. `list` and `update`'s trust check report a stopped load as not trusted, as they report any load failure. |
 | struct | `pub struct Catalog` | Installed templates and the writable user registry, loaded from explicit paths. |
-| field | `Catalog.warnings: Vec<String>` |  |
-| method | `Catalog::load(dirs: Dirs, cwd: &Path) -> Result<Self, CatalogError>` |  |
-| fn | `pub fn add(ctx: &Catalog, address: &str, alias: Option<String>, trust: bool, cwd: &Path) -> Result<Vec<Event>, CatalogError>` |  |
-| fn | `pub fn list(ctx: &Catalog, filter: Option<Layer>) -> Result<Listing, CatalogError>` |  |
-| fn | `pub fn update(ctx: &Catalog, template: Option<String>) -> Result<Vec<Event>, CatalogError>` |  |
-| fn | `pub fn remove(ctx: &Catalog, template: &str) -> Result<Vec<Event>, CatalogError>` |  |
+| field | `Catalog.warnings: Vec<String>` | Non-fatal warnings collected while loading configuration and registries. |
+| method | `Catalog::load(dirs: Dirs, cwd: &Path) -> Result<Self, CatalogError>` | Load configuration, registry layers, and discovered templates using `dirs` and `cwd`. |
+| fn | `pub fn add(ctx: &Catalog, address: &str, alias: Option<String>, trust: bool, cwd: &Path) -> Result<Vec<Event>, CatalogError>` | Install one or more templates from `address` into the user registry, optionally adding `alias` or recording trust. |
+| fn | `pub fn list(ctx: &Catalog, filter: Option<Layer>) -> Result<Listing, CatalogError>` | List installed templates, optionally filtered to a specific registry `Layer`. |
+| fn | `pub fn update(ctx: &Catalog, template: Option<String>) -> Result<Vec<Event>, CatalogError>` | Fetch updates for one or all Git templates in the user registry, skipping pinned refs. |
+| fn | `pub fn remove(ctx: &Catalog, template: &str) -> Result<Vec<Event>, CatalogError>` | Remove `template` from the user registry and delete its cloned repository if no longer referenced. |
 | fn | `pub fn trust(ctx: &Catalog, name: &str) -> Result<Vec<Event>, CatalogError>` | Approve the current installed executable surface of an installed template. Reads only the installed folder — never fetches, reclones, or moves the commit — and writes the approval to the user registry alone. |
 | fn | `pub fn untrust(ctx: &Catalog, name: &str) -> Result<Vec<Event>, CatalogError>` | Revoke approval of an installed template's hooks. Reads nothing on disk, so it cannot fail on the installed surface; it clears the approval and persists a denial so a lower registry layer's approval cannot reappear. |
-| fn | `pub fn remove_alias(ctx: &Catalog, alias: &str) -> Result<Vec<Event>, CatalogError>` |  |
-| fn | `pub fn add_alias(ctx: &Catalog, template: &str, alias: &str) -> Result<Vec<Event>, CatalogError>` |  |
+| fn | `pub fn remove_alias(ctx: &Catalog, alias: &str) -> Result<Vec<Event>, CatalogError>` | Remove `alias` from whichever template declares it in the user registry. |
+| fn | `pub fn add_alias(ctx: &Catalog, template: &str, alias: &str) -> Result<Vec<Event>, CatalogError>` | Add `alias` to an installed user-registry `template` if it is valid and unused. |
 
 ## `toha::assets`
 
+Embedded agent skill assets and metadata.
+
 | Kind | Signature | Summary |
 | --- | --- | --- |
-| struct | `pub struct Metadata` |  |
-| field | `Metadata.name: String` |  |
-| field | `Metadata.description: String` |  |
+| struct | `pub struct Metadata` | Frontmatter metadata parsed from an embedded skill's `SKILL.md`. |
+| field | `Metadata.name: String` | Skill identifier matching its embedded directory name. |
+| field | `Metadata.description: String` | Short description of when to use the skill. |
 | fn | `pub fn read(name: &str, path: &Path) -> Result<&'static [u8], String>` | Read embedded agent guidance without terminal output or configuration. |
 | fn | `pub fn list() -> Result<Vec<Metadata>, String>` | List the embedded guidance metadata in stable name order. |
 | fn | `pub fn export(name: &str, destination: &Path) -> Result<(), String>` | Export one embedded skill with existing containment and create-new semantics. |
@@ -1325,68 +1341,68 @@ Shared application preparation, owned interview replay and plan/application boun
 | Kind | Signature | Summary |
 | --- | --- | --- |
 | fn | `pub fn configuration_warnings(formal_name: &str, template: &Template, config: &crate::config::Config) -> Result<Vec<String>, OperationError>` | Warnings from the same configured-default resolution used by session replay. |
-| fn | `pub fn admit_parts(template: &mut Template, mut parts: crate::parts::Selection, prior: Option<&serde_json::Value>, supplied: &crate::RawAnswers) -> Result<(), String>` |  |
-| fn | `pub fn admitted_documents(template: &Template) -> indexmap::IndexMap<String, serde_json::Value>` |  |
-| fn | `pub fn save_document_answers(template: &Template, saved: &mut StagedRecord)` |  |
-| fn | `pub fn recorded_answers(saved: &StagedRecord) -> crate::RawAnswers` |  |
-| fn | `pub fn prepare_staged_documents(template: &mut Template, target: &Path, input: &[PathBuf], incoming: &crate::RawAnswers, saved: &mut StagedRecord) -> Result<(), crate::document::PrepareError>` |  |
-| fn | `pub fn effective_trust(trust: bool, resolved: &ResolvedTemplate, template: &Template) -> bool` |  |
-| fn | `pub fn invocation_context(target: &CanonicalTarget, resolved: &ResolvedTemplate, template: &Template, decision: EnvironmentDecision, host: HostFacts, execution: ExecutionFacts, source: &mut impl FixedEnvironmentSource) -> Result<InvocationContext, OperationError>` |  |
+| fn | `pub fn admit_parts(template: &mut Template, mut parts: crate::parts::Selection, prior: Option<&serde_json::Value>, supplied: &crate::RawAnswers) -> Result<(), String>` | Validate and attach part selections to `template`, preserving any prior base parts. |
+| fn | `pub fn admitted_documents(template: &Template) -> indexmap::IndexMap<String, serde_json::Value>` | Collect already-admitted document question values keyed by question id. |
+| fn | `pub fn save_document_answers(template: &Template, saved: &mut StagedRecord)` | Write admitted document question answers into `saved` submissions. |
+| fn | `pub fn recorded_answers(saved: &StagedRecord) -> crate::RawAnswers` | Flatten all submissions in `saved` into a `RawAnswers` map. |
+| fn | `pub fn prepare_staged_documents(template: &mut Template, target: &Path, input: &[PathBuf], incoming: &crate::RawAnswers, saved: &mut StagedRecord) -> Result<(), crate::document::PrepareError>` | Admit staged document inputs and persist their answers in `saved`. |
+| fn | `pub fn effective_trust(trust: bool, resolved: &ResolvedTemplate, template: &Template) -> bool` | Return whether hooks and environment access are trusted explicitly or via stored approval. |
+| fn | `pub fn invocation_context(target: &CanonicalTarget, resolved: &ResolvedTemplate, template: &Template, decision: EnvironmentDecision, host: HostFacts, execution: ExecutionFacts, source: &mut impl FixedEnvironmentSource) -> Result<InvocationContext, OperationError>` | Admit environment access and construct an `InvocationContext` for a template run. |
 | fn | `pub fn prepare_record(template: &mut Template, resolved: &ResolvedTemplate, context: InvocationContext, now: &jiff::ZonedDateTime, parts: crate::parts::Selection, answers: &RawAnswers, seed: Option<&crate::application_seed::LikeSeed>) -> Result<StagedRecord, String>` | Admit parts and freeze the already admitted documents and optional seed in an owned record. Drivers can perform their input/prompt admission first without duplicating replay state construction. |
-| enum | `pub enum SeedError` |  |
-| variant | `SeedError::MissingCopy` |  |
-| variant | `SeedError::WrongSource` |  |
-| variant | `SeedError::WrongTarget` |  |
-| variant | `SeedError::Record(#[from] crate::applied::RecordError)` |  |
-| fn | `pub fn pinned_seed(saved: &StagedRecord, source: &str) -> Result<Option<crate::interview::ApplicationSeed>, SeedError>` |  |
-| enum | `pub enum OperationError` |  |
-| variant | `OperationError::Context(#[from] crate::context::ContextError)` |  |
-| variant | `OperationError::Input(String)` |  |
-| variant | `OperationError::Parts(String)` |  |
-| variant | `OperationError::Seed(#[from] SeedError)` |  |
-| variant | `OperationError::Resolve(#[from] crate::resolve::ResolveError)` |  |
-| variant | `OperationError::Load(#[from] crate::LoadError)` |  |
-| variant | `OperationError::Staging(#[from] crate::staging::StagingError)` |  |
-| variant | `OperationError::Document(#[from] crate::document::PrepareError)` |  |
-| variant | `OperationError::Evaluation(#[from] crate::EvalError)` |  |
-| variant | `OperationError::Plan(#[from] crate::PlanError)` |  |
-| variant | `OperationError::Record(#[from] crate::applied::RecordError)` |  |
-| variant | `OperationError::Requirements(#[from] crate::MissingRequirements)` |  |
-| variant | `OperationError::Apply(#[source] Box<crate::ApplyError>)` |  |
+| enum | `pub enum SeedError` | Errors returned when validating a copied seed application in a staged record. |
+| variant | `SeedError::MissingCopy` | Staged record names a seed target without copying its application entry. |
+| variant | `SeedError::WrongSource` | Copied seed application belongs to a different template source. |
+| variant | `SeedError::WrongTarget` | Copied seed application belongs to a different target path. |
+| variant | `SeedError::Record(#[from] crate::applied::RecordError)` | Parsing the copied seed application failed. |
+| fn | `pub fn pinned_seed(saved: &StagedRecord, source: &str) -> Result<Option<crate::interview::ApplicationSeed>, SeedError>` | Reconstruct the pinned `ApplicationSeed` from a staged record's copied seed entry. |
+| enum | `pub enum OperationError` | Errors produced by shared session preparation, replay, planning, and application. |
+| variant | `OperationError::Context(#[from] crate::context::ContextError)` | Invocation context validation failed. |
+| variant | `OperationError::Input(String)` | Caller input or state transition was invalid. |
+| variant | `OperationError::Parts(String)` | Part selection admission failed. |
+| variant | `OperationError::Seed(#[from] SeedError)` | Pinned application seed validation failed. |
+| variant | `OperationError::Resolve(#[from] crate::resolve::ResolveError)` | Template resolution failed. |
+| variant | `OperationError::Load(#[from] crate::LoadError)` | Loading the template failed. |
+| variant | `OperationError::Staging(#[from] crate::staging::StagingError)` | Reading, writing, or replaying staged state failed. |
+| variant | `OperationError::Document(#[from] crate::document::PrepareError)` | Document question admission failed. |
+| variant | `OperationError::Evaluation(#[from] crate::EvalError)` | Template expression or interview evaluation failed. |
+| variant | `OperationError::Plan(#[from] crate::PlanError)` | Building the apply plan failed. |
+| variant | `OperationError::Record(#[from] crate::applied::RecordError)` | Reading or updating the applied record failed. |
+| variant | `OperationError::Requirements(#[from] crate::MissingRequirements)` | Template requirements were not met. |
+| variant | `OperationError::Apply(#[source] Box<crate::ApplyError>)` | Applying the plan to the target failed. |
 | enum | `pub enum SessionState` | An owned response: question errors retain their question ids. No Pending escapes a request. |
-| variant | `SessionState::Asking {document: serde_json::Value, rejections: crate::Rejections,}` |  |
-| variant | `SessionState::Completed(Completed)` |  |
-| variant | `SessionState::Ended(crate::Ended)` |  |
+| variant | `SessionState::Asking {document: serde_json::Value, rejections: crate::Rejections,}` | Interview is awaiting answers for the next batch. |
+| variant | `SessionState::Completed(Completed)` | Interview completed and is ready to plan or apply. |
+| variant | `SessionState::Ended(crate::Ended)` | Interview terminated early via a flow end or abort. |
 | struct | `pub struct Session` | A loaded request. Persist/return `record`, then drop this value between requests. Reconstruct with `resume` so the template revision, context and admitted documents stay pinned. |
-| field | `Session.template: Template` |  |
-| field | `Session.resolved: ResolvedTemplate` |  |
-| field | `Session.record: StagedRecord` |  |
-| field | `Session.target: CanonicalTarget` |  |
+| field | `Session.template: Template` | Loaded template for this session. |
+| field | `Session.resolved: ResolvedTemplate` | Resolved template identity and location. |
+| field | `Session.record: StagedRecord` | Staged record tracking submissions and pinned metadata. |
+| field | `Session.target: CanonicalTarget` | Canonical target directory for the application. |
 | method | `Session::start(template: Template, resolved: ResolvedTemplate, target: CanonicalTarget, context: InvocationContext, now: jiff::ZonedDateTime, config: crate::config::Config, parts: crate::parts::Selection, inputs: &[PathBuf], admission_answers: &RawAnswers, seed: Option<crate::application_seed::LikeSeed>) -> Result<Self, OperationError>` | Start a new in-memory application. Host inputs and storage admission belong to the caller. The same record can be persisted through Store or carried by a stateless request protocol. `admission_answers` admit document values and part selection only. Call `answer` or `answer_all` to submit interview answers. Use `Preparation` before capturing environment values. |
 | method | `Session::resume(record: StagedRecord, target: CanonicalTarget, paths: &crate::resolve::Paths, config: crate::config::Config, registry: &crate::registry::Registry, cwd: &Path) -> Result<Self, OperationError>` | Reload a request using its exact recorded revision and admitted document values. |
 | method | `Session::replay(&self) -> Result<Interview<'_>, OperationError>` | Rebuild the pure engine for this request. Existing legacy record replay remains supported. |
 | method | `Session::seed_warnings(&self) -> Result<Vec<String>, OperationError>` | Wrong-kind application defaults omitted by the shared replay engine. Report once on a fresh application; configured-default warnings are returned separately by `warnings`. |
-| method | `Session::warnings(&self) -> Result<Vec<String>, OperationError>` |  |
-| method | `Session::state(&self) -> Result<SessionState, OperationError>` |  |
+| method | `Session::warnings(&self) -> Result<Vec<String>, OperationError>` | Return configuration warnings from resolving preset and template defaults. |
+| method | `Session::state(&self) -> Result<SessionState, OperationError>` | Compute the current protocol `SessionState` for this session. |
 | method | `Session::answer(&mut self, answers: RawAnswers) -> Result<SessionState, OperationError>` | Accept one batch. A rejected batch returns typed per-question errors and changes no record. |
 | method | `Session::admit_documents(&mut self, inputs: &[PathBuf], incoming: &RawAnswers) -> Result<(), OperationError>` | Admit document inputs after callers have checked a reconstructed session's state. Reconstruction itself never reads new input files. |
 | method | `Session::persist(&self, store: &Store) -> Result<(), OperationError>` | Persist accepted progress; an accepted abort consumes the stage without recording its batch. |
 | method | `Session::answer_all(&mut self, answers: RawAnswers) -> Result<SessionState, OperationError>` | Drive a noninteractive whole answer map through the existing headless validator. |
-| method | `Session::plan(&self, completed: &Completed) -> Result<Plan, OperationError>` |  |
+| method | `Session::plan(&self, completed: &Completed) -> Result<Plan, OperationError>` | Build an apply `Plan` from a completed interview in this session. |
 | method | `Session::apply(&self, completed: &Completed, options: ApplyOptions, dry_run: bool, runner: &dyn crate::hook::HookRunner, store: Option<&Store>) -> Result<ApplicationResult, OperationError>` | Plan/preview/apply through the same engine and caller runner. Store cleanup occurs only after a successful write. |
 | method | `Session::apply_plan(&self, plan: Plan, options: ApplyOptions, runner: &dyn crate::hook::HookRunner, store: Option<&Store>, report: &mut dyn FnMut(&crate::TargetPath)) -> Result<Applied, OperationError>` | Apply an already inspected plan with caller-owned progress presentation. |
-| enum | `pub enum ApplicationResult` |  |
-| variant | `ApplicationResult::Planned(Plan)` |  |
-| variant | `ApplicationResult::Applied(Applied)` |  |
-| fn | `pub fn build_plan(template: &Template, completed: &Completed, target: &CanonicalTarget, formal: &str, commit: &str) -> Result<Plan, OperationError>` |  |
+| enum | `pub enum ApplicationResult` | Outcome of `Session::apply`, either a dry-run plan or a written application. |
+| variant | `ApplicationResult::Planned(Plan)` | Dry-run plan produced without modifying the target. |
+| variant | `ApplicationResult::Applied(Applied)` | Application result after running the plan. |
+| fn | `pub fn build_plan(template: &Template, completed: &Completed, target: &CanonicalTarget, formal: &str, commit: &str) -> Result<Plan, OperationError>` | Validate context alignment, build a `Plan`, and record the template identity. |
 | fn | `pub fn classify_paths(plan: &Plan, target: &CanonicalTarget, force: bool) -> Result<Vec<crate::protocol::PlannedPath>, crate::ApplyError>` | Classifies each planned write against the target's current bytes before any write: `create`/`overwrite`/`conflict` for a whole-file rule, `inject`/ `update` for an edit (by whether the region or value is present), carrying the region key or JSON path an edit governs. A whole-file rule that a path also edits keeps its create/overwrite action; the edit folds into the generated image and is not classified against the not-yet-written target. An unchanged edit is omitted, as it writes nothing. |
 | struct | `pub struct Preparation` | A template whose requirements and document inputs have been admitted before environment access. |
-| field | `Preparation.template: Template` |  |
-| field | `Preparation.resolved: ResolvedTemplate` |  |
-| field | `Preparation.target: CanonicalTarget` |  |
-| method | `Preparation::new(mut template: Template, resolved: ResolvedTemplate, target: CanonicalTarget, inputs: &[PathBuf], admission_answers: &RawAnswers) -> Result<Self, OperationError>` |  |
-| method | `Preparation::context(&self, decision: EnvironmentDecision, host: HostFacts, execution: ExecutionFacts, source: &mut impl FixedEnvironmentSource) -> Result<InvocationContext, OperationError>` |  |
-| method | `Preparation::start(self, context: InvocationContext, now: jiff::ZonedDateTime, config: crate::config::Config, parts: crate::parts::Selection, admission_answers: &RawAnswers, seed: Option<crate::application_seed::LikeSeed>) -> Result<Session, OperationError>` |  |
+| field | `Preparation.template: Template` | Loaded template with admitted requirements and documents. |
+| field | `Preparation.resolved: ResolvedTemplate` | Resolved template metadata. |
+| field | `Preparation.target: CanonicalTarget` | Canonical target directory. |
+| method | `Preparation::new(mut template: Template, resolved: ResolvedTemplate, target: CanonicalTarget, inputs: &[PathBuf], admission_answers: &RawAnswers) -> Result<Self, OperationError>` | Check template requirements and admit document inputs before environment capture. |
+| method | `Preparation::context(&self, decision: EnvironmentDecision, host: HostFacts, execution: ExecutionFacts, source: &mut impl FixedEnvironmentSource) -> Result<InvocationContext, OperationError>` | Admit environment access and construct an `InvocationContext` for this preparation. |
+| method | `Preparation::start(self, context: InvocationContext, now: jiff::ZonedDateTime, config: crate::config::Config, parts: crate::parts::Selection, admission_answers: &RawAnswers, seed: Option<crate::application_seed::LikeSeed>) -> Result<Session, OperationError>` | Consume this preparation and start a `Session` with the provided context and inputs. |
 
 ## `toha::updates`
 
@@ -1396,87 +1412,87 @@ Prepared template upgrades with explicit host inputs and an injected hook runner
 | --- | --- | --- |
 | struct | `pub struct UpdateOptions` | Choices for one update apply or preview. Never stored in a staged record. |
 | field | `UpdateOptions.force: bool` | Explicitly replace a drifted managed region in this invocation. |
-| field | `UpdateOptions.dry_run: bool` |  |
+| field | `UpdateOptions.dry_run: bool` | Preview the merge without writing files or updating the applied record. |
 | enum | `pub enum UpdateBase` | The base an update merges from. |
 | variant | `UpdateBase::Update` | The application matching this source and target. |
 | variant | `UpdateBase::Baseline` | An empty base: the whole render is merged, three-way against nothing. |
-| enum | `pub enum UpdateError` |  |
-| variant | `UpdateError::Admission(Box<crate::operations::OperationError>)` |  |
-| variant | `UpdateError::WithWarnings {warnings: Vec<String>, source: Box<UpdateError>,}` |  |
-| variant | `UpdateError::Error(String)` |  |
-| variant | `UpdateError::Resolve(crate::resolve::ResolveError)` |  |
-| variant | `UpdateError::Requirements(crate::MissingRequirements)` |  |
-| variant | `UpdateError::Project(crate::applied::ProjectError)` |  |
-| variant | `UpdateError::NotGit` |  |
-| variant | `UpdateError::DirtyTarget` |  |
-| variant | `UpdateError::StaleApplication` |  |
+| enum | `pub enum UpdateError` | Errors returned while preparing, resuming, or validating an update. |
+| variant | `UpdateError::Admission(Box<crate::operations::OperationError>)` | Environment admission or context assembly failed. |
+| variant | `UpdateError::WithWarnings {warnings: Vec<String>, source: Box<UpdateError>,}` | An update error paired with configuration warnings collected before failure. |
+| variant | `UpdateError::Error(String)` | Generic update preparation or replay error. |
+| variant | `UpdateError::Resolve(crate::resolve::ResolveError)` | Template resolution failed. |
+| variant | `UpdateError::Requirements(crate::MissingRequirements)` | One or more template requirements were not satisfied. |
+| variant | `UpdateError::Project(crate::applied::ProjectError)` | Opening or inspecting the target git project failed. |
+| variant | `UpdateError::NotGit` | Target directory is not inside a git repository. |
+| variant | `UpdateError::DirtyTarget` | Target repository has uncommitted changes. |
+| variant | `UpdateError::StaleApplication` | Recorded application entry changed after staging. |
 | variant | `UpdateError::StaleBaseline` | The installed entry a staged baseline pinned, or its absence, no longer matches the record. |
-| variant | `UpdateError::InvalidApplication` |  |
-| variant | `UpdateError::Base {template: String, revision: crate::applied::Revision, reason: String,}` |  |
+| variant | `UpdateError::InvalidApplication` | Staged application JSON payload could not be parsed. |
+| variant | `UpdateError::Base {template: String, revision: crate::applied::Revision, reason: String,}` | Restoring or rendering the historical merge base failed. |
 | variant | `UpdateError::VersionMismatch {record: String, revision: crate::applied::Revision, recorded: Option<String>, declared: Option<String>,}` | The entry's recorded template version differs from the declaration at its recorded revision, so its merge base cannot be trusted. |
 | variant | `UpdateError::Stopped` | The operation's stop signal fired while the update was prepared: while its template or merge base was fetched or loaded, which can fetch document schemas, or its merge base rendered. |
-| struct | `pub struct Environment<'a, S: crate::context::FixedEnvironmentSource>` |  |
-| field | `Environment.config: &'a crate::config::Config` |  |
-| field | `Environment.registry: &'a crate::registry::Registry` |  |
-| field | `Environment.cwd: &'a Path` |  |
-| field | `Environment.now: jiff::ZonedDateTime` |  |
-| field | `Environment.host: crate::context::HostFacts` |  |
-| field | `Environment.is_admin: bool` |  |
-| field | `Environment.source: &'a mut S` |  |
+| struct | `pub struct Environment<'a, S: crate::context::FixedEnvironmentSource>` | Host configuration, clock, privilege, and environment inputs for an update. |
+| field | `Environment.config: &'a crate::config::Config` | Loaded Toha configuration. |
+| field | `Environment.registry: &'a crate::registry::Registry` | Template registry used to resolve template names. |
+| field | `Environment.cwd: &'a Path` | Working directory used when resolving relative template paths. |
+| field | `Environment.now: jiff::ZonedDateTime` | Invocation timestamp used when rendering fresh templates. |
+| field | `Environment.host: crate::context::HostFacts` | Captured host platform facts. |
+| field | `Environment.is_admin: bool` | Whether the caller runs with administrative privileges. |
+| field | `Environment.source: &'a mut S` | Source used to capture fixed environment values when admitted. |
 | struct | `pub struct Prepared` | The shared pieces after resolving the base and template: project, merge base, selected revision, render context, recorded submissions and trust grant. It retains a thread-local Git handle; construct and consume it in one worker. |
-| field | `Prepared.project: Project` |  |
-| field | `Prepared.merge_base: Base` |  |
-| field | `Prepared.base_application: Option<Application>` |  |
-| field | `Prepared.resolved: ResolvedTemplate` |  |
-| field | `Prepared.template: Template` |  |
-| field | `Prepared.now: jiff::ZonedDateTime` |  |
-| field | `Prepared.context: InvocationContext` |  |
-| field | `Prepared.configured_defaults: RawAnswers` |  |
-| field | `Prepared.recorded: Vec<IndexMap<Id, RawAnswer>>` |  |
-| field | `Prepared.trusted: bool` |  |
-| field | `Prepared.warnings: Vec<String>` |  |
+| field | `Prepared.project: Project` | Open git project containing the target. |
+| field | `Prepared.merge_base: Base` | Restored merge base for the three-way merge. |
+| field | `Prepared.base_application: Option<Application>` | Base application being updated, or `None` for a baseline run. |
+| field | `Prepared.resolved: ResolvedTemplate` | Resolved incoming template location and identity. |
+| field | `Prepared.template: Template` | Loaded incoming template. |
+| field | `Prepared.now: jiff::ZonedDateTime` | Timestamp used for rendering the update. |
+| field | `Prepared.context: InvocationContext` | Invocation context projected into template evaluation. |
+| field | `Prepared.configured_defaults: RawAnswers` | Flattened defaults resolved from presets and template configuration. |
+| field | `Prepared.recorded: Vec<IndexMap<Id, RawAnswer>>` | Recorded answer submissions from the base application. |
+| field | `Prepared.trusted: bool` | Whether hooks and environment access are trusted for this run. |
+| field | `Prepared.warnings: Vec<String>` | Configuration warnings produced while resolving defaults. |
 | enum | `pub enum PrepareMode` | Open the project, resolve the base application and template, enforce the update preconditions and identity (17), and build the render context and trust grant. Shared by the one-shot update route and the staged update flow. How `prepare` grants the environment and computes trust: an `apply` merges now; a `stage` captures the grant for later batches. |
-| variant | `PrepareMode::Apply` |  |
-| variant | `PrepareMode::Stage` |  |
-| fn | `pub fn prepare(base: &UpdateBase, template: &str, target: &crate::staging::CanonicalTarget, dirs: &Dirs, trust: bool, mode: PrepareMode, interactive: bool, environment: &mut Environment<impl crate::context::FixedEnvironmentSource>) -> Result<Prepared, UpdateError>` |  |
+| variant | `PrepareMode::Apply` | One-shot update that evaluates effective trust immediately. |
+| variant | `PrepareMode::Stage` | Staged update that carries or requires an explicit stage trust grant. |
+| fn | `pub fn prepare(base: &UpdateBase, template: &str, target: &crate::staging::CanonicalTarget, dirs: &Dirs, trust: bool, mode: PrepareMode, interactive: bool, environment: &mut Environment<impl crate::context::FixedEnvironmentSource>) -> Result<Prepared, UpdateError>` | Open the project, resolve the base and template, and build a prepared update. |
 | struct | `pub struct Preparation` | Resolved update inputs with the merge base, requirements and configured defaults admitted. Construct this before acquiring fallible clock or environment inputs. Like `Prepared`, it retains a request-local Git handle and must stay inside its blocking worker. |
-| method | `Preparation::new(base: &UpdateBase, template: &str, target: &crate::staging::CanonicalTarget, dirs: &Dirs, config: &crate::config::Config, registry: &crate::registry::Registry, cwd: &Path) -> Result<Self, UpdateError>` |  |
+| method | `Preparation::new(base: &UpdateBase, template: &str, target: &crate::staging::CanonicalTarget, dirs: &Dirs, config: &crate::config::Config, registry: &crate::registry::Registry, cwd: &Path) -> Result<Self, UpdateError>` | Resolve the project, merge base, template, and configured defaults before capturing environment values. |
 | method | `Preparation::version_change(&self) -> VersionChange` | The installed entry's recorded version and the incoming declaration. Inspect it before `Self::finish` to apply a downgrade policy; the library itself never asks. |
-| method | `Preparation::finish(self, trust: bool, mode: PrepareMode, interactive: bool, environment: &mut Environment<impl crate::context::FixedEnvironmentSource>) -> Result<Prepared, UpdateError>` |  |
+| method | `Preparation::finish(self, trust: bool, mode: PrepareMode, interactive: bool, environment: &mut Environment<impl crate::context::FixedEnvironmentSource>) -> Result<Prepared, UpdateError>` | Capture environment inputs, enforce trust, and finish preparing the update. |
 | fn | `pub fn resume_prepared(saved: &StagedRecord, base: &UpdateBase, target: &crate::staging::CanonicalTarget, dirs: &Dirs, trust: bool, environment: &mut Environment<impl crate::context::FixedEnvironmentSource>) -> Result<Prepared, UpdateError>` | Restore the pieces a staged-update resume needs from its record: reopen the project, re-resolve the template and base application, restore the identity- bearing context (not rebuilt), and recompute the trust grant for the apply. The target's cleanliness is re-checked so a merge never runs on a dirty tree. |
 | struct | `pub struct ResumeAdmission` | Repository and pinned application admitted before other host inputs are acquired. |
-| fn | `pub fn admit_resume(saved: &StagedRecord, base: &UpdateBase, target: &crate::staging::CanonicalTarget) -> Result<ResumeAdmission, UpdateError>` |  |
-| fn | `pub fn resume_admitted(admission: ResumeAdmission, saved: &StagedRecord, target: &crate::staging::CanonicalTarget, dirs: &Dirs, trust: bool, environment: &mut Environment<impl crate::context::FixedEnvironmentSource>) -> Result<Prepared, UpdateError>` |  |
+| fn | `pub fn admit_resume(saved: &StagedRecord, base: &UpdateBase, target: &crate::staging::CanonicalTarget) -> Result<ResumeAdmission, UpdateError>` | Open the target project and verify that the pinned application or baseline still matches. |
+| fn | `pub fn resume_admitted(admission: ResumeAdmission, saved: &StagedRecord, target: &crate::staging::CanonicalTarget, dirs: &Dirs, trust: bool, environment: &mut Environment<impl crate::context::FixedEnvironmentSource>) -> Result<Prepared, UpdateError>` | Reconstruct a `Prepared` update from a previously admitted staged record. |
 | fn | `pub fn to_raw_staged(stored: &[IndexMap<String, Value>]) -> Result<Vec<IndexMap<Id, RawAnswer>>, String>` | A staged record's stored submissions as the interview's raw answers. |
 | fn | `pub fn effective_dry_run(dry_run: bool, completed: &crate::Completed) -> bool` | Whether an update route's merge is a dry run: the invocation's `--dry-run` composes with a completed interview's own `flow: dry-run` disposition by union, either suppresses the write, matching the scripted and agent-apply routes (`main.rs`'s `scripted_completed` and fresh-apply resume). |
 | method | `Prepared::version_change(&self) -> VersionChange` | The replaced entry's recorded version and the incoming declaration. |
-| method | `Prepared::finish(self, target: &crate::staging::CanonicalTarget, completed: &crate::Completed, dry_run: bool, runner: &dyn crate::hook::HookRunner) -> Result<(Merged, UpdateReport), MergeError>` | Preview or apply using the caller's runner. Flow dry-run always wins over a write request. |
+| method | `Prepared::finish(self, target: &crate::staging::CanonicalTarget, completed: &crate::Completed, dry_run: bool, runner: &dyn crate::hook::HookRunner) -> Result<(Merged, UpdateReport), MergeError>` | Preview or apply using the caller's runner. Flow dry-run always wins over a write request. Capture environment inputs, enforce trust, and finish preparing the update. |
 | method | `Prepared::finish_with_options(self, target: &crate::staging::CanonicalTarget, completed: &crate::Completed, options: UpdateOptions, runner: &dyn crate::hook::HookRunner) -> Result<(Merged, UpdateReport), MergeError>` | Preview or apply with an explicit, invocation-local region force choice. |
 | const | `pub const BASELINE_MARKER: &str = "@baseline"` | The baseline marker is distinct from a serialized application object. |
 | fn | `pub fn is_staged_update(saved: &StagedRecord) -> bool` | Whether a staged record is an update (it carries a base). |
 | fn | `pub fn stored_base(base: &UpdateBase, base_application: Option<&Application>) -> String` | The stored base value for a staged record: the copied application, or the baseline marker. |
-| fn | `pub fn base_of(saved: &StagedRecord) -> Result<UpdateBase, String>` |  |
+| fn | `pub fn base_of(saved: &StagedRecord) -> Result<UpdateBase, String>` | Parse the staged base field into an `UpdateBase` variant. |
 | type | `pub type Submissions = Vec<IndexMap<Id, RawAnswer>>` | The interview's raw submissions, in batch order. |
 | fn | `pub fn to_stored(submissions: Vec<IndexMap<Id, RawAnswer>>) -> Vec<IndexMap<String, Value>>` | The interview's raw submissions as the string-keyed maps a record stores. |
 | fn | `pub fn record(prep: &Prepared, base: &str, reanswer: bool, submissions: Vec<IndexMap<Id, RawAnswer>>) -> StagedRecord` | Build the staged record for an update from `prep`, the base value, the `reanswer` flag, and the submissions accepted so far. |
 | struct | `pub struct UpdateSession` | One request's Git-bound operation. It is not `Send` with the current Git features. Move owned `StagedRecord` inputs into a blocking worker, construct and consume this operation there, and return its `Send` record/response across the worker boundary. Serialize `record` and rebuild through `resume` for each subsequent request. |
-| field | `UpdateSession.prepared: Prepared` |  |
-| field | `UpdateSession.record: StagedRecord` |  |
-| field | `UpdateSession.target: crate::staging::CanonicalTarget` |  |
-| enum | `pub enum SessionError` |  |
-| variant | `SessionError::Update(#[from] UpdateError)` |  |
-| variant | `SessionError::Operation(#[from] crate::operations::OperationError)` |  |
-| variant | `SessionError::Staging(#[from] crate::staging::StagingError)` |  |
-| variant | `SessionError::Merge(#[from] MergeError)` |  |
-| variant | `SessionError::Evaluation(#[from] crate::EvalError)` |  |
+| field | `UpdateSession.prepared: Prepared` | Prepared update state and template. |
+| field | `UpdateSession.record: StagedRecord` | Staged update record persisted across requests. |
+| field | `UpdateSession.target: crate::staging::CanonicalTarget` | Canonical path to the target directory. |
+| enum | `pub enum SessionError` | Errors returned when starting, resuming, answering, or applying an `UpdateSession`. |
+| variant | `SessionError::Update(#[from] UpdateError)` | Update preparation or resume error. |
+| variant | `SessionError::Operation(#[from] crate::operations::OperationError)` | Shared session operation error. |
+| variant | `SessionError::Staging(#[from] crate::staging::StagingError)` | Staged record persistence or replay error. |
+| variant | `SessionError::Merge(#[from] MergeError)` | Three-way merge or write error. |
+| variant | `SessionError::Evaluation(#[from] crate::EvalError)` | Template or interview evaluation error. |
 | method | `UpdateSession::start(mut prepared: Prepared, target: crate::staging::CanonicalTarget, base: UpdateBase, reanswer: bool, parts: crate::parts::Selection, inputs: &[std::path::PathBuf], overrides: &RawAnswers) -> Result<Self, SessionError>` | Admit current document inputs and parts, then submit `overrides` together with the recorded answers. The owned record retains initial overrides, including rejected values, so state and structured rejections survive reconstruction. Accepted submissions and any flow end are retained. Unlike `crate::operations::Session::start`'s admission-only answers, these values also answer the update interview. Use `Self::state` before acquiring more input or applying; an ended interview must not be applied. |
-| method | `UpdateSession::resume(record: StagedRecord, target: crate::staging::CanonicalTarget, paths: &Dirs, trust: bool, environment: &mut Environment<impl crate::context::FixedEnvironmentSource>) -> Result<Self, SessionError>` |  |
+| method | `UpdateSession::resume(record: StagedRecord, target: crate::staging::CanonicalTarget, paths: &Dirs, trust: bool, environment: &mut Environment<impl crate::context::FixedEnvironmentSource>) -> Result<Self, SessionError>` | Reload a staged update session from its persisted record and environment. |
 | method | `UpdateSession::from_prepared(mut prepared: Prepared, record: StagedRecord, target: crate::staging::CanonicalTarget) -> Result<Self, SessionError>` | Attach an admitted replay record to the matching prepared operation without new file reads. |
-| method | `UpdateSession::admit_documents(&mut self, inputs: &[std::path::PathBuf], incoming: &RawAnswers) -> Result<(), SessionError>` |  |
+| method | `UpdateSession::admit_documents(&mut self, inputs: &[std::path::PathBuf], incoming: &RawAnswers) -> Result<(), SessionError>` | Admit document inputs for unanswered questions in the active update session. |
 | method | `UpdateSession::persist(&mut self, store: &crate::staging::Store) -> Result<(), SessionError>` | Save replay-normalized accepted progress. Refusal/preview retain the record; an end consumes it. |
-| method | `UpdateSession::replay(&self) -> Result<crate::applied::UpdateDrive<'_>, SessionError>` |  |
-| method | `UpdateSession::state(&self) -> Result<crate::operations::SessionState, SessionError>` |  |
-| method | `UpdateSession::answer(&mut self, answers: RawAnswers) -> Result<crate::operations::SessionState, SessionError>` |  |
+| method | `UpdateSession::replay(&self) -> Result<crate::applied::UpdateDrive<'_>, SessionError>` | Replay the staged update interview from recorded and staged submissions. |
+| method | `UpdateSession::state(&self) -> Result<crate::operations::SessionState, SessionError>` | Compute the current protocol session state for this update. |
+| method | `UpdateSession::answer(&mut self, answers: RawAnswers) -> Result<crate::operations::SessionState, SessionError>` | Submit answers for the current pending batch and advance the update interview. |
 | method | `UpdateSession::apply(self, completed: &crate::Completed, dry_run: bool, runner: &dyn crate::hook::HookRunner, store: Option<&crate::staging::Store>) -> Result<(Merged, UpdateReport), SessionError>` | Consume the loaded request while leaving its persisted record intact on preview/refusal/failure. |
 | method | `UpdateSession::apply_with_options(self, completed: &crate::Completed, options: UpdateOptions, runner: &dyn crate::hook::HookRunner, store: Option<&crate::staging::Store>) -> Result<(Merged, UpdateReport), SessionError>` | Apply or preview with a force choice for this request only. Trust and persisted interview progress do not authorize replacement of region drift. |
 | fn | `pub fn open_project(target: &crate::staging::CanonicalTarget) -> Result<Project, UpdateError>` | Check repository/record cleanliness before resolving other run inputs. |

@@ -13,83 +13,153 @@ additionalProperties: false
 required: [$schema, applications]
 properties:
   $schema:
+    description: Immutable URI identifying applied record schema line 1.
     const: https://wyrd.foo/toha/schemas/applied-record/1
   applications:
+    description: Recorded template applications in this repository.
     type: array
     items:
       $ref: '#/$defs/application'
 $defs:
   path:
+    description: Normalized repository-relative POSIX file path without leading slashes, drive letters, `.`, `..`, or `.git` segments.
     type: string
     minLength: 1
     pattern: '^(?!/)(?!.*\\)(?!.*(?:^|/)[a-zA-Z]:)(?!.*(?:^|/)(?:\.{1,2}|\.git)(?:/|$))(?!.*//)(?!.*\/$).+$'
   blob:
+    description: Lowercase hex Git blob object id (40-character SHA-1 or 64-character SHA-256).
     type: string
     pattern: '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
   ownership:
+    description: How a template application owns a recorded file path, either as a whole file (`toha` or `hook`) or via bounded injections (`edit`).
     oneOf:
       - type: object
         additionalProperties: false
         required: [origin, blob, mode]
         properties:
-          origin: {enum: [toha, hook]}
-          blob: {$ref: '#/$defs/blob'}
-          mode: {enum: ['100644', '100755', '120000']}
+          origin:
+            description: Producer of the whole file (`toha` for rendered output or `hook` for a post-apply hook).
+            enum: [toha, hook]
+          blob:
+            description: Git blob object id of the recorded file content.
+            $ref: '#/$defs/blob'
+          mode:
+            description: Git file mode (`100644` regular file, `100755` executable, or `120000` symlink).
+            enum: ['100644', '100755', '120000']
       - type: object
         additionalProperties: false
         required: [origin, regions, values]
         properties:
-          origin: {const: edit}
+          origin:
+            description: Marks a path owned only through bounded injections rather than as a whole file (`edit`).
+            const: edit
           regions:
+            description: Region keys injected into the file by this application.
             type: array
             uniqueItems: true
             items: {type: string, minLength: 1}
           values:
+            description: JSON paths injected into the file by this application.
             type: array
             uniqueItems: true
             items: {type: string, minLength: 1}
   context:
+    description: Reserved `toha_*` context values captured when the application rendered.
     type: object
     additionalProperties: false
     properties:
-      toha_target_name: {type: string}
-      toha_template_source: {type: [string, 'null']}
-      toha_template_aliases: {type: array, items: {type: string}}
-      toha_host_os: {type: string}
-      toha_host_arch: {type: string}
-      toha_host_os_name: {type: [string, 'null']}
-      toha_host_os_id: {type: [string, 'null']}
-      toha_host_os_id_like: {type: array, items: {type: string}}
-      toha_is_admin: {type: boolean}
-      toha_is_interactive: {type: boolean}
-      toha_env_user: {type: [string, 'null']}
-      toha_env_hostname: {type: [string, 'null']}
-      toha_env_editor: {type: [string, 'null']}
-      toha_env_shell: {type: [string, 'null']}
-      toha_env_visual: {type: [string, 'null']}
+      toha_target_name:
+        description: Final path component of the target directory at render time.
+        type: string
+      toha_template_source:
+        description: Registry source string of the selected template, or `null` when not selected from a registry.
+        type: [string, 'null']
+      toha_template_aliases:
+        description: Effective registry aliases of the selected template at render time.
+        type: array
+        items: {type: string}
+      toha_host_os:
+        description: Host operating system name from Rust's target vocabulary.
+        type: string
+      toha_host_arch:
+        description: Host CPU architecture from Rust's target vocabulary.
+        type: string
+      toha_host_os_name:
+        description: Host Linux `/etc/os-release` `NAME` value, or `null` when unavailable.
+        type: [string, 'null']
+      toha_host_os_id:
+        description: Host Linux `/etc/os-release` `ID` value, or `null` when unavailable.
+        type: [string, 'null']
+      toha_host_os_id_like:
+        description: Host Linux `/etc/os-release` `ID_LIKE` tokens, or an empty list when unavailable.
+        type: array
+        items: {type: string}
+      toha_is_admin:
+        description: Whether the apply ran with effective administrative authority.
+        type: boolean
+      toha_is_interactive:
+        description: Whether the originating driver could prompt interactively.
+        type: boolean
+      toha_env_user:
+        description: Captured host user name (`USER` or `USERNAME`), or `null` when unavailable or untrusted.
+        type: [string, 'null']
+      toha_env_hostname:
+        description: Captured host name, or `null` when unavailable or untrusted.
+        type: [string, 'null']
+      toha_env_editor:
+        description: Captured `EDITOR` environment variable, or `null` when unavailable or untrusted.
+        type: [string, 'null']
+      toha_env_shell:
+        description: Captured `SHELL` environment variable, or `null` when unavailable or untrusted.
+        type: [string, 'null']
+      toha_env_visual:
+        description: Captured `VISUAL` environment variable, or `null` when unavailable or untrusted.
+        type: [string, 'null']
   application:
+    description: One recorded application of a template source at a repository-relative target path.
     type: object
     additionalProperties: false
     required: [target, template, source, commit, generated, parts, answers, context, paths]
     properties:
       target:
+        description: Repository-relative target directory path, or `.` for the repository root.
         oneOf:
           - {const: .}
           - {$ref: '#/$defs/path'}
-      template: {type: string, minLength: 1}
-      source: {type: string, minLength: 1}
-      commit: {type: [string, 'null'], pattern: '^[0-9a-f]{40}$'}
-      content_digest: {type: string, pattern: '^[0-9a-f]{64}$'}
-      generated: {type: string, minLength: 1}
+      template:
+        description: Formal name of the applied template.
+        type: string
+        minLength: 1
+      source:
+        description: Canonical source identity of the applied template.
+        type: string
+        minLength: 1
+      commit:
+        description: 40-character Git commit SHA of the template revision, or `null` for non-Git templates.
+        type: [string, 'null']
+        pattern: '^[0-9a-f]{40}$'
+      content_digest:
+        description: "64-character SHA-256 content digest for bundled or content-addressed templates (requires `commit: null`)."
+        type: string
+        pattern: '^[0-9a-f]{64}$'
+      generated:
+        description: Timestamp captured when the application was generated.
+        type: string
+        minLength: 1
       parts:
+        description: Selected part identifiers recorded for the application.
         type: array
         uniqueItems: true
         items: {type: string, pattern: '^[a-z0-9][a-z0-9_-]*$'}
       answers:
+        description: Raw answers recorded for the application, keyed by question id.
         type: object
         propertyNames: {pattern: '^[a-z_][a-z0-9_]*$'}
-      context: {$ref: '#/$defs/context'}
+      context:
+        description: Reserved context values captured for reproducible merge-base rendering.
+        $ref: '#/$defs/context'
       paths:
+        description: Map of repository-relative file paths to their recorded ownership entries.
         type: object
         propertyNames: {$ref: '#/$defs/path'}
         additionalProperties: {$ref: '#/$defs/ownership'}

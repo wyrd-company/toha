@@ -22,31 +22,35 @@ Schema reference for `.toha.json` (or the path named by `TOHA_RECORD`). Toha rea
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `$schema` | Yes | const `https://wyrd.foo/toha/schemas/applied-record/2` |  |  |
-| `applications` | Yes | array of `application` |  |  |
+| `$schema` | Yes | const `https://wyrd.foo/toha/schemas/applied-record/2` |  | Immutable URI identifying applied record schema line 2. |
+| `applications` | Yes | array of `application` |  | Recorded template applications in this repository. |
 
 ## Line 2 definitions
 
 ### `answers`
 
+Recorded raw answers keyed by question id.
+
 Type: `object`. Constraints: keys `^[a-z_][a-z0-9_]*$`.
 
 ### `application`
 
+One recorded application of a template source at a repository-relative target path.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `answers` | Yes | `answers` |  |  |
-| `commit` | Yes | `string` or `null` | pattern `^[0-9a-f]{40}$` |  |
-| `content_digest` | No | `string` | pattern `^[0-9a-f]{64}$` |  |
-| `context` | Yes | `context` |  |  |
-| `generated` | Yes | `string` | minLength 1 |  |
-| `parts` | Yes | array of `string` | uniqueItems |  |
-| `paths` | Yes | map of `ownership` | keys `path` |  |
-| `render_inputs` | No | `render_inputs` |  |  |
-| `source` | Yes | `string` | minLength 1 |  |
-| `target` | Yes | const `.` or `path` |  |  |
-| `template` | Yes | `string` | minLength 1 |  |
-| `template_version` | No | `version` |  |  |
+| `answers` | Yes | `answers` |  | Raw answers recorded for the application, keyed by question id. |
+| `commit` | Yes | `string` or `null` | pattern `^[0-9a-f]{40}$` | 40-character Git commit SHA of the template revision, or `null` for non-Git templates. |
+| `content_digest` | No | `string` | pattern `^[0-9a-f]{64}$` | 64-character SHA-256 content digest for bundled or content-addressed templates (requires `commit: null`). |
+| `context` | Yes | `context` |  | Reserved context values captured for reproducible merge-base rendering. |
+| `generated` | Yes | `string` | minLength 1 | Timestamp captured when the application was generated. |
+| `parts` | Yes | array of `string` | uniqueItems | Selected part identifiers recorded for the application. |
+| `paths` | Yes | map of `ownership` | keys `path` | Map of repository-relative file paths to their recorded ownership entries. |
+| `render_inputs` | No | `render_inputs` |  | Additional historical render inputs needed to reproduce the merge base. |
+| `source` | Yes | `string` | minLength 1 | Canonical source identity of the applied template. |
+| `target` | Yes | const `.` or `path` |  | Repository-relative target directory path, or `.` for the repository root. |
+| `template` | Yes | `string` | minLength 1 | Formal name of the applied template. |
+| `template_version` | No | `version` |  | Declared SemVer 2.0.0 version of the applied template. |
 
 **Constraints:**
 
@@ -55,29 +59,35 @@ Type: `object`. Constraints: keys `^[a-z_][a-z0-9_]*$`.
 
 ### `blob`
 
+Lowercase hex Git blob object id (40-character SHA-1 or 64-character SHA-256).
+
 Type: `string`. Constraints: pattern `^(?:[0-9a-f]{40}|[0-9a-f]{64})$`.
 
 ### `context`
 
+Reserved `toha_*` context values captured when the application rendered.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `toha_env_editor` | No | `string` or `null` |  |  |
-| `toha_env_hostname` | No | `string` or `null` |  |  |
-| `toha_env_shell` | No | `string` or `null` |  |  |
-| `toha_env_user` | No | `string` or `null` |  |  |
-| `toha_env_visual` | No | `string` or `null` |  |  |
-| `toha_host_arch` | No | `string` |  |  |
-| `toha_host_os` | No | `string` |  |  |
-| `toha_host_os_id` | No | `string` or `null` |  |  |
-| `toha_host_os_id_like` | No | array of `string` |  |  |
-| `toha_host_os_name` | No | `string` or `null` |  |  |
-| `toha_is_admin` | No | `boolean` |  |  |
-| `toha_is_interactive` | No | `boolean` |  |  |
-| `toha_target_name` | No | `string` |  |  |
-| `toha_template_aliases` | No | array of `string` |  |  |
-| `toha_template_source` | No | `string` or `null` |  |  |
+| `toha_env_editor` | No | `string` or `null` |  | Captured `EDITOR` environment variable, or `null` when unavailable or untrusted. |
+| `toha_env_hostname` | No | `string` or `null` |  | Captured host name, or `null` when unavailable or untrusted. |
+| `toha_env_shell` | No | `string` or `null` |  | Captured `SHELL` environment variable, or `null` when unavailable or untrusted. |
+| `toha_env_user` | No | `string` or `null` |  | Captured host user name (`USER` or `USERNAME`), or `null` when unavailable or untrusted. |
+| `toha_env_visual` | No | `string` or `null` |  | Captured `VISUAL` environment variable, or `null` when unavailable or untrusted. |
+| `toha_host_arch` | No | `string` |  | Host CPU architecture from Rust's target vocabulary. |
+| `toha_host_os` | No | `string` |  | Host operating system name from Rust's target vocabulary. |
+| `toha_host_os_id` | No | `string` or `null` |  | Host Linux `/etc/os-release` `ID` value, or `null` when unavailable. |
+| `toha_host_os_id_like` | No | array of `string` |  | Host Linux `/etc/os-release` `ID_LIKE` tokens, or an empty list when unavailable. |
+| `toha_host_os_name` | No | `string` or `null` |  | Host Linux `/etc/os-release` `NAME` value, or `null` when unavailable. |
+| `toha_is_admin` | No | `boolean` |  | Whether the apply ran with effective administrative authority. |
+| `toha_is_interactive` | No | `boolean` |  | Whether the originating driver could prompt interactively. |
+| `toha_target_name` | No | `string` |  | Final path component of the target directory at render time. |
+| `toha_template_aliases` | No | array of `string` |  | Effective registry aliases of the selected template at render time. |
+| `toha_template_source` | No | `string` or `null` |  | Registry source string of the selected template, or `null` when not selected from a registry. |
 
 ### `ownership`
+
+How a template application owns a recorded file path, either as a whole file (`toha` or `hook`) or via bounded injections (`edit`).
 
 Matches one of the following variants for `ownership`:
 
@@ -85,19 +95,21 @@ Matches one of the following variants for `ownership`:
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `blob` | Yes | `blob` |  |  |
-| `mode` | Yes | enum (`100644`, `100755`, `120000`) |  |  |
-| `origin` | Yes | enum (`toha`, `hook`) |  |  |
+| `blob` | Yes | `blob` |  | Git blob object id of the recorded file content. |
+| `mode` | Yes | enum (`100644`, `100755`, `120000`) |  | Git file mode (`100644` regular file, `100755` executable, or `120000` symlink). |
+| `origin` | Yes | enum (`toha`, `hook`) |  | Producer of the whole file (`toha` for rendered output or `hook` for a post-apply hook). |
 
 **Variant 2:**
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `origin` | Yes | const `edit` |  |  |
-| `regions` | Yes | array of `string` | uniqueItems |  |
-| `values` | Yes | array of `string` | uniqueItems |  |
+| `origin` | Yes | const `edit` |  | Marks a path owned only through bounded injections rather than as a whole file (`edit`). |
+| `regions` | Yes | array of `string` | uniqueItems | Region keys injected into the file by this application. |
+| `values` | Yes | array of `string` | uniqueItems | JSON paths injected into the file by this application. |
 
 ### `path`
+
+Normalized repository-relative POSIX file path without leading slashes, drive letters, `.`, `..`, or `.git` segments.
 
 Type: `string`. Constraints: pattern `^(?!/)(?!.*\\)(?!.*(?:^|/)[a-zA-Z]:)(?!.*(?:^|/)(?:\.{1,2}|\.git)(?:/|$))(?!.*//)(?!.*\/$).+$`, minLength 1.
 
@@ -108,9 +120,9 @@ Inputs a historical render read that the rest of the entry does not hold. Record
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `previous` | No | `object` | minProperties 1, closed object | The toha_previous members the render read. |
-| `previous.answers` | No | `answers` |  |  |
-| `previous.exists` | No | `boolean` |  |  |
-| `previous.version` | No | `version` or `null` |  |  |
+| `previous.answers` | No | `answers` |  | Recorded `toha_previous.answers` map read by the historical render. |
+| `previous.exists` | No | `boolean` |  | Recorded `toha_previous.exists` boolean read by the historical render. |
+| `previous.version` | No | `version` or `null` |  | Recorded `toha_previous.version` SemVer string or `null` read by the historical render. |
 | `projection` | No | const `2` |  | The entry rendered with the version built-ins projected. |
 | `skipped` | No | `answers` |  | Skipped answers the default bank supplied that a compiled surface can read, keyed by question id; a missing key renders the template default. |
 

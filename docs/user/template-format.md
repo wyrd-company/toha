@@ -16,26 +16,28 @@ The `template.yml` file at the root of a toha template. Schema identifier: `http
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `data` | No | `object` | keys `identifier` | Static data. Each top-level key is available to Jinja. |
-| `description` | No | `string` |  |  |
-| `directories` | No | array of `directory-rule` |  |  |
-| `files` | No | array of `file-rule` |  |  |
-| `hooks` | No | array of `hook-command` |  |  |
-| `ignore` | No | `globs` |  |  |
-| `inject` | No | array of `inject-rule` |  |  |
-| `interview` | No | `nodes` |  |  |
-| `messages` | No | `object` | closed object |  |
-| `messages.after-apply` | No | `template` |  |  |
-| `messages.before-apply` | No | `template` |  |  |
+| `description` | No | `string` |  | Human-readable summary of what the template generates. |
+| `directories` | No | array of `directory-rule` |  | Rules that create directories in the target, optionally repeated with `each`. |
+| `files` | No | array of `file-rule` |  | Explicit file-generation rules that render a support file once per item in an `each` expression. |
+| `hooks` | No | array of `hook-command` |  | Top-level commands or scripts run after files are written when the template is trusted. |
+| `ignore` | No | `globs` |  | Glob patterns relative to the source subdirectory for files excluded from generation. |
+| `inject` | No | array of `inject-rule` |  | Rules that insert or update checksum-marked regions or typed JSON paths inside existing target files. |
+| `interview` | No | `nodes` |  | Ordered list of interview nodes (questions, computed values, groups, hooks, messages, and flow controls). |
+| `messages` | No | `object` | closed object | Lifecycle message templates displayed before or after applying the template. |
+| `messages.after-apply` | No | `template` |  | Template rendered and shown after files are written and hooks succeed. |
+| `messages.before-apply` | No | `template` |  | Template rendered and shown before files are written. |
 | `name` | Yes | `slug` |  | Short name of the template. |
 | `requires` | No | array of `requirement` |  | Programs that must be on PATH before the interview starts. |
 | `schemas` | No | `string` | minLength 1 | Vendored schemas directory, outside the source subdirectory. |
 | `source` | No | `string` | default `template` | Source subdirectory, relative to the template root. |
-| `static` | No | `globs` |  |  |
+| `static` | No | `globs` |  | Glob patterns relative to the source subdirectory for files copied verbatim without Jinja rendering. |
 | `version` | No | `string` | pattern `^(0\|[1-9][0-9]*)\.(0\|[1-9][0-9]*)\.(0\|[1-9][0-9]*)(-(0\|[1-9][0-9]*\|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0\|[1-9][0-9]*\|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$` | The template's release, one full SemVer 2.0.0 version. A literal, never rendered as Jinja. Omission leaves the version unknown. |
 
 ## Definitions
 
 ### `bool-or-expression`
+
+Literal boolean or a Jinja expression evaluating to a boolean.
 
 Type: `boolean` or `expression`.
 
@@ -47,19 +49,23 @@ Type: array of enum (`stdout`, `stderr`). Constraints: minItems 1, uniqueItems.
 
 ### `computed`
 
+Derived value evaluated from earlier answers and bound in the Jinja context.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `computed` | Yes | `expression` |  |  |
-| `id` | Yes | `identifier` |  |  |
-| `when` | No | `when` |  |  |
+| `computed` | Yes | `expression` |  | Jinja expression evaluated to produce the derived value. |
+| `id` | Yes | `identifier` |  | Identifier bound to the computed value in the Jinja context. |
+| `when` | No | `when` |  | Condition deciding whether this computed value is evaluated. |
 
 ### `directory-rule`
 
+Rule that ensures a directory exists in the target.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `each` | No | `each` |  |  |
-| `path` | Yes | `template` |  |  |
-| `when` | No | `when` |  |  |
+| `each` | No | `each` |  | Iteration binding (`<expression> as <name>`) that creates one directory per item. |
+| `path` | Yes | `template` |  | Target directory path relative to the target directory. |
+| `when` | No | `when` |  | Condition deciding whether this directory rule runs. |
 
 ### `each`
 
@@ -75,12 +81,14 @@ Type: `string`. Constraints: minLength 1.
 
 ### `file-rule`
 
+Rule that renders a support file once per item in an `each` collection.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `each` | Yes | `each` |  |  |
+| `each` | Yes | `each` |  | Iteration binding (`<expression> as <name>`) producing one rendered file per item. |
 | `path` | Yes | `template` |  | Target path relative to the target directory. |
 | `source` | Yes | `string` |  | Support file relative to the template root. |
-| `when` | No | `when` |  |  |
+| `when` | No | `when` |  | Condition deciding whether this file rule runs. |
 
 ### `flow-node`
 
@@ -89,28 +97,34 @@ A control node that steers the interview. It carries one of exactly four control
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `flow` | Yes | const `stop` or const `abort` or const `dry-run` or `object` |  | The control action: `stop`, `abort` (stop and remove the staged record), `dry-run` (plan without writing), `{ skip: rest }`, or `{ skip: group }`. |
-| `flow.skip` | Yes | enum (`rest`, `group`) |  |  |
+| `flow.skip` | Yes | enum (`rest`, `group`) |  | Scope skipped by the flow node (`rest` of the interview or the enclosing `group`). |
 | `label` | No | `string` |  | A diagnostic name reported when the action fires. |
-| `when` | No | `when` |  |  |
+| `when` | No | `when` |  | Condition deciding whether this flow action fires. |
 
 ### `globs`
+
+List of glob patterns matched against source-relative file paths.
 
 Type: array of `string`.
 
 ### `group`
 
+Named collection of interview nodes guarded by a shared `when` condition.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `group` | Yes | `identifier` |  |  |
-| `nodes` | Yes | `nodes` |  |  |
-| `when` | No | `when` |  |  |
+| `group` | Yes | `identifier` |  | Unique identifier of the group. |
+| `nodes` | Yes | `nodes` |  | Ordered interview nodes contained in the group. |
+| `when` | No | `when` |  | Condition deciding whether the group's nodes run. |
 
 ### `hook-command`
+
+Post-apply command or script run after files are written.
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `allow-failure` | No | `boolean` |  | Tolerate a nonzero exit code (a signal stays fatal). Requires an `id` whose result is read. |
-| `args` | No | array of `template` |  |  |
+| `args` | No | array of `template` |  | Additional template-rendered arguments appended when running `script`. |
 | `capture` | No | `capture` |  | The streams piped to Toha so they can be read. An uncaptured stream inherits the terminal and is never read. Requires `id`. |
 | `cwd` | No | `template` |  | Working directory relative to the target directory. |
 | `each` | No | `each` |  | Runs the hook once for each item. |
@@ -119,7 +133,7 @@ Type: array of `string`.
 | `run` | No | array of `template` | minItems 1 | Argument vector. Each item is a template. |
 | `script` | No | `string` |  | Executable file relative to the template root. |
 | `status-id` | No | `identifier` |  | For a `parse: json` hook, the name carrying `{exit_code, stdout, stderr, parsed}`. Requires `parse: json`. |
-| `when` | No | `when` |  |  |
+| `when` | No | `when` |  | Condition deciding whether this hook runs. |
 
 **Constraints:**
 
@@ -127,22 +141,26 @@ Type: array of `string`.
 
 ### `hook-node`
 
+Interview node that declares a hook command to execute when reached during apply.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `hook` | Yes | `object` | closed object |  |
-| `hook.allow-failure` | No | `boolean` |  |  |
-| `hook.args` | No | array of `template` |  |  |
-| `hook.capture` | No | `capture` |  |  |
-| `hook.cwd` | No | `template` |  |  |
-| `hook.each` | No | `each` |  |  |
-| `hook.id` | No | `identifier` |  |  |
-| `hook.parse` | No | `parse` |  |  |
-| `hook.run` | No | array of `template` | minItems 1 |  |
-| `hook.script` | No | `string` |  |  |
-| `hook.status-id` | No | `identifier` |  |  |
-| `when` | No | `when` |  |  |
+| `hook` | Yes | `object` | closed object | Hook command specification attached to this interview node. |
+| `hook.allow-failure` | No | `boolean` |  | Tolerate a nonzero exit code (a signal stays fatal). Requires an `id` whose result is read. |
+| `hook.args` | No | array of `template` |  | Additional template-rendered arguments appended when running `script`. |
+| `hook.capture` | No | `capture` |  | Hook streams piped to Toha (`stdout`, `stderr`) so they can be read. Requires `id`. |
+| `hook.cwd` | No | `template` |  | Working directory relative to the target directory. |
+| `hook.each` | No | `each` |  | Iteration binding (`<expression> as <name>`) that runs the hook once per item. |
+| `hook.id` | No | `identifier` |  | Opt-in result identifier binding the hook outcome for later hooks or messages. |
+| `hook.parse` | No | `parse` |  | Parse captured `stdout` so the parsed value is read at `<id>`. Requires `id` and `capture: [stdout]`. |
+| `hook.run` | No | array of `template` | minItems 1 | Argument vector where each item is a template. |
+| `hook.script` | No | `string` |  | Executable file relative to the template root. |
+| `hook.status-id` | No | `identifier` |  | For a `parse: json` hook, the name carrying `{exit_code, stdout, stderr, parsed}`. Requires `parse: json`. |
+| `when` | No | `when` |  | Condition deciding whether this hook node is active. |
 
 ### `identifier`
+
+Lowercase snake_case identifier usable as a Jinja variable name.
 
 Type: `string`. Constraints: pattern `^[a-z_][a-z0-9_]*$`.
 
@@ -159,14 +177,14 @@ Changes one bounded part of an existing target: a visible checksum-marked region
 | `create` | No | `boolean` |  | Create the target when it does not exist. |
 | `into` | Yes | `template` |  | Target path relative to the target directory. |
 | `marker` | No | `string` or `object` |  | Explicit comment style for the region markers, overriding inference from the target extension. A string is a line-comment prefix; an object is a block comment. |
-| `marker.close` | Yes | `string` |  |  |
-| `marker.open` | Yes | `string` |  |  |
-| `region` | No | `region-key` |  |  |
+| `marker.close` | Yes | `string` |  | Closing delimiter of a block comment marker. |
+| `marker.open` | Yes | `string` |  | Opening delimiter of a block comment marker. |
+| `region` | No | `region-key` |  | Unique region identifier within the target file for a checksum-marked text injection. |
 | `source` | No | `string` |  | Support file whose rendered body is the region body. |
 | `struct` | No | `object` | closed object | A typed value at a parsed path in a JSON-family target. |
 | `struct.path` | Yes | `string` |  | Dot-separated object keys and bracketed array indexes, such as `routes[0].name`. A backslash escapes `.`, `[`, `]`, and `\` in a key. The path begins with a key. |
 | `struct.value` | Yes | value |  | A JSON-compatible value. String leaves are templates; every other JSON type is kept. |
-| `when` | No | `when` |  |  |
+| `when` | No | `when` |  | Condition deciding whether this injection rule runs. |
 
 **Constraints:**
 
@@ -174,20 +192,28 @@ Changes one bounded part of an existing target: a visible checksum-marked region
 
 ### `integer-or-expression`
 
+Non-negative integer literal or a Jinja expression evaluating to one.
+
 Type: `integer` or `expression`.
 
 ### `message-node`
 
+Interview node that emits a rendered message when reached.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `message` | Yes | `template` |  |  |
-| `when` | No | `when` |  |  |
+| `message` | Yes | `template` |  | Jinja template rendered and emitted to the caller. |
+| `when` | No | `when` |  | Condition deciding whether this message is emitted. |
 
 ### `node`
+
+One entry in an interview (question, computed value, group, hook, message, or flow control).
 
 Type: `question` or `computed` or `group` or `hook-node` or `message-node` or `flow-node`.
 
 ### `nodes`
+
+Ordered list of interview nodes.
 
 Type: array of `node`.
 
@@ -205,28 +231,30 @@ Type: `string`. Constraints: pattern `^[^/\\]+$`.
 
 ### `question`
 
+Interactive or scripted prompt that collects and validates one answer.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `default` | No | value |  | A template for string answers; a literal or an expression for boolean and array answers. |
-| `description` | No | `template` |  |  |
+| `description` | No | `template` |  | Optional help text shown beneath the prompt. |
 | `format` | No | `expression` |  | Expression over `value` that transforms the answer. |
-| `id` | Yes | `identifier` |  |  |
-| `input` | No | `string` | minLength 1 |  |
-| `loop` | No | `object` | closed object |  |
-| `loop.max` | No | `integer-or-expression` |  |  |
-| `loop.min` | No | `integer-or-expression` |  |  |
-| `options` | No | `strings-or-expression` |  |  |
-| `parts` | No | `boolean` |  |  |
-| `placeholder` | No | `template` |  |  |
-| `prompt` | Yes | `template` |  |  |
-| `required` | No | `bool-or-expression` |  |  |
-| `schema` | No | `string` or array of `string` |  |  |
-| `type` | Yes | enum (`text`, `multiline`, `git`, `confirm`, `select`, `multiselect`, `document`) |  |  |
-| `validate` | No | `object` | closed object |  |
-| `validate.max` | No | `integer-or-expression` |  |  |
-| `validate.min` | No | `integer-or-expression` |  |  |
-| `validate.regex` | No | `string` |  |  |
-| `when` | No | `when` |  |  |
+| `id` | Yes | `identifier` |  | Unique question identifier stored in the answers map and Jinja context. |
+| `input` | No | `string` | minLength 1 | Human-readable label for the JSON contract document required by a `document` question. |
+| `loop` | No | `object` | closed object | Bounds for collecting repeated text answers into a list. |
+| `loop.max` | No | `integer-or-expression` |  | Maximum number of entries allowed in the loop. |
+| `loop.min` | No | `integer-or-expression` |  | Minimum number of entries required in the loop. |
+| `options` | No | `strings-or-expression` |  | Allowed choices for a `select` or `multiselect` question. |
+| `parts` | No | `boolean` |  | Marks a `multiselect` question as the template's part selector for `--with` and `--without`. |
+| `placeholder` | No | `template` |  | Optional placeholder text shown in an empty text input. |
+| `prompt` | Yes | `template` |  | Rendered prompt text shown to the caller. |
+| `required` | No | `bool-or-expression` |  | Whether a non-empty answer is required. |
+| `schema` | No | `string` or array of `string` |  | Exact `$schema` URI or list of URIs accepted by a `document` question. |
+| `type` | Yes | enum (`text`, `multiline`, `git`, `confirm`, `select`, `multiselect`, `document`) |  | Input kind collected by the question. |
+| `validate` | No | `object` | closed object | Length, selection-count, or regular-expression constraints checked against the answer. |
+| `validate.max` | No | `integer-or-expression` |  | Maximum character length for text answers or maximum selection count for multiselect answers. |
+| `validate.min` | No | `integer-or-expression` |  | Minimum character length for text answers or minimum selection count for multiselect answers. |
+| `validate.regex` | No | `string` |  | Regular expression that a text answer must match. |
+| `when` | No | `when` |  | Condition deciding whether this question is asked. |
 
 **Constraints:**
 
@@ -240,6 +268,8 @@ Type: `string`. Constraints: pattern `^[a-z0-9_-]+$`.
 
 ### `requirement`
 
+Program required on PATH, as a bare executable name or an object with an install hint.
+
 Matches one of the following variants for `requirement`:
 
 **Variant 1:** `program`.
@@ -249,13 +279,17 @@ Matches one of the following variants for `requirement`:
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
 | `hint` | No | `string` | minLength 1 | How to install the program. Shown when it is missing. |
-| `program` | Yes | `program` |  |  |
+| `program` | Yes | `program` |  | Bare executable name looked up on PATH. |
 
 ### `slug`
+
+Lowercase kebab-case identifier made of ASCII letters, digits, and single internal hyphens.
 
 Type: `string`. Constraints: pattern `^[a-z0-9]+(-[a-z0-9]+)*$`.
 
 ### `strings-or-expression`
+
+List of strings or a Jinja expression evaluating to a list of strings.
 
 Type: array of `string` or `expression`.
 
@@ -266,5 +300,7 @@ A Jinja template, rendered to a string.
 Type: `string`.
 
 ### `when`
+
+Jinja expression evaluated as a boolean that guards whether the enclosing node or rule runs.
 
 Type: `expression`.

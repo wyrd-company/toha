@@ -34,11 +34,11 @@ An update whose settled render inputs and output equal the recorded application.
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `application` | No | `application` |  |  |
-| `context` | Yes | `context` |  |  |
-| `protocol` | Yes | const `1` |  |  |
-| `record` | No | `record_outcome` |  |  |
-| `status` | Yes | const `already-current` |  |  |
+| `application` | No | `application` |  | Prior and resolved revision and part delta summary. |
+| `context` | Yes | `context` |  | Target, template, and commit context for the run. |
+| `protocol` | Yes | const `1` |  | Protocol version number (`1`). |
+| `record` | No | `record_outcome` |  | Applied record write outcome. |
+| `status` | Yes | const `already-current` |  | Document status discriminant (`already-current`). |
 
 ### `answers`
 
@@ -52,17 +52,19 @@ The external answers document a caller submits. It names the template it answers
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `answers` | Yes | `answers` |  |  |
+| `answers` | Yes | `answers` |  | Map of question ids to submitted answer values. |
 | `template` | Yes | `string` | minLength 1 | Exact formal template name copied from context.template. |
 
 ### `application`
 
+Summary of how an update moved a recorded application's revision and selected parts.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `parts_added` | Yes | array of `string` | uniqueItems |  |
-| `parts_removed` | Yes | array of `string` | uniqueItems |  |
-| `prior_revision` | Yes | `revision` |  |  |
-| `resolved_revision` | Yes | `revision` |  |  |
+| `parts_added` | Yes | array of `string` | uniqueItems | Part identifiers added compared to the prior application. |
+| `parts_removed` | Yes | array of `string` | uniqueItems | Part identifiers removed compared to the prior application. |
+| `prior_revision` | Yes | `revision` |  | Revision recorded before this update, or `null` for a fresh baseline. |
+| `resolved_revision` | Yes | `revision` |  | Revision resolved and applied by this update. |
 
 ### `applied`
 
@@ -70,39 +72,41 @@ The scripted route wrote the files and ran the hooks. Each written path carries 
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `application` | No | `application` |  |  |
-| `context` | Yes | `context` |  |  |
-| `files` | Yes | array of `object` |  |  |
-| `files[].action` | Yes | `action` |  |  |
-| `files[].path` | Yes | `string` |  |  |
+| `application` | No | `application` |  | Revision and part delta summary for update applies. |
+| `context` | Yes | `context` |  | Target, template, and commit context for the run. |
+| `files` | Yes | array of `object` |  | Target paths written or edited during the apply. |
+| `files[].action` | Yes | `action` |  | Write or edit action performed on the file. |
+| `files[].path` | Yes | `string` |  | Target-relative file path. |
 | `git` | No | `object` or `object` |  | What the apply did for the template's `git` question, present when the interview reached it. `initialized` names the branch `HEAD` names and the `origin` remote, or `null` for none; `existing` means the target was already inside a repository and was left unchanged. |
-| `git.branch` | Yes | `string` |  |  |
-| `git.remote` | Yes | `string` or `null` |  |  |
-| `git.setup` | Yes | const `initialized` |  |  |
-| `git.setup` | Yes | const `existing` |  |  |
-| `hooks` | Yes | array of `object` |  |  |
-| `hooks[].exit_code` | Yes | `integer` or `null` |  |  |
-| `hooks[].id` | Yes | `string` or `null` |  |  |
-| `hooks[].success` | Yes | `boolean` |  |  |
-| `merge` | No | `merge` |  |  |
-| `messages` | Yes | `messages` |  |  |
-| `protocol` | Yes | const `1` |  |  |
-| `record` | Yes | `record_outcome` |  |  |
-| `seed` | No | `seed` |  |  |
-| `status` | Yes | const `applied` |  |  |
+| `git.branch` | Yes | `string` |  | Initial branch name set on `HEAD`. |
+| `git.remote` | Yes | `string` or `null` |  | Configured `origin` remote URL, or `null` when none was set. |
+| `git.setup` | Yes | const `initialized` |  | Indicates Toha initialized a new Git repository (`initialized`). |
+| `git.setup` | Yes | const `existing` |  | Indicates the target was already inside a Git repository (`existing`). |
+| `hooks` | Yes | array of `object` |  | Outcomes of post-apply hooks that executed, in run order. |
+| `hooks[].exit_code` | Yes | `integer` or `null` |  | Process exit code, or `null` when terminated by a signal. |
+| `hooks[].id` | Yes | `string` or `null` |  | Optional hook identifier, or `null` when unnamed. |
+| `hooks[].success` | Yes | `boolean` |  | Whether the hook exited with status 0. |
+| `merge` | No | `merge` |  | Three-way merge summary for update and baseline applies. |
+| `messages` | Yes | `messages` |  | Interview and lifecycle messages emitted during the apply. |
+| `protocol` | Yes | const `1` |  | Protocol version number (`1`). |
+| `record` | Yes | `record_outcome` |  | Applied record write outcome. |
+| `seed` | No | `seed` |  | Seed application reference when `--like` seeded defaults. |
+| `status` | Yes | const `applied` |  | Document status discriminant (`applied`). |
 
 ### `batch`
 
+Question batch document emitted when the interview requires more answers.
+
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `context` | Yes | `context` |  |  |
+| `context` | Yes | `context` |  | Target, template, and commit context for the run. |
 | `errors` | No | map of array of `string` | keys `identifier` | Validation errors keyed by question id: for the answers of a rejected document, for held answers that failed when their questions were reached, for a recoverable configured default, and, on the scripted route, `is required` for a required question the document left unanswered. Each error is a sentence that states the failed constraint. |
-| `messages` | Yes | `messages` |  |  |
-| `protocol` | Yes | const `1` |  |  |
+| `messages` | Yes | `messages` |  | Messages reached before this question batch. |
+| `protocol` | Yes | const `1` |  | Protocol version number (`1`). |
 | `schema` | Yes | `object` |  | JSON Schema 2020-12 object schema of the pending questions. |
-| `schema.type` | Yes | const `object` |  |  |
-| `seed` | No | `seed` |  |  |
-| `status` | Yes | const `questions` |  |  |
+| `schema.type` | Yes | const `object` |  | JSON Schema root type (`object`). |
+| `seed` | No | `seed` |  | Seed application reference when `--like` seeded defaults. |
+| `status` | Yes | const `questions` |  | Document status discriminant (`questions`). |
 
 ### `conflict_kind`
 
@@ -111,6 +115,8 @@ The kind of a merge conflict a `conflicted` change carries.
 Type: enum (`content`, `add-add`, `modify-delete`, `file-directory`, `binary`, `driver`).
 
 ### `context`
+
+Target, template identity, and resolved commit shared by emitted protocol documents.
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
@@ -124,12 +130,12 @@ A flow `stop` or `abort` ended the interview. No files were written and no hooks
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `context` | Yes | `context` |  |  |
+| `context` | Yes | `context` |  | Target, template, and commit context for the run. |
 | `kind` | Yes | enum (`stop`, `abort`) |  | Whether the flow node stopped the run or also discarded the staged record. |
 | `label` | No | `string` |  | The diagnostic label of the flow node that ended the interview. |
-| `messages` | Yes | `messages` |  |  |
-| `protocol` | Yes | const `1` |  |  |
-| `status` | Yes | const `ended` |  |  |
+| `messages` | Yes | `messages` |  | Messages reached before the flow node ended the interview. |
+| `protocol` | Yes | const `1` |  | Protocol version number (`1`). |
+| `status` | Yes | const `ended` |  | Document status discriminant (`ended`). |
 
 ### `error`
 
@@ -137,14 +143,16 @@ The scripted route refused the request or a step failed. `kind` names the failur
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `commands` | No | array of `string` |  |  |
-| `context` | No | `context` |  |  |
-| `kind` | Yes | enum (`input`, `document`, `identity`, `staged`, `source`, `replay`, `conflict`, `render`, `hook`, `ambiguous`, `record`, `requirement`, `git`) |  |  |
-| `message` | Yes | `string` |  |  |
-| `protocol` | Yes | const `1` |  |  |
-| `status` | Yes | const `error` |  |  |
+| `commands` | No | array of `string` |  | Suggested follow-up commands that finish, discard, or retry the request. |
+| `context` | No | `context` |  | Target, template, and commit context when established before the error. |
+| `kind` | Yes | enum (`input`, `document`, `identity`, `staged`, `source`, `replay`, `conflict`, `render`, `hook`, `ambiguous`, `record`, `requirement`, `git`) |  | Machine-readable failure category. |
+| `message` | Yes | `string` |  | Human-readable explanation of the failure. |
+| `protocol` | Yes | const `1` |  | Protocol version number (`1`). |
+| `status` | Yes | const `error` |  | Document status discriminant (`error`). |
 
 ### `identifier`
+
+Lowercase snake_case question identifier.
 
 Type: `string`. Constraints: pattern `^[a-z_][a-z0-9_]*$`.
 
@@ -154,11 +162,11 @@ The result of an update's three-way merge from the base: each changed path with 
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `changes` | Yes | array of `object` |  |  |
-| `changes[].action` | Yes | `merge_action` |  |  |
-| `changes[].conflict` | No | `conflict_kind` |  |  |
-| `changes[].path` | Yes | `string` |  |  |
-| `conflicted` | Yes | array of `string` |  |  |
+| `changes` | Yes | array of `object` |  | Per-path outcomes produced by the three-way merge. |
+| `changes[].action` | Yes | `merge_action` |  | Merge action taken for the path. |
+| `changes[].conflict` | No | `conflict_kind` |  | Conflict kind present when `action` is `conflicted`. |
+| `changes[].path` | Yes | `string` |  | Target-relative path affected by the merge. |
+| `conflicted` | Yes | array of `string` |  | List of target-relative paths left with unresolved merge conflicts. |
 
 ### `merge_action`
 
@@ -178,22 +186,22 @@ The scripted route planned the files and hooks and wrote nothing (a CLI or flow 
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `application` | No | `application` |  |  |
-| `context` | Yes | `context` |  |  |
-| `files` | Yes | array of `object` |  |  |
-| `files[].action` | Yes | `action` |  |  |
+| `application` | No | `application` |  | Revision and part delta summary for update previews. |
+| `context` | Yes | `context` |  | Target, template, and commit context for the run. |
+| `files` | Yes | array of `object` |  | Target paths that would be created, overwritten, conflicted, or edited. |
+| `files[].action` | Yes | `action` |  | Planned file or edit action. |
 | `files[].owner` | No | `string` |  | The region key or JSON path an edit governs. |
-| `files[].path` | Yes | `string` |  |  |
+| `files[].path` | Yes | `string` |  | Target-relative file path. |
 | `git` | No | `object` | closed object | The repository the template's `git` question asks for, present when the interview reached it: the `origin` remote to add, or `null` for none. A target already inside a repository is left unchanged. |
-| `git.remote` | Yes | `string` or `null` |  |  |
-| `hooks` | Yes | array of `object` |  |  |
-| `hooks[].command` | Yes | array of `string` |  |  |
-| `hooks[].cwd` | Yes | `string` |  |  |
-| `merge` | No | `merge` |  |  |
-| `messages` | Yes | `messages` |  |  |
-| `protocol` | Yes | const `1` |  |  |
-| `status` | Yes | const `planned` |  |  |
-| `trusted` | Yes | `boolean` |  |  |
+| `git.remote` | Yes | `string` or `null` |  | `origin` remote URL that would be configured, or `null` for none. |
+| `hooks` | Yes | array of `object` |  | Post-apply hooks that would run if applied with trust. |
+| `hooks[].command` | Yes | array of `string` |  | Rendered command and arguments vector. |
+| `hooks[].cwd` | Yes | `string` |  | Rendered working directory for the hook. |
+| `merge` | No | `merge` |  | Previewed three-way merge summary for update and baseline dry runs. |
+| `messages` | Yes | `messages` |  | Interview and `before-apply` messages reached during planning. |
+| `protocol` | Yes | const `1` |  | Protocol version number (`1`). |
+| `status` | Yes | const `planned` |  | Document status discriminant (`planned`). |
+| `trusted` | Yes | `boolean` |  | Whether the template's hooks are trusted to execute on apply. |
 
 ### `record_outcome`
 
@@ -201,14 +209,16 @@ The committed applied record path, or not-git outside a work tree.
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `path` | No | `string` | minLength 1 |  |
-| `skipped` | No | const `not-git` |  |  |
+| `path` | No | `string` | minLength 1 | Repository-relative path of the written applied record file. |
+| `skipped` | No | const `not-git` |  | Reason no applied record was written (`not-git` when the target is outside a Git work tree). |
 
 **Constraints:**
 
 - Exactly one of: requires `path`; or requires `skipped`.
 
 ### `revision`
+
+Recorded template revision (Git commit object, content digest object, or `null` for an unversioned folder).
 
 Matches one of the following variants for `revision`:
 
@@ -218,13 +228,13 @@ Matches one of the following variants for `revision`:
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `commit` | Yes | `string` | pattern `^[0-9a-f]{40}$` |  |
+| `commit` | Yes | `string` | pattern `^[0-9a-f]{40}$` | 40-character Git commit SHA of the template revision. |
 
 **Variant 3:**
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `content_digest` | Yes | `string` | pattern `^[0-9a-f]{64}$` |  |
+| `content_digest` | Yes | `string` | pattern `^[0-9a-f]{64}$` | 64-character SHA-256 content digest of the template revision. |
 
 ### `seed`
 
@@ -232,4 +242,4 @@ Present only when `--like` seeded this interview's answer defaults from a prior 
 
 | Property | Required | Type | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `from` | Yes | `string` |  |  |
+| `from` | Yes | `string` |  | Repository-relative target path of the seed application. |

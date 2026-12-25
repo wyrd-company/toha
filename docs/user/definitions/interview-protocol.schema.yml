@@ -19,6 +19,7 @@ oneOf:
   - $ref: "#/$defs/error"
 $defs:
   identifier:
+    description: Lowercase snake_case question identifier.
     type: string
     pattern: '^[a-z_][a-z0-9_]*$'
   answers:
@@ -40,8 +41,10 @@ $defs:
         type: string
         minLength: 1
       answers:
+        description: Map of question ids to submitted answer values.
         $ref: "#/$defs/answers"
   context:
+    description: Target, template identity, and resolved commit shared by emitted protocol documents.
     type: object
     additionalProperties: false
     required: [ target, template, commit ]
@@ -75,8 +78,13 @@ $defs:
     type: object
     additionalProperties: false
     properties:
-      path: {type: string, minLength: 1}
-      skipped: {const: not-git}
+      path:
+        description: Repository-relative path of the written applied record file.
+        type: string
+        minLength: 1
+      skipped:
+        description: Reason no applied record was written (`not-git` when the target is outside a Git work tree).
+        const: not-git
     oneOf:
       - required: [path]
       - required: [skipped]
@@ -90,6 +98,7 @@ $defs:
     required: [ from ]
     properties:
       from:
+        description: Repository-relative target path of the seed application.
         type: string
   merge_action:
     description: >-
@@ -111,6 +120,7 @@ $defs:
     required: [ changes, conflicted ]
     properties:
       changes:
+        description: Per-path outcomes produced by the three-way merge.
         type: array
         items:
           type: object
@@ -118,37 +128,61 @@ $defs:
           required: [ path, action ]
           properties:
             path:
+              description: Target-relative path affected by the merge.
               type: string
             action:
+              description: Merge action taken for the path.
               $ref: "#/$defs/merge_action"
             conflict:
+              description: Conflict kind present when `action` is `conflicted`.
               $ref: "#/$defs/conflict_kind"
       conflicted:
+        description: List of target-relative paths left with unresolved merge conflicts.
         type: array
         items:
           type: string
   revision:
+    description: Recorded template revision (Git commit object, content digest object, or `null` for an unversioned folder).
     oneOf:
       - type: "null"
       - type: object
         additionalProperties: false
         required: [ commit ]
         properties:
-          commit: {type: string, pattern: '^[0-9a-f]{40}$'}
+          commit:
+            description: 40-character Git commit SHA of the template revision.
+            type: string
+            pattern: '^[0-9a-f]{40}$'
       - type: object
         additionalProperties: false
         required: [ content_digest ]
         properties:
-          content_digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+          content_digest:
+            description: 64-character SHA-256 content digest of the template revision.
+            type: string
+            pattern: '^[0-9a-f]{64}$'
   application:
+    description: Summary of how an update moved a recorded application's revision and selected parts.
     type: object
     additionalProperties: false
     required: [ prior_revision, resolved_revision, parts_added, parts_removed ]
     properties:
-      prior_revision: {$ref: "#/$defs/revision"}
-      resolved_revision: {$ref: "#/$defs/revision"}
-      parts_added: {type: array, uniqueItems: true, items: {type: string}}
-      parts_removed: {type: array, uniqueItems: true, items: {type: string}}
+      prior_revision:
+        description: Revision recorded before this update, or `null` for a fresh baseline.
+        $ref: "#/$defs/revision"
+      resolved_revision:
+        description: Revision resolved and applied by this update.
+        $ref: "#/$defs/revision"
+      parts_added:
+        description: Part identifiers added compared to the prior application.
+        type: array
+        uniqueItems: true
+        items: {type: string}
+      parts_removed:
+        description: Part identifiers removed compared to the prior application.
+        type: array
+        uniqueItems: true
+        items: {type: string}
   already_current:
     description: >-
       An update whose settled render inputs and output equal the recorded application. Nothing is written.
@@ -157,25 +191,34 @@ $defs:
     required: [ protocol, status, context ]
     properties:
       protocol:
+        description: Protocol version number (`1`).
         const: 1
       status:
+        description: Document status discriminant (`already-current`).
         const: already-current
       context:
+        description: Target, template, and commit context for the run.
         $ref: "#/$defs/context"
       application:
+        description: Prior and resolved revision and part delta summary.
         $ref: "#/$defs/application"
       record:
+        description: Applied record write outcome.
         $ref: "#/$defs/record_outcome"
   batch:
+    description: Question batch document emitted when the interview requires more answers.
     type: object
     additionalProperties: false
     required: [ protocol, status, context, schema, messages ]
     properties:
       protocol:
+        description: Protocol version number (`1`).
         const: 1
       status:
+        description: Document status discriminant (`questions`).
         const: questions
       context:
+        description: Target, template, and commit context for the run.
         $ref: "#/$defs/context"
       schema:
         description: JSON Schema 2020-12 object schema of the pending questions.
@@ -183,8 +226,10 @@ $defs:
         required: [ type, properties ]
         properties:
           type:
+            description: JSON Schema root type (`object`).
             const: object
       messages:
+        description: Messages reached before this question batch.
         $ref: "#/$defs/messages"
       errors:
         description: >-
@@ -201,6 +246,7 @@ $defs:
           items:
             type: string
       seed:
+        description: Seed application reference when `--like` seeded defaults.
         $ref: "#/$defs/seed"
   applied:
     description: >-
@@ -212,14 +258,19 @@ $defs:
     required: [ protocol, status, context, files, messages, hooks, record ]
     properties:
       protocol:
+        description: Protocol version number (`1`).
         const: 1
       status:
+        description: Document status discriminant (`applied`).
         const: applied
       context:
+        description: Target, template, and commit context for the run.
         $ref: "#/$defs/context"
       application:
+        description: Revision and part delta summary for update applies.
         $ref: "#/$defs/application"
       files:
+        description: Target paths written or edited during the apply.
         type: array
         items:
           type: object
@@ -227,12 +278,16 @@ $defs:
           required: [ path, action ]
           properties:
             path:
+              description: Target-relative file path.
               type: string
             action:
+              description: Write or edit action performed on the file.
               $ref: "#/$defs/action"
       messages:
+        description: Interview and lifecycle messages emitted during the apply.
         $ref: "#/$defs/messages"
       hooks:
+        description: Outcomes of post-apply hooks that executed, in run order.
         type: array
         items:
           type: object
@@ -240,16 +295,22 @@ $defs:
           required: [ id, exit_code, success ]
           properties:
             id:
+              description: Optional hook identifier, or `null` when unnamed.
               type: [ string, "null" ]
             exit_code:
+              description: Process exit code, or `null` when terminated by a signal.
               type: [ integer, "null" ]
             success:
+              description: Whether the hook exited with status 0.
               type: boolean
       record:
+        description: Applied record write outcome.
         $ref: "#/$defs/record_outcome"
       merge:
+        description: Three-way merge summary for update and baseline applies.
         $ref: "#/$defs/merge"
       seed:
+        description: Seed application reference when `--like` seeded defaults.
         $ref: "#/$defs/seed"
       git:
         description: >-
@@ -263,16 +324,20 @@ $defs:
             required: [ setup, branch, remote ]
             properties:
               setup:
+                description: Indicates Toha initialized a new Git repository (`initialized`).
                 const: initialized
               branch:
+                description: Initial branch name set on `HEAD`.
                 type: string
               remote:
+                description: Configured `origin` remote URL, or `null` when none was set.
                 type: [ string, "null" ]
           - type: object
             additionalProperties: false
             required: [ setup ]
             properties:
               setup:
+                description: Indicates the target was already inside a Git repository (`existing`).
                 const: existing
   planned:
     description: >-
@@ -286,14 +351,19 @@ $defs:
     required: [ protocol, status, context, files, messages, hooks, trusted ]
     properties:
       protocol:
+        description: Protocol version number (`1`).
         const: 1
       status:
+        description: Document status discriminant (`planned`).
         const: planned
       context:
+        description: Target, template, and commit context for the run.
         $ref: "#/$defs/context"
       application:
+        description: Revision and part delta summary for update previews.
         $ref: "#/$defs/application"
       files:
+        description: Target paths that would be created, overwritten, conflicted, or edited.
         type: array
         items:
           type: object
@@ -301,15 +371,19 @@ $defs:
           required: [ path, action ]
           properties:
             path:
+              description: Target-relative file path.
               type: string
             action:
+              description: Planned file or edit action.
               $ref: "#/$defs/action"
             owner:
               description: The region key or JSON path an edit governs.
               type: string
       messages:
+        description: Interview and `before-apply` messages reached during planning.
         $ref: "#/$defs/messages"
       hooks:
+        description: Post-apply hooks that would run if applied with trust.
         type: array
         items:
           type: object
@@ -317,14 +391,18 @@ $defs:
           required: [ command, cwd ]
           properties:
             command:
+              description: Rendered command and arguments vector.
               type: array
               items:
                 type: string
             cwd:
+              description: Rendered working directory for the hook.
               type: string
       trusted:
+        description: Whether the template's hooks are trusted to execute on apply.
         type: boolean
       merge:
+        description: Previewed three-way merge summary for update and baseline dry runs.
         $ref: "#/$defs/merge"
       git:
         description: >-
@@ -336,6 +414,7 @@ $defs:
         required: [ remote ]
         properties:
           remote:
+            description: "`origin` remote URL that would be configured, or `null` for none."
             type: [ string, "null" ]
   error:
     description: >-
@@ -348,10 +427,13 @@ $defs:
     required: [ protocol, status, kind, message ]
     properties:
       protocol:
+        description: Protocol version number (`1`).
         const: 1
       status:
+        description: Document status discriminant (`error`).
         const: error
       kind:
+        description: Machine-readable failure category.
         enum:
           - input
           - document
@@ -367,12 +449,15 @@ $defs:
           - requirement
           - git
       message:
+        description: Human-readable explanation of the failure.
         type: string
       commands:
+        description: Suggested follow-up commands that finish, discard, or retry the request.
         type: array
         items:
           type: string
       context:
+        description: Target, template, and commit context when established before the error.
         $ref: "#/$defs/context"
   ended:
     description: >-
@@ -383,10 +468,13 @@ $defs:
     required: [ protocol, status, context, kind, messages ]
     properties:
       protocol:
+        description: Protocol version number (`1`).
         const: 1
       status:
+        description: Document status discriminant (`ended`).
         const: ended
       context:
+        description: Target, template, and commit context for the run.
         $ref: "#/$defs/context"
       kind:
         description: Whether the flow node stopped the run or also discarded the staged record.
@@ -395,4 +483,5 @@ $defs:
         description: The diagnostic label of the flow node that ended the interview.
         type: string
       messages:
+        description: Messages reached before the flow node ended the interview.
         $ref: "#/$defs/messages"
