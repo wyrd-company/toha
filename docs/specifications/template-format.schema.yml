@@ -14,6 +14,7 @@ properties:
     description: Short name of the template.
     $ref: "#/$defs/slug"
   description:
+    description: Human-readable summary of what the template generates.
     type: string
   version:
     description: >-
@@ -35,22 +36,28 @@ properties:
     propertyNames:
       $ref: "#/$defs/identifier"
   interview:
+    description: Ordered list of interview nodes (questions, computed values, groups, hooks, messages, and flow controls).
     $ref: "#/$defs/nodes"
   files:
+    description: Explicit file-generation rules that render a support file once per item in an `each` expression.
     type: array
     items:
       $ref: "#/$defs/file-rule"
   directories:
+    description: Rules that create directories in the target, optionally repeated with `each`.
     type: array
     items:
       $ref: "#/$defs/directory-rule"
   inject:
+    description: Rules that insert or update checksum-marked regions or typed JSON paths inside existing target files.
     type: array
     items:
       $ref: "#/$defs/inject-rule"
   ignore:
+    description: Glob patterns relative to the source subdirectory for files excluded from generation.
     $ref: "#/$defs/globs"
   static:
+    description: Glob patterns relative to the source subdirectory for files copied verbatim without Jinja rendering.
     $ref: "#/$defs/globs"
   requires:
     description: >-
@@ -59,22 +66,28 @@ properties:
     items:
       $ref: "#/$defs/requirement"
   hooks:
+    description: Top-level commands or scripts run after files are written when the template is trusted.
     type: array
     items:
       $ref: "#/$defs/hook-command"
   messages:
+    description: Lifecycle message templates displayed before or after applying the template.
     type: object
     additionalProperties: false
     properties:
       before-apply:
+        description: Template rendered and shown before files are written.
         $ref: "#/$defs/template"
       after-apply:
+        description: Template rendered and shown after files are written and hooks succeed.
         $ref: "#/$defs/template"
 $defs:
   slug:
+    description: Lowercase kebab-case identifier made of ASCII letters, digits, and single internal hyphens.
     type: string
     pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
   identifier:
+    description: Lowercase snake_case identifier usable as a Jinja variable name.
     type: string
     pattern: '^[a-z_][a-z0-9_]*$'
   expression:
@@ -85,6 +98,7 @@ $defs:
     description: A Jinja template, rendered to a string.
     type: string
   globs:
+    description: List of glob patterns matched against source-relative file paths.
     type: array
     items:
       type: string
@@ -95,6 +109,7 @@ $defs:
     not:
       enum: [ ".", ".." ]
   requirement:
+    description: Program required on PATH, as a bare executable name or an object with an install hint.
     oneOf:
       - $ref: "#/$defs/program"
       - type: object
@@ -102,27 +117,32 @@ $defs:
         required: [ program ]
         properties:
           program:
+            description: Bare executable name looked up on PATH.
             $ref: "#/$defs/program"
           hint:
             description: How to install the program. Shown when it is missing.
             type: string
             minLength: 1
   bool-or-expression:
+    description: Literal boolean or a Jinja expression evaluating to a boolean.
     oneOf:
       - type: boolean
       - $ref: "#/$defs/expression"
   integer-or-expression:
+    description: Non-negative integer literal or a Jinja expression evaluating to one.
     oneOf:
       - type: integer
         minimum: 0
       - $ref: "#/$defs/expression"
   strings-or-expression:
+    description: List of strings or a Jinja expression evaluating to a list of strings.
     oneOf:
       - type: array
         items:
           type: string
       - $ref: "#/$defs/expression"
   when:
+    description: Jinja expression evaluated as a boolean that guards whether the enclosing node or rule runs.
     $ref: "#/$defs/expression"
   each:
     description: "`<expression> as <name>`."
@@ -139,10 +159,12 @@ $defs:
     description: How a captured hook stream is parsed for reading.
     enum: [ json ]
   nodes:
+    description: Ordered list of interview nodes.
     type: array
     items:
       $ref: "#/$defs/node"
   node:
+    description: One entry in an interview (question, computed value, group, hook, message, or flow control).
     oneOf:
       - $ref: "#/$defs/question"
       - $ref: "#/$defs/computed"
@@ -151,17 +173,22 @@ $defs:
       - $ref: "#/$defs/message-node"
       - $ref: "#/$defs/flow-node"
   question:
+    description: Interactive or scripted prompt that collects and validates one answer.
     type: object
     additionalProperties: false
     required: [ id, type, prompt ]
     properties:
       id:
+        description: Unique question identifier stored in the answers map and Jinja context.
         $ref: "#/$defs/identifier"
       parts:
+        description: Marks a `multiselect` question as the template's part selector for `--with` and `--without`.
         type: boolean
       type:
+        description: Input kind collected by the question.
         enum: [ text, multiline, git, confirm, select, multiselect, document ]
       schema:
+        description: Exact `$schema` URI or list of URIs accepted by a `document` question.
         oneOf:
           - type: string
             format: uri
@@ -170,44 +197,58 @@ $defs:
             uniqueItems: true
             items: {type: string, format: uri}
       input:
+        description: Human-readable label for the JSON contract document required by a `document` question.
         type: string
         minLength: 1
       prompt:
+        description: Rendered prompt text shown to the caller.
         $ref: "#/$defs/template"
       description:
+        description: Optional help text shown beneath the prompt.
         $ref: "#/$defs/template"
       placeholder:
+        description: Optional placeholder text shown in an empty text input.
         $ref: "#/$defs/template"
       required:
+        description: Whether a non-empty answer is required.
         $ref: "#/$defs/bool-or-expression"
       default:
         description: >-
           A template for string answers; a literal or an expression for
           boolean and array answers.
       options:
+        description: Allowed choices for a `select` or `multiselect` question.
         $ref: "#/$defs/strings-or-expression"
       loop:
+        description: Bounds for collecting repeated text answers into a list.
         type: object
         additionalProperties: false
         properties:
           min:
+            description: Minimum number of entries required in the loop.
             $ref: "#/$defs/integer-or-expression"
           max:
+            description: Maximum number of entries allowed in the loop.
             $ref: "#/$defs/integer-or-expression"
       validate:
+        description: Length, selection-count, or regular-expression constraints checked against the answer.
         type: object
         additionalProperties: false
         properties:
           min:
+            description: Minimum character length for text answers or minimum selection count for multiselect answers.
             $ref: "#/$defs/integer-or-expression"
           max:
+            description: Maximum character length for text answers or maximum selection count for multiselect answers.
             $ref: "#/$defs/integer-or-expression"
           regex:
+            description: Regular expression that a text answer must match.
             type: string
       format:
         description: Expression over `value` that transforms the answer.
         $ref: "#/$defs/expression"
       when:
+        description: Condition deciding whether this question is asked.
         $ref: "#/$defs/when"
     allOf:
       - if:
@@ -228,28 +269,37 @@ $defs:
               - required: [ schema ]
               - required: [ input ]
   computed:
+    description: Derived value evaluated from earlier answers and bound in the Jinja context.
     type: object
     additionalProperties: false
     required: [ id, computed ]
     properties:
       id:
+        description: Identifier bound to the computed value in the Jinja context.
         $ref: "#/$defs/identifier"
       computed:
+        description: Jinja expression evaluated to produce the derived value.
         $ref: "#/$defs/expression"
       when:
+        description: Condition deciding whether this computed value is evaluated.
         $ref: "#/$defs/when"
   group:
+    description: Named collection of interview nodes guarded by a shared `when` condition.
     type: object
     additionalProperties: false
     required: [ group, nodes ]
     properties:
       group:
+        description: Unique identifier of the group.
         $ref: "#/$defs/identifier"
       nodes:
+        description: Ordered interview nodes contained in the group.
         $ref: "#/$defs/nodes"
       when:
+        description: Condition deciding whether the group's nodes run.
         $ref: "#/$defs/when"
   hook-command:
+    description: Post-apply command or script run after files are written.
     type: object
     additionalProperties: false
     oneOf:
@@ -266,6 +316,7 @@ $defs:
         description: Executable file relative to the template root.
         type: string
       args:
+        description: Additional template-rendered arguments appended when running `script`.
         type: array
         items:
           $ref: "#/$defs/template"
@@ -276,6 +327,7 @@ $defs:
         description: Runs the hook once for each item.
         $ref: "#/$defs/each"
       when:
+        description: Condition deciding whether this hook runs.
         $ref: "#/$defs/when"
       id:
         description: >-
@@ -304,11 +356,13 @@ $defs:
           parsed}`. Requires `parse: json`.
         $ref: "#/$defs/identifier"
   hook-node:
+    description: Interview node that declares a hook command to execute when reached during apply.
     type: object
     additionalProperties: false
     required: [ hook ]
     properties:
       hook:
+        description: Hook command specification attached to this interview node.
         type: object
         additionalProperties: false
         oneOf:
@@ -316,40 +370,54 @@ $defs:
           - required: [ script ]
         properties:
           run:
+            description: Argument vector where each item is a template.
             type: array
             minItems: 1
             items:
               $ref: "#/$defs/template"
           script:
+            description: Executable file relative to the template root.
             type: string
           args:
+            description: Additional template-rendered arguments appended when running `script`.
             type: array
             items:
               $ref: "#/$defs/template"
           cwd:
+            description: Working directory relative to the target directory.
             $ref: "#/$defs/template"
           each:
+            description: Iteration binding (`<expression> as <name>`) that runs the hook once per item.
             $ref: "#/$defs/each"
           id:
+            description: Opt-in result identifier binding the hook outcome for later hooks or messages.
             $ref: "#/$defs/identifier"
           capture:
+            description: Hook streams piped to Toha (`stdout`, `stderr`) so they can be read. Requires `id`.
             $ref: "#/$defs/capture"
           allow-failure:
+            description: Tolerate a nonzero exit code (a signal stays fatal). Requires an `id` whose result is read.
             type: boolean
           parse:
+            description: "Parse captured `stdout` so the parsed value is read at `<id>`. Requires `id` and `capture: [stdout]`."
             $ref: "#/$defs/parse"
           status-id:
+            description: "For a `parse: json` hook, the name carrying `{exit_code, stdout, stderr, parsed}`. Requires `parse: json`."
             $ref: "#/$defs/identifier"
       when:
+        description: Condition deciding whether this hook node is active.
         $ref: "#/$defs/when"
   message-node:
+    description: Interview node that emits a rendered message when reached.
     type: object
     additionalProperties: false
     required: [ message ]
     properties:
       message:
+        description: Jinja template rendered and emitted to the caller.
         $ref: "#/$defs/template"
       when:
+        description: Condition deciding whether this message is emitted.
         $ref: "#/$defs/when"
   flow-node:
     description: >-
@@ -376,29 +444,37 @@ $defs:
             required: [ skip ]
             properties:
               skip:
+                description: Scope skipped by the flow node (`rest` of the interview or the enclosing `group`).
                 enum: [ rest, group ]
       label:
         description: A diagnostic name reported when the action fires.
         type: string
       when:
+        description: Condition deciding whether this flow action fires.
         $ref: "#/$defs/when"
   directory-rule:
+    description: Rule that ensures a directory exists in the target.
     type: object
     additionalProperties: false
     required: [ path ]
     properties:
       path:
+        description: Target directory path relative to the target directory.
         $ref: "#/$defs/template"
       each:
+        description: Iteration binding (`<expression> as <name>`) that creates one directory per item.
         $ref: "#/$defs/each"
       when:
+        description: Condition deciding whether this directory rule runs.
         $ref: "#/$defs/when"
   file-rule:
+    description: Rule that renders a support file once per item in an `each` collection.
     type: object
     additionalProperties: false
     required: [ each, source, path ]
     properties:
       each:
+        description: Iteration binding (`<expression> as <name>`) producing one rendered file per item.
         $ref: "#/$defs/each"
       source:
         description: Support file relative to the template root.
@@ -407,6 +483,7 @@ $defs:
         description: Target path relative to the target directory.
         $ref: "#/$defs/template"
       when:
+        description: Condition deciding whether this file rule runs.
         $ref: "#/$defs/when"
   region-key:
     description: A region name unique per target.
@@ -434,11 +511,13 @@ $defs:
         description: Target path relative to the target directory.
         $ref: "#/$defs/template"
       when:
+        description: Condition deciding whether this injection rule runs.
         $ref: "#/$defs/when"
       create:
         description: Create the target when it does not exist.
         type: boolean
       region:
+        description: Unique region identifier within the target file for a checksum-marked text injection.
         $ref: "#/$defs/region-key"
       content:
         description: Inline region body; a template.
@@ -458,8 +537,10 @@ $defs:
             required: [ open, close ]
             properties:
               open:
+                description: Opening delimiter of a block comment marker.
                 type: string
               close:
+                description: Closing delimiter of a block comment marker.
                 type: string
       anchor:
         description: Where the region is first placed when its markers do not exist.

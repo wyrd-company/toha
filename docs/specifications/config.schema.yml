@@ -8,18 +8,23 @@ title: Toha Configuration
 description: System, user, and local toha configuration files.
 $defs:
   identifier:
+    description: Lowercase snake_case identifier for preset names and question ids.
     type: string
     pattern: '^[a-z_][a-z0-9_]*$'
   prefix:
+    description: Lowercase alphanumeric host alias prefix used in shorthand Git addresses.
     type: string
     pattern: '^[a-z][a-z0-9]*$'
   templates-paths:
+    description: List of directories searched for local templates.
     type: array
     items:
       type: string
   preset-name:
+    description: Identifier naming a reusable answer preset.
     $ref: "#/$defs/identifier"
   literal:
+    description: Literal default answer value (string, boolean, or list of strings).
     oneOf:
       - type: string
       - type: boolean
@@ -27,23 +32,28 @@ $defs:
         items:
           type: string
   reference:
+    description: Pointer to a named entry in `presets`.
     type: object
     additionalProperties: false
     required: [ preset ]
     properties:
       preset:
+        description: Name of the preset whose value supplies the default answer.
         $ref: "#/$defs/preset-name"
   presets:
+    description: Map of named reusable answer defaults referenced by `template-defaults`.
     type: object
     propertyNames:
       $ref: "#/$defs/preset-name"
     additionalProperties:
       $ref: "#/$defs/literal"
   default-source:
+    description: "Either a preset reference (`{ preset: <name> }`) or a literal default answer value."
     oneOf:
       - $ref: "#/$defs/reference"
       - $ref: "#/$defs/literal"
   template-defaults:
+    description: Map from formal template name to a map of question id default sources.
     type: object
     additionalProperties:
       type: object
@@ -52,6 +62,7 @@ $defs:
       additionalProperties:
         $ref: "#/$defs/default-source"
   hosts:
+    description: Map from shorthand host prefix to base Git host URI.
     type: object
     propertyNames:
       $ref: "#/$defs/prefix"
@@ -59,27 +70,37 @@ $defs:
       type: string
       format: uri
   shared-config:
+    description: Schema for system and user `config.yml` files.
     type: object
     additionalProperties: false
     properties:
       local-config-name:
+        description: Filename searched in the working directory for the local configuration layer.
         type: string
         default: .toha.yml
       templates-paths:
+        description: Directories searched for local templates in this layer.
         $ref: "#/$defs/templates-paths"
       presets:
+        description: Named reusable answer defaults defined in this layer.
         $ref: "#/$defs/presets"
       template-defaults:
+        description: Per-template question default overrides defined in this layer.
         $ref: "#/$defs/template-defaults"
       hosts:
+        description: Shorthand Git host prefix mappings defined in this layer.
         $ref: "#/$defs/hosts"
   local-config:
+    description: Schema for project-local `.toha.yml` configuration files (disallows `hosts` and `local-config-name`).
     type: object
     additionalProperties: false
     properties:
       templates-paths:
+        description: Directories searched for local templates in the local layer.
         $ref: "#/$defs/templates-paths"
       presets:
+        description: Named reusable answer defaults defined in the local layer.
         $ref: "#/$defs/presets"
       template-defaults:
+        description: Per-template question default overrides defined in the local layer.
         $ref: "#/$defs/template-defaults"
