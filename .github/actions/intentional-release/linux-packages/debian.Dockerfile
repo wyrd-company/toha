@@ -1,4 +1,4 @@
-FROM debian:stable AS small
+FROM debian:stable@sha256:ff3b1776d1a6a29b419a61ce259cbdfbaf39bf72f4341127efe214cf96d16dbf AS small
 # systemd-sysv provides /sbin/init, which the systemd package leaves out.
 # policy-rc.d keeps packages from starting their services in Debian's image.
 # An ordinary system does not have it.
