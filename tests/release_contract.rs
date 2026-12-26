@@ -7,12 +7,10 @@
 #![cfg(target_os = "linux")]
 
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 use tempfile::TempDir;
 
 const VERSION: &str = "1.2.3";
-const COMMIT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 fn steps<'a>(workflow: &'a Value, job: &str) -> &'a [Value] {
     workflow["jobs"][job]["steps"].as_array().unwrap()
@@ -58,19 +56,10 @@ fn fixture() -> TempDir {
     fs::write(root.join("LICENSE"), "fixture license\n").unwrap();
     fs::write(root.join("README.md"), "fixture readme\n").unwrap();
     fs::write(
-        root.join("scripts/release/create-manifest.py"),
-        include_str!("../scripts/release/create-manifest.py"),
-    )
-    .unwrap();
-    fs::write(
         root.join("scripts/release/nfpm.yml"),
         include_str!("../scripts/release/nfpm.yml"),
     )
     .unwrap();
-    executable(
-        &root.join("bin/git"),
-        &format!("#!/bin/bash\n[[ \"$*\" == 'rev-parse HEAD' ]]\nprintf '%s\\n' '{COMMIT}'\n"),
-    );
     // Stub only the external package builder. The workflow stages and archives real files.
     executable(
         &root.join("bin/go"),
@@ -259,7 +248,6 @@ fn transport_command_mutations_expose_windows_ssh_false_coverage() {
 }
 
 const BUILD: &str = include_str!("../scripts/release/build.sh");
-const HANDOFF: &str = include_str!("../scripts/release/prepare-package-handoff.sh");
 
 fn build_linux(root: &Path, arch: &str, glibc_floor: &str) -> Result<String, String> {
     shell(
@@ -300,65 +288,9 @@ fn release_linux_builds_stage_root_archives_and_packages() {
 }
 
 #[test]
-fn package_handoff_rejects_missing_or_changed_staged_assets() {
-    let fixture = fixture();
-    let root = fixture.path();
-    for arch in ["x86_64", "aarch64"] {
-        build_linux(root, arch, "2.17").unwrap();
-    }
-    shell(root, "cd dist && sha256sum toha_* > SHA256SUMS", &[]).unwrap();
-
-    let run = || {
-        shell(
-            root,
-            &format!("set -- dist\n{HANDOFF}"),
-            &[
-                ("RELEASE_TAG", VERSION),
-                ("GITHUB_SHA", COMMIT),
-                ("RUNNER_TEMP", root.to_str().unwrap()),
-            ],
-        )
-    };
-
-    run().unwrap();
-    let manifest: Value =
-        serde_json::from_slice(&fs::read(root.join("release-manifest.json")).unwrap()).unwrap();
-    assert_eq!(manifest["source"]["commit"], COMMIT);
-    assert_eq!(manifest["tag"], VERSION);
-    let artifacts = manifest["artifacts"].as_array().unwrap();
-    assert_eq!(artifacts.len(), 6);
-    for artifact in artifacts {
-        let name = artifact["filename"].as_str().unwrap();
-        let bytes = fs::read(root.join("dist").join(name)).unwrap();
-        assert_eq!(artifact["sha256"], hex::encode(Sha256::digest(bytes)));
-    }
-
-    let checksum_file = root.join("dist/SHA256SUMS");
-    let checksums = fs::read_to_string(&checksum_file).unwrap();
-    let filename = format!("toha_{VERSION}_linux_aarch64.deb");
-    fs::write(
-        &checksum_file,
-        checksums
-            .lines()
-            .filter(|line| !line.ends_with(&filename))
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
-    .unwrap();
-    assert!(run().unwrap_err().contains("Expected exactly one checksum"));
-    fs::write(checksum_file, checksums).unwrap();
-    fs::write(root.join("dist").join(filename), "changed bytes").unwrap();
-    assert!(run().unwrap_err().contains("FAILED"));
-}
-
-#[test]
-fn release_hooks_use_the_chain_and_its_own_build_artifacts() {
+fn release_publishes_linux_packages_before_the_docs() {
     let release: Value =
         serde_norway::from_str(include_str!("../.github/workflows/release.yml")).unwrap();
-    let build: Value =
-        serde_norway::from_str(include_str!("../.github/workflows/build.yml")).unwrap();
-    let packages: Value =
-        serde_norway::from_str(include_str!("../.github/workflows/publish-packages.yml")).unwrap();
     let publisher: Value =
         serde_norway::from_str(include_str!("../.github/workflows/publish-crates-io.yml")).unwrap();
     let applied: Value = serde_json::from_str(include_str!("../.toha.json")).unwrap();
@@ -381,33 +313,21 @@ fn release_hooks_use_the_chain_and_its_own_build_artifacts() {
             .starts_with("rust-lang/crates-io-auth-action@")
     );
 
-    let hook = &release["jobs"]["hook-packages"];
-    assert_eq!(hook["uses"], "./.github/workflows/publish-packages.yml");
-    assert!(
-        hook["needs"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|job| job == "publish-github-release")
-    );
-    let upload = steps(&build, "prepare")
-        .iter()
-        .find(|step| step["with"]["name"] == "prepared-release-files")
-        .unwrap();
-    let download = steps(&packages, "packages")
-        .iter()
-        .find(|step| step["with"]["name"] == "prepared-release-files")
-        .unwrap();
-    assert_eq!(
-        upload["with"]["path"],
-        "${{ runner.temp }}/prepared-release/"
-    );
-    assert_eq!(
-        download["with"]["path"],
-        "${{ runner.temp }}/prepared-release"
-    );
-    assert!(download["with"].get("run-id").is_none());
-    assert!(download["with"].get("repository").is_none());
+    // The product page tells readers to install the version with apt, dnf and paru.
+    for (job, before) in [
+        ("publish-linux-packages", "publish-github-release"),
+        ("hook-product-page", "publish-linux-packages"),
+        ("hook-docs", "publish-linux-packages"),
+    ] {
+        assert!(
+            release["jobs"][job]["needs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|needed| needed == before),
+            "{job} must wait for {before}"
+        );
+    }
 }
 
 #[test]

@@ -12,9 +12,11 @@ rules:
     ignore: |
       .github/workflows/abandon.yml
       .github/workflows/build.yml
+      .github/workflows/cargo-config.yml
       .github/workflows/publish-crates-io.yml
       .github/workflows/publish-github-release.yml
       .github/workflows/publish-homebrew.yml
+      .github/workflows/publish-linux-packages.yml
       .github/workflows/rehearse.yml
       .github/workflows/release.yml
       .github/workflows/smoke.yml

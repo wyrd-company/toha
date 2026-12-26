@@ -27,22 +27,41 @@
         "path": "Formula/toha.rb",
         "repository": "wyrd-company/homebrew-tools"
       }
-    }
-  },
-  "hooks": {
-    "packages": {
+    },
+    "linux-packages": {
+      "kind": "linux-packages",
       "release_unit": "toha",
       "follows": [
         "github-release"
       ],
-      "tag_input": "ref"
-    },
+      "consumer_path": {
+        "packages": ["toha"],
+        "architectures": ["amd64","arm64"],
+        "apt": {
+          "component": "main",
+          "key": "https://repo.wyrd.foo/pubkey.asc",
+          "suite": "stable",
+          "url": "https://repo.wyrd.foo/apt"
+        },
+        "rpm": {
+          "repository_file": "https://repo.wyrd.foo/wyrd.repo"
+        },
+        "aur": {
+          "packages": [
+            "toha-bin"
+          ]
+        }
+      }
+    }
+  },
+  "hooks": {
     "product-page": {
       "release_unit": "toha",
       "follows": [
         "github-release",
         "crates-io",
-        "homebrew"
+        "homebrew",
+        "linux-packages"
       ],
       "tag_input": "ref"
     },
@@ -51,7 +70,8 @@
       "follows": [
         "github-release",
         "crates-io",
-        "homebrew"
+        "homebrew",
+        "linux-packages"
       ],
       "tag_input": "ref"
     }
@@ -62,10 +82,11 @@
     "smoked:github-release": "smoke.yml",
     "smoked:crates-io": "smoke.yml",
     "smoked:homebrew": "smoke.yml",
+    "smoked:linux-packages": "smoke.yml",
     "published:github-release": "publish-github-release.yml",
     "published:crates-io": "publish-crates-io.yml",
     "published:homebrew": "publish-homebrew.yml",
-    "ran:packages": "publish-packages.yml",
+    "published:linux-packages": "publish-linux-packages.yml",
     "ran:product-page": "publish-docs.yml",
     "ran:docs": "publish-docs.yml"
   }
