@@ -5,12 +5,10 @@
 name: CI
 on:
   push:
+    # Every push, Markdown too: a release is cut only from a commit whose push
+    # passed CI, a change intent is Markdown, and tests read docs/user/.
     branches: [main, "epic/**"]
-    paths-ignore:
-      - "**/*.md"
   pull_request:
-    paths-ignore:
-      - "**/*.md"
   workflow_dispatch:
 permissions:
   contents: read
