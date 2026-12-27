@@ -249,7 +249,7 @@ jobs:
           toolchain: "1.101.0"
       - name: Build and test the packages from their extracted crates
         env:
-          CARGO_VERSION: "1.100.1"
+          CARGO_VERSION: "1.101.0"
           VERSION: ${{ needs.download.outputs.version }}
         run: bash .github/actions/intentional-release/download/smoke-crates.sh
 

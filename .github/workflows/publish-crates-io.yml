@@ -61,7 +61,7 @@ jobs:
         env:
           STAGED: ${{ inputs.staged }}
           VERSIONS: ${{ steps.describe.outputs.versions }}
-          CARGO_VERSION: "1.100.1"
+          CARGO_VERSION: "1.101.0"
         run: bash .github/actions/intentional-release/publish/crates.sh check
       - name: Sign in to crates.io with trusted publishing
         if: steps.check.outputs.unlisted != ''
@@ -74,7 +74,7 @@ jobs:
           STAGED: ${{ inputs.staged }}
           VERSION: ${{ steps.check.outputs.version }}
           UNLISTED: ${{ steps.check.outputs.unlisted }}
-          CARGO_VERSION: "1.100.1"
+          CARGO_VERSION: "1.101.0"
           # Every five seconds, within ten minutes for all the crates.
           WAIT_SECONDS: 600
           POLL_SECONDS: 5

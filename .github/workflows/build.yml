@@ -169,7 +169,7 @@ jobs:
         # the crate crates.io records can match the staged one.
         if: contains(fromJSON(env.TARGETS), 'crates-io')
         env:
-          CARGO_VERSION: "1.100.1"
+          CARGO_VERSION: "1.101.0"
           CRATES: "toha"
         run: |
           read -r -a crates <<<"$CRATES"
