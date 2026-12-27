@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.2
+
+### Fixes
+
+- Document every public item of the Rust library, so its API reference on docs.rs explains each type, function, field and error.
+
 ## 0.6.1
 
 ### Fixes
