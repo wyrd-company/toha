@@ -151,7 +151,7 @@
           "linux-packages"
         ]
       },
-      "commit": "f7b0a9b67a4172d26e683f3985071b3184c835eb",
+      "commit": "aeccdeeec51248b29f52fe703e859db48de18d56",
       "context": {},
       "generated": "2026-12-24T04:37:44.473590938-08:00[America/Los_Angeles]",
       "parts": [],
@@ -392,7 +392,7 @@
           "origin": "toha"
         },
         ".github/intentional/renovate.json": {
-          "blob": "0701f6857d71dcde34dc6b32910922a5c451def0",
+          "blob": "b11fd2a0a2ccee8d8736d5c2fdca56a2876d62c2",
           "mode": "100644",
           "origin": "toha"
         },
@@ -455,7 +455,7 @@
       "source": "gh:wyrd-company/intentional-release#templates/release-chain",
       "target": ".",
       "template": "gh:wyrd-company/intentional-release#templates/release-chain",
-      "template_version": "0.5.9"
+      "template_version": "0.5.10"
     }
   ]
 }
