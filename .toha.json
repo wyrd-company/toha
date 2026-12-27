@@ -8,6 +8,7 @@
         "approval": false,
         "ci_workflow": "CI",
         "cloudflare_worker": false,
+        "crates_io_cargo_version": "",
         "crates_io_from_release": false,
         "crates_io_packages": [
           "toha"
@@ -151,7 +152,7 @@
           "linux-packages"
         ]
       },
-      "commit": "aeccdeeec51248b29f52fe703e859db48de18d56",
+      "commit": "94919af259c8f2869710d64a754523174e353681",
       "context": {},
       "generated": "2026-12-24T04:37:44.473590938-08:00[America/Los_Angeles]",
       "parts": [],
@@ -202,7 +203,7 @@
           "origin": "toha"
         },
         ".github/actions/intentional-release/describe/describe.sh": {
-          "blob": "d3adea5cc9cc6c4f278ff59666d0877c3874a3be",
+          "blob": "43520f1df5bca4480d5574a7757a1c85a75ead29",
           "mode": "100644",
           "origin": "toha"
         },
@@ -306,13 +307,18 @@
           "mode": "100644",
           "origin": "toha"
         },
+        ".github/actions/intentional-release/publish/newer-release.sh": {
+          "blob": "a53f471fbbd11969a4d3db6650d58b7c04b909c0",
+          "mode": "100644",
+          "origin": "toha"
+        },
         ".github/actions/intentional-release/publish/registry-wait.sh": {
           "blob": "070d25436b29266506b5a43da7689b5cd0a66d9b",
           "mode": "100644",
           "origin": "toha"
         },
         ".github/actions/intentional-release/release-targets.jq": {
-          "blob": "57c1ad33a7cb547eff04b00667543bb55144028b",
+          "blob": "1fac3aee991cca939478a2e76798d6bc92eeb876",
           "mode": "100644",
           "origin": "toha"
         },
@@ -337,17 +343,17 @@
           "origin": "toha"
         },
         ".github/actions/intentional-release/stage/action.yml": {
-          "blob": "c18ccb02bed0c4cd08a5a32748458b5099a59cb0",
+          "blob": "a18627e44eb3878ab4c5c5b8e3d39f6f8f6a20dd",
           "mode": "100644",
           "origin": "toha"
         },
         ".github/actions/intentional-release/stage/index.mjs": {
-          "blob": "47c6ee2771ead625a4369f279414352bb9c5535f",
+          "blob": "665ba81d575f42163ecc0a75b27445c043e93ec4",
           "mode": "100644",
           "origin": "toha"
         },
         ".github/actions/intentional-release/staged/check-draft.sh": {
-          "blob": "7943d9a427b98337976394f328be90d21a3b0088",
+          "blob": "8481416032eb9821fce2bc0a96362200f3041f4e",
           "mode": "100644",
           "origin": "toha"
         },
@@ -357,7 +363,7 @@
           "origin": "toha"
         },
         ".github/actions/intentional-release/staged/publish-notes.sh": {
-          "blob": "8e5717350f218f5b802b005cfc4ea8939ea821c7",
+          "blob": "b9d76aa9541b4112bac052a2e0966c9eea442865",
           "mode": "100644",
           "origin": "toha"
         },
@@ -402,7 +408,7 @@
           "origin": "toha"
         },
         ".github/workflows/build.yml": {
-          "blob": "ff34b0e817c921e0dc44560f56710ff6e64e5466",
+          "blob": "fe37046f9f166144b3d9b2e56751be813f55fdee",
           "mode": "100644",
           "origin": "toha"
         },
@@ -412,7 +418,7 @@
           "origin": "toha"
         },
         ".github/workflows/publish-crates-io.yml": {
-          "blob": "709daf51de95b177dfc792fe79d7afa2c5d49d94",
+          "blob": "dd64d784719950dd1e155099d37d67c9a32af106",
           "mode": "100644",
           "origin": "toha"
         },
@@ -422,7 +428,7 @@
           "origin": "toha"
         },
         ".github/workflows/publish-homebrew.yml": {
-          "blob": "cde60d78eef3d827e87ef320528a9460173ef187",
+          "blob": "c11786726e1eeaa8253505fc682a4d6d2de9c614",
           "mode": "100644",
           "origin": "toha"
         },
@@ -432,7 +438,7 @@
           "origin": "toha"
         },
         ".github/workflows/rehearse.yml": {
-          "blob": "e71ec81007bdb39e415df5b79bf6fb5582e6e4d7",
+          "blob": "1abf2be15c6475044be1fcf965660e9d51cf6347",
           "mode": "100644",
           "origin": "toha"
         },
@@ -442,7 +448,7 @@
           "origin": "toha"
         },
         ".github/workflows/smoke.yml": {
-          "blob": "1a57a0e7f81d8dbd842cc0977577fae6a5ce0d67",
+          "blob": "4d83b3367058042cc7a16b4c7fc8fa679c6a1273",
           "mode": "100644",
           "origin": "toha"
         },
@@ -454,8 +460,8 @@
       },
       "source": "gh:wyrd-company/intentional-release#templates/release-chain",
       "target": ".",
-      "template": "gh:wyrd-company/intentional-release#templates/release-chain",
-      "template_version": "0.5.10"
+      "template": "gh:wyrd-company/intentional-release@94919af259c8f2869710d64a754523174e353681#templates/release-chain",
+      "template_version": "0.5.11"
     }
   ]
 }
