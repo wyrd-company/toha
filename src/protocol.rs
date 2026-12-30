@@ -77,9 +77,25 @@ fn text_rules(prompt: &Prompt) -> Map<String, Value> {
         rules.insert("maxLength".into(), json!(v));
     }
     if let Some(v) = &prompt.constraints.regex {
-        rules.insert("pattern".into(), json!(v));
+        rules.insert("pattern".into(), json!(schema_pattern(v)));
     }
     rules
+}
+/// `regex` as a JSON Schema `pattern`: ECMA-262 has no `\x{HHHH}` escape, so it
+/// becomes the equal `\u{HHHH}`. Everything else stays as the template wrote it.
+fn schema_pattern(regex: &str) -> String {
+    let mut pattern = String::with_capacity(regex.len());
+    let mut chars = regex.chars().peekable();
+    while let Some(c) = chars.next() {
+        pattern.push(c);
+        if c == '\\'
+            && let Some(escaped) = chars.next()
+        {
+            let scalar = escaped == 'x' && chars.peek() == Some(&'{');
+            pattern.push(if scalar { 'u' } else { escaped });
+        }
+    }
+    pattern
 }
 fn prompt_schema(prompt: &Prompt) -> Value {
     let mut property = Map::new();
@@ -733,6 +749,26 @@ pub fn answer_headless<'a>(
                 });
             }
             Err(AnswerError::Eval(error)) => return Err(error),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::schema_pattern;
+
+    #[test]
+    fn a_schema_pattern_uses_ecma_scalar_escapes() {
+        for (regex, pattern) in [
+            (r"^[^\n\x{2028}\x{2029}]+$", r"^[^\n\u{2028}\u{2029}]+$"),
+            (r"\x{1F600}", r"\u{1F600}"),
+            (r"\x7F\u{2028}\d{2}", r"\x7F\u{2028}\d{2}"),
+            // An escaped backslash before a literal `x{4}` is not an escape.
+            (r"\\x{4}", r"\\x{4}"),
+            (r"\\\x{4F}", r"\\\u{4F}"),
+            ("^é+$", "^é+$"),
+        ] {
+            assert_eq!(schema_pattern(regex), pattern);
         }
     }
 }
