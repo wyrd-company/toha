@@ -2423,6 +2423,22 @@ fn rejection(id: &Id, message: impl Into<String>) -> Rejection {
         kind: RejectionKind::Invalid,
     }
 }
+/// How a submitted answer relates to the one its question already has.
+pub(crate) enum Repeated {
+    /// The question has no answer yet.
+    Not,
+    /// The answers are equal after the same parsing and `format`.
+    Same,
+    /// The question keeps its answer, and this one is rejected.
+    Different(Rejection),
+}
+/// The rejection of another answer to a question that has the answer `recorded`.
+pub(crate) fn already_answered(id: &Id, recorded: &Value) -> Rejection {
+    Rejection {
+        kind: RejectionKind::Answered,
+        ..rejection(id, format!("is already answered with {recorded}"))
+    }
+}
 impl Pending<'_> {
     /// Returns the current batch of prompts and messages awaiting answers.
     pub fn batch(&self) -> &Batch {
@@ -2439,6 +2455,18 @@ impl Pending<'_> {
     /// Whether the walk so far skipped the question `id`.
     pub(crate) fn was_skipped(&self, id: &Id) -> bool {
         self.skipped.contains_key(id)
+    }
+    /// Compares `raw` with the answer `q` already has.
+    pub(crate) fn repeated(&self, q: &Question, raw: &Value) -> Result<Repeated, EvalError> {
+        let Some(recorded) = self.answers.get(&q.id) else {
+            return Ok(Repeated::Not);
+        };
+        let same = same_answer(self.template, &self.answers, &self.seed, q, raw, recorded)?;
+        Ok(if same {
+            Repeated::Same
+        } else {
+            Repeated::Different(already_answered(&q.id, &recorded.to_json()))
+        })
     }
     fn check_inner(&self, id: &Id, raw: RawAnswer) -> Result<Answer, CheckError> {
         let prompt = self
@@ -2504,26 +2532,13 @@ impl<'a> Pending<'a> {
                 held.insert(id, raw);
                 continue;
             }
-            if let Some(recorded) = self.answers.get(&id) {
-                let same = same_answer(
-                    self.template,
-                    &self.answers,
-                    &self.seed,
-                    q,
-                    &raw.0,
-                    recorded,
-                )
-                .map_err(AnswerError::Eval)?;
-                if !same {
-                    rejections.push(Rejection {
-                        kind: RejectionKind::Answered,
-                        ..rejection(
-                            &id,
-                            format!("is already answered with {}", recorded.to_json()),
-                        )
-                    });
+            match self.repeated(q, &raw.0).map_err(AnswerError::Eval)? {
+                Repeated::Not => {}
+                Repeated::Same => continue,
+                Repeated::Different(rejected) => {
+                    rejections.push(rejected);
+                    continue;
                 }
-                continue;
             }
             let early = !self.answers.contains_key(&id)
                 && !self

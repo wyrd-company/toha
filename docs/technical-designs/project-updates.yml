@@ -106,9 +106,10 @@ proposed-design:
     on every replay. A later submission joins the overrides and the session
     replays them all, as a command run does with an accumulated document, so the
     overrides are the only state that decides progress; accepted batches in the
-    record follow from them. A document override that fails its contract is left
-    to the prompt, ahead of an input or default file. The staged record keeps
-    the mode.
+    record follow from them. An accepted answer or admitted document is fixed, as
+    in every interview, so a submission joins only after comparison with them.
+    A document override that fails its contract is left to the prompt, ahead of
+    an input or default file. The staged record keeps the mode.
   candidate-and-preview: >-
     Real updates check out HEAD into a temporary directory, apply ownership
     retractions and the new plan through a destination adapter, run trusted

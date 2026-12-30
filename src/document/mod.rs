@@ -158,26 +158,6 @@ pub(crate) fn prepare_staged_asking_invalid(
     prepare_session(template, target, inputs, &answers, recorded, true, supplied)
 }
 
-/// Replace the admitted document of the question `id` and return the earlier one.
-pub(crate) fn replace_admitted(
-    template: &mut Template,
-    id: &Id,
-    value: Option<Value>,
-) -> Option<Value> {
-    fn find<'a>(nodes: &'a mut [Node], id: &Id) -> Option<&'a mut DocumentQuestion> {
-        nodes.iter_mut().find_map(|node| match node {
-            Node::Question(q) if &q.id == id => match &mut q.kind {
-                QuestionKind::Document { contract } => Some(contract),
-                _ => None,
-            },
-            Node::Group(g) => find(&mut g.nodes, id),
-            _ => None,
-        })
-    }
-    let contract = find(&mut template.interview, id)?;
-    std::mem::replace(&mut contract.value, value)
-}
-
 fn prepare_session(
     template: &mut Template,
     target: &Path,

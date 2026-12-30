@@ -100,8 +100,8 @@ and return data. They do not parse arguments, prompt or print command reports.
   `UpdateSession::start_unanswered_only` also closes the question schema, asks
   again for every rejected value, and refuses an override for an unknown or a
   skipped question as `OperationError::Input`. `answer` then adds to the
-  overrides and holds them all to these rules. The record keeps this mode for
-  `resume`.
+  overrides and holds them all to these rules. An accepted answer stays fixed: a
+  different one rejects the submission. The record keeps this mode for `resume`.
   `resume` checks that the pinned application still matches; `apply` accepts
   the caller's runner and preserves staged state on preview or failure.
   `UpdateSession::apply` and `Prepared::finish` refuse prior edit-owned region drift by

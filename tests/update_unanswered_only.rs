@@ -905,6 +905,82 @@ fn a_session_keeps_a_rejected_document_open_when_files_are_read_again() {
 }
 
 #[test]
+fn a_session_keeps_accepted_answers_fixed() {
+    let project = Project::new(json!({ "name": "one", "mode": "brief" }));
+    project.revise(&format!(
+        "{RECORDED}{}",
+        r#"
+  - id: first
+    type: text
+    prompt: First
+    required: true
+    format: "value | lower"
+  - id: second
+    type: text
+    prompt: Second
+    required: true
+    when: "first != 'no'"
+  - id: third
+    type: text
+    prompt: Third
+    required: true
+    when: "second == 'new'"
+"#
+        .trim_start_matches('\n')
+    ));
+    for resume in [false, true] {
+        let mut session = project.session(json!({ "second": "new" }));
+        asked(session.answer(raw(json!({ "first": "Yes" }))).unwrap());
+        if resume {
+            session = project.resumed(session);
+        }
+        let before = serde_json::to_value(&session.record).unwrap();
+        // Submitted, supplied at the start, and recorded by the project.
+        for (id, value) in [("first", "later"), ("second", "old"), ("name", "two")] {
+            let answers = json!({ id: value, "third": "last" });
+            let document = asked(session.answer(raw(answers)).unwrap());
+            let error = document["errors"][id][0].as_str().unwrap();
+            assert!(error.starts_with("is already answered with"), "{error}");
+            assert_eq!(property_ids(&document), ["third"]);
+            assert_eq!(serde_json::to_value(&session.record).unwrap(), before);
+        }
+        // An answer that is equal after `format` is ignored.
+        let answers = json!({ "first": "YES", "second": "new", "third": "last" });
+        let done = completed(session.answer(raw(answers)).unwrap());
+        assert_eq!(done.accepted_raw()[&Id::parse("first").unwrap()].0, "Yes");
+        assert_eq!(done.accepted_raw()[&Id::parse("third").unwrap()].0, "last");
+    }
+}
+
+#[test]
+fn a_session_keeps_an_admitted_document_fixed() {
+    let (project, _) = with_document("");
+    let questions = format!(
+        "{RECORDED}  - id: catalog\n    type: document\n    prompt: Catalog\n    schema: {URI}\n    input: catalog.json\n  - id: owner\n    type: text\n    prompt: Owner\n    required: true\n"
+    );
+    project.revise(&questions);
+    let answers =
+        |title: &str| raw(json!({ "owner": "ann", "catalog": { "$schema": URI, "title": title } }));
+    for resume in [false, true] {
+        let mut session = project.session(json!({}));
+        if resume {
+            session = project.resumed(session);
+        }
+        let before = serde_json::to_value(&session.record).unwrap();
+        let other = answers("other");
+        session.admit_documents(&[], &other).unwrap();
+        let document = asked(session.answer(other).unwrap());
+        let error = document["errors"]["catalog"][0].as_str().unwrap();
+        assert!(error.starts_with("is already answered with"), "{error}");
+        assert_eq!(serde_json::to_value(&session.record).unwrap(), before);
+
+        let done = completed(session.answer(answers("default")).unwrap());
+        let catalog = &done.accepted_raw()[&Id::parse("catalog").unwrap()];
+        assert_eq!(catalog.0["title"], "default");
+    }
+}
+
+#[test]
 fn a_session_refusal_changes_nothing() {
     let (project, _) = with_document("");
     project.revise(&added(&format!(
@@ -929,7 +1005,8 @@ fn a_session_refusal_changes_nothing() {
     )));
     let mut session = project.session(json!({}));
     let before = serde_json::to_value(&session.record).unwrap();
-    let catalog = json!({ "$schema": URI, "title": "replaced" });
+    // An equal document is no conflict, so the refusals are the ones below.
+    let catalog = json!({ "$schema": URI, "title": "default" });
     for answers in [
         json!({ "unknown": "x", "catalog": catalog }),
         json!({ "publish": false, "registry": "x", "catalog": catalog }),
