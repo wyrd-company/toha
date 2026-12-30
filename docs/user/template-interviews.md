@@ -119,6 +119,8 @@ Missing or duplicate `$id` values stop template loading.
 
 In document schema patterns, `\0` matches NUL and `[\b]` matches backspace, following ECMA-262.
 
+For Draft 7 and later schemas, Toha compiles the schema inside `if` even when the conditional has neither `then` nor `else`. An invalid pattern or an unresolved `$ref` inside it can stop template loading. Remove an unused `if` or fix the schema inside it.
+
 Vendoring is the working path. An unvendored URI requires an HTTPS fetch;
 that fetch must succeed before the interview starts. Hosted schema URIs such
 as `https://intentional.foo/schemas/release-model/1` do not resolve until their

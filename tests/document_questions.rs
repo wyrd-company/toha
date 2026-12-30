@@ -407,6 +407,19 @@ fn malformed_schema_file_names_file() {
     assert!(error.contains("broken.json"));
 }
 #[test]
+fn invalid_pattern_in_a_standalone_if_fails_template_loading() {
+    let f = Fixture::new();
+    let path = f.template.join("schemas/catalog.json");
+    let mut schema = json!({"$id": URI, "if": {"pattern": "("}});
+    fs::write(&path, schema.to_string()).unwrap();
+    let error = Template::load(&f.template).unwrap_err().to_string();
+    assert!(error.contains(URI), "{error}");
+
+    schema["if"]["pattern"] = json!("^catalog$");
+    fs::write(path, schema.to_string()).unwrap();
+    f.load();
+}
+#[test]
 fn failed_hosted_fetch_names_uri_and_writes_nothing() {
     let f = Fixture::new();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
