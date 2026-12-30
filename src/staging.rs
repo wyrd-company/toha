@@ -47,6 +47,10 @@ pub struct StagedRecord {
     /// Whether the staged update re-asks every recorded answer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reanswer: bool,
+    /// Whether the update accounts for every supplied answer; see
+    /// [`crate::updates::UpdateSession::start_unanswered_only`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) unanswered_only: bool,
     /// Selected template parts and any base parts from a prior application.
     #[serde(default, skip_serializing_if = "crate::parts::Selection::is_default")]
     pub part_selection: crate::parts::Selection,
@@ -432,6 +436,7 @@ impl StagedRecord {
             update_overrides: IndexMap::new(),
             base: None,
             reanswer: false,
+            unanswered_only: false,
             part_selection: Default::default(),
             seed: None,
             seed_entry: None,
@@ -462,6 +467,7 @@ impl StagedRecord {
             update_overrides: IndexMap::new(),
             base: None,
             reanswer: false,
+            unanswered_only: false,
             part_selection: Default::default(),
             seed: None,
             seed_entry: None,

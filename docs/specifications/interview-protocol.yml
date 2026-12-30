@@ -234,7 +234,9 @@ description: >-
 
   Staged updates. A staged update carries two more members: `base`, the id of
   the application entry the update merges from, serialized as JSON, or
-  @baseline for an empty merge base. reanswer controls replay. Apply refuses a
+  @baseline for an empty merge base. reanswer controls replay. unanswered_only,
+  set by UpdateSession.start_unanswered_only, keeps accounting for every supplied
+  answer after a resume. Apply refuses a
   changed entry and names stage TEMPLATE PATH --update. A staged baseline
   carries baseline_entry, {"entry": <application or null>}, pinning the entry it
   replaces or its absence; continue and apply check it against the live record

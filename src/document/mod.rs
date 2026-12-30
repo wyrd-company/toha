@@ -114,7 +114,33 @@ pub fn prepare(
     inputs: &[PathBuf],
     answers: &RawAnswers,
 ) -> Result<(), PrepareError> {
-    prepare_session(template, target, inputs, answers, &RawAnswers::new(), false)
+    prepare_session(
+        template,
+        target,
+        inputs,
+        answers,
+        &RawAnswers::new(),
+        Answers::Admit,
+    )
+}
+
+/// Like [`prepare`], but leaves a question whose explicit answer is invalid
+/// without a document, so that its prompt rejects the answer. An input for the
+/// question does not hide the invalid answer.
+pub(crate) fn prepare_asking_invalid(
+    template: &mut Template,
+    target: &Path,
+    inputs: &[PathBuf],
+    answers: &RawAnswers,
+) -> Result<(), PrepareError> {
+    prepare_session(
+        template,
+        target,
+        inputs,
+        answers,
+        &RawAnswers::new(),
+        Answers::AskInvalid,
+    )
 }
 
 /// Admit only unanswered session questions; recorded answers remain fixed.
@@ -125,7 +151,18 @@ pub fn prepare_staged(
     recorded: &RawAnswers,
     incoming: &RawAnswers,
 ) -> Result<(), PrepareError> {
-    prepare_session(template, target, inputs, incoming, recorded, true)
+    prepare_session(template, target, inputs, incoming, recorded, Answers::Defer)
+}
+
+/// What admission does with the explicit answer to a document question.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answers {
+    /// Admit it, and fail on an invalid one.
+    Admit,
+    /// Admit a valid one and leave an invalid one to the prompt.
+    AskInvalid,
+    /// Leave every one to the submission that carries it.
+    Defer,
 }
 
 fn prepare_session(
@@ -134,7 +171,7 @@ fn prepare_session(
     inputs: &[PathBuf],
     answers: &RawAnswers,
     recorded: &RawAnswers,
-    defer_answers: bool,
+    handling: Answers,
 ) -> Result<(), PrepareError> {
     if template.document_question_ids().is_empty() && inputs.is_empty() {
         return Ok(());
@@ -216,7 +253,7 @@ fn prepare_session(
             routed: &routed,
             answers,
             recorded,
-            defer_answers,
+            handling,
         },
     )
     .map_err(Into::into)
@@ -225,7 +262,7 @@ struct DocumentSources<'a> {
     routed: &'a RawAnswers,
     answers: &'a RawAnswers,
     recorded: &'a RawAnswers,
-    defer_answers: bool,
+    handling: Answers,
 }
 fn prepare_nodes(
     nodes: &mut [Node],
@@ -238,13 +275,20 @@ fn prepare_nodes(
             Node::Question(q) => {
                 if let QuestionKind::Document { contract } = &mut q.kind {
                     let path = target.join(&contract.input);
-                    let value = if let Some(raw) = sources
+                    let value = if sources.handling == Answers::AskInvalid
+                        && let Some(raw) = sources.answers.get(&q.id)
+                        && contract.validate(&raw.0).is_err()
+                    {
+                        None
+                    } else if let Some(raw) = sources
                         .recorded
                         .get(&q.id)
                         .or_else(|| sources.routed.get(&q.id))
                     {
                         Some(raw.0.clone())
-                    } else if sources.defer_answers && sources.answers.contains_key(&q.id) {
+                    } else if sources.handling == Answers::Defer
+                        && sources.answers.contains_key(&q.id)
+                    {
                         // The regular submission path validates and accepts this answer.
                         // Its presence prevents a default file from taking the question.
                         None

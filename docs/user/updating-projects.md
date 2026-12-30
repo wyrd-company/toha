@@ -120,7 +120,7 @@ Start with an answers document that has an empty `answers` object. The exit stat
 | 4 | `questions` | Add an answer for each question in `schema` to the document and probe again. Keep the earlier answers. |
 | 1, 2 or 5 | `error` | Read `message`. Nothing was written. |
 
-`schema` lists only open questions and sets `additionalProperties` to `false`. A question appears again with a sentence in `errors` when the template rejects its answer, whether you supplied it or an earlier update recorded it. Answering one question can open another, so repeat until you get `planned`. When every open question is optional, the update takes the defaults and does not ask.
+`schema` lists only open questions and sets `additionalProperties` to `false`. A question appears again with a sentence in `errors` when the template rejects its answer, whether you supplied it or an earlier update recorded it. That includes an invalid document answer, even when `--input` or the default file also provides the document. Answering one question can open another, so repeat until you get `planned`. When every open question is optional, the update takes the defaults and does not ask.
 
 Toha refuses an answers document that answers an unknown question, or one the update skips, with an `error` of kind `input` that names the questions. Remove those answers and retry. Recorded answers to skipped questions need no change.
 

@@ -1003,7 +1003,6 @@ pub fn record(
 /// Serialize `record` and rebuild through `resume` for each subsequent request.
 pub struct UpdateSession {
     ended: Option<crate::Ended>,
-    unanswered_only: bool,
     /// Prepared update state and template.
     pub prepared: Prepared,
     /// Staged update record persisted across requests.
@@ -1058,12 +1057,14 @@ impl UpdateSession {
     /// Start like [`Self::start`] for a caller that submits only the answers an
     /// update still needs, and accounts for each one. An override that names no
     /// question of the template, or a question the interview skipped, is refused as
-    /// [`crate::operations::OperationError::Input`]. A recorded answer or override
-    /// that a reached question rejects is asked again with its rejection, also
-    /// when the question is optional. The question schemas are closed with
-    /// `additionalProperties: false`. The persisted record does not keep this
-    /// mode: [`Self::resume`] and [`Self::from_prepared`] continue as after
-    /// [`Self::start`].
+    /// [`crate::operations::OperationError::Input`]. [`Self::answer`] refuses a
+    /// submission in the same way when it makes the interview skip a question that
+    /// an override or a submission answered, and keeps the earlier progress. An
+    /// interview that a flow node ends reports that end instead. A recorded answer
+    /// or override that a reached question rejects is asked again with its
+    /// rejection, also when the question is optional or an input file answers it.
+    /// The question schemas are closed with `additionalProperties: false`. The
+    /// record keeps this mode for [`Self::resume`] and [`Self::from_prepared`].
     #[allow(clippy::result_large_err)]
     pub fn start_unanswered_only(
         prepared: Prepared,
@@ -1100,12 +1101,18 @@ impl UpdateSession {
                 !prepared.template.has_question_id(id)
             })?;
         }
-        crate::document::prepare(&mut prepared.template, target.as_path(), inputs, overrides)
+        let admit = if unanswered_only {
+            crate::document::prepare_asking_invalid
+        } else {
+            crate::document::prepare
+        };
+        admit(&mut prepared.template, target.as_path(), inputs, overrides)
             .map_err(crate::operations::OperationError::from)?;
         crate::operations::admit_parts(&mut prepared.template, parts, None, overrides)
             .map_err(crate::operations::OperationError::Parts)?;
         let base = stored_base(&base, prepared.base_application.as_ref());
         let mut record = record(&prepared, &base, reanswer, vec![]);
+        record.unanswered_only = unanswered_only;
         record.update_overrides = overrides
             .iter()
             .map(|(id, raw)| (id.to_string(), raw.0.clone()))
@@ -1124,16 +1131,7 @@ impl UpdateSession {
             unanswered_only,
         )?;
         if unanswered_only {
-            let skipped = "this update skips";
-            match &driven {
-                crate::applied::UpdateDrive::Completed { completed, .. } => {
-                    refuse_unused(overrides, skipped, |id| completed.was_skipped(id))?;
-                }
-                crate::applied::UpdateDrive::Ask { pending, .. } => {
-                    refuse_unused(overrides, skipped, |id| pending.was_skipped(id))?;
-                }
-                crate::applied::UpdateDrive::Ended(_) => {}
-            }
+            refuse_skipped(overrides, &driven)?;
         }
         let mut ended = None;
         match driven {
@@ -1153,7 +1151,6 @@ impl UpdateSession {
             record,
             target,
             ended,
-            unanswered_only,
         })
     }
 
@@ -1197,7 +1194,6 @@ impl UpdateSession {
             record,
             target,
             ended: None,
-            unanswered_only: false,
         })
     }
     /// Admit document inputs for unanswered questions in the active update session.
@@ -1252,7 +1248,8 @@ impl UpdateSession {
             return Ok(crate::applied::UpdateDrive::Ended(ended.clone()));
         }
         let staged = to_raw_staged(&self.record.submissions).map_err(UpdateError::Error)?;
-        Ok(crate::applied::drive_update_resume_with_overrides(
+        let overrides = self.overrides()?;
+        let driven = crate::applied::drive_update_resume_with_overrides(
             &self.prepared.template,
             Seed {
                 now: self.prepared.now.clone(),
@@ -1261,10 +1258,14 @@ impl UpdateSession {
             },
             &self.prepared.recorded,
             &staged,
-            &self.overrides()?,
+            &overrides,
             self.record.reanswer,
-            self.unanswered_only,
-        )?)
+            self.record.unanswered_only,
+        )?;
+        if self.record.unanswered_only {
+            refuse_skipped(&overrides, &driven)?;
+        }
+        Ok(driven)
     }
 
     /// Compute the current protocol session state for this update.
@@ -1310,7 +1311,7 @@ impl UpdateSession {
                 .expect("batch required")
                 .retain(|value| value.as_str() != Some(id.as_str()));
         }
-        if self.unanswered_only {
+        if self.record.unanswered_only {
             document["schema"]["additionalProperties"] = json!(false);
         }
         Ok(crate::operations::SessionState::Asking {
@@ -1325,13 +1326,17 @@ impl UpdateSession {
         &mut self,
         answers: RawAnswers,
     ) -> Result<crate::operations::SessionState, SessionError> {
+        // The answers a caller supplies here are accounted for like overrides.
+        let supplied = self.record.unanswered_only.then(|| answers.clone());
         let submitted;
         let rejected = match self.replay()? {
             crate::applied::UpdateDrive::Ask {
                 pending,
                 submissions,
-                ..
+                rejections: mut open,
             } => {
+                // A value rejected before stays open until an answer replaces it.
+                open.retain(|r| self.record.unanswered_only && !answers.contains_key(&r.id));
                 let mut covered = crate::applied::covered_answers(
                     &pending,
                     &self.prepared.recorded,
@@ -1346,11 +1351,16 @@ impl UpdateSession {
                     Ok(crate::Interview::Ended(ended)) if ended.kind() == crate::EndKind::Abort => {
                         Some(crate::operations::SessionState::Ended(ended))
                     }
+                    Ok(_) if !open.is_empty() => Some(self.state()?),
                     Ok(_) => None,
                     Err(crate::AnswerError::Rejected {
                         pending,
-                        rejections,
-                    }) => Some(self.response(&pending, rejections, &submissions)?),
+                        mut rejections,
+                    }) => {
+                        open.retain(|r| rejections.iter().all(|known| known.id != r.id));
+                        rejections.extend(open);
+                        Some(self.response(&pending, rejections, &submissions)?)
+                    }
                     Err(crate::AnswerError::Eval(e)) => return Err(e.into()),
                 }
             }
@@ -1366,8 +1376,22 @@ impl UpdateSession {
             }
             return Ok(state);
         }
+        let earlier = supplied.map(|supplied| {
+            let earlier = self.record.clone();
+            let supplied = to_stored(vec![supplied]).into_iter().flatten();
+            self.record.update_overrides.extend(supplied);
+            earlier
+        });
         self.record.submissions.extend(to_stored(vec![submitted]));
-        let state = self.state()?;
+        let state = match self.state() {
+            Ok(state) => state,
+            Err(error) => {
+                if let Some(earlier) = earlier {
+                    self.record = earlier;
+                }
+                return Err(error);
+            }
+        };
         if let crate::operations::SessionState::Ended(ended) = &state {
             self.ended = Some(ended.clone());
         }
@@ -1416,6 +1440,21 @@ impl UpdateSession {
         }
         Ok(result)
     }
+}
+
+/// Refuse the overrides of questions that `driven` skipped. A flow end stands
+/// instead: nothing is planned, and the template gives its own reason.
+#[allow(clippy::result_large_err)]
+fn refuse_skipped(
+    overrides: &RawAnswers,
+    driven: &crate::applied::UpdateDrive<'_>,
+) -> Result<(), SessionError> {
+    use crate::applied::UpdateDrive;
+    refuse_unused(overrides, "this update skips", |id| match driven {
+        UpdateDrive::Completed { completed, .. } => completed.was_skipped(id),
+        UpdateDrive::Ask { pending, .. } => pending.was_skipped(id),
+        UpdateDrive::Ended(_) => false,
+    })
 }
 
 /// Refuse the overrides that `unused` selects, naming each question but no value.

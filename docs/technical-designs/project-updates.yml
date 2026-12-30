@@ -102,7 +102,10 @@ proposed-design:
     the queue but stay out of the default bank, so a supplied value cannot settle
     a skipped question or reach render_inputs; any rejected value stops the batch;
     and a recorded value of the wrong type leaves a reached question open. The
-    session then refuses overrides that name an unknown or skipped question.
+    session then refuses overrides that name an unknown or skipped question,
+    on every replay, so a later submission that causes the skip is refused too.
+    A document override that fails its contract is left to the prompt, ahead of
+    an input or default file. The staged record keeps the mode.
   candidate-and-preview: >-
     Real updates check out HEAD into a temporary directory, apply ownership
     retractions and the new plan through a destination adapter, run trusted

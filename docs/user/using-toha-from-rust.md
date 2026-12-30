@@ -99,7 +99,8 @@ and return data. They do not parse arguments, prompt or print command reports.
   Its question document omits answers already covered by valid recorded values.
   `UpdateSession::start_unanswered_only` also closes the question schema, asks
   again for every rejected value, and refuses an override for an unknown or a
-  skipped question as `OperationError::Input`.
+  skipped question as `OperationError::Input`, also when a later `answer` causes
+  the skip. The record keeps this mode for `resume`.
   `resume` checks that the pinned application still matches; `apply` accepts
   the caller's runner and preserves staged state on preview or failure.
   `UpdateSession::apply` and `Prepared::finish` refuse prior edit-owned region drift by

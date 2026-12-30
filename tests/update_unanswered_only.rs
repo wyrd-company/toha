@@ -4,7 +4,8 @@
 // ---
 //! `apply --update --unanswered-only` through the binary: a batch holds only the
 //! questions still open, and every supplied answer is used, asked again or
-//! refused, on a dry run and on a write alike.
+//! refused, on a dry run and on a write alike. `UpdateSession` keeps the same
+//! promise over several submissions.
 
 #[allow(dead_code)]
 mod support;
@@ -14,6 +15,14 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use toha::{
+    Id, RawAnswer, RawAnswers,
+    context::{FixedEnvironment, FixedEnvironmentSource, HostFacts},
+    operations::{OperationError, SessionState},
+    resolve::Paths,
+    staging::{StagedRecord, canonical_target},
+    updates::{self, PrepareMode, SessionError, UpdateBase, UpdateSession},
+};
 
 /// The first revision: `detail` is asked only in `full` mode.
 const RECORDED: &str = r#"
@@ -41,11 +50,11 @@ struct Project {
 impl Project {
     /// A committed project recorded from the [`RECORDED`] questions.
     fn new(answers: Value) -> Self {
-        Self::of(RECORDED, answers)
+        Self::in_root(tempfile::tempdir().unwrap(), RECORDED, answers)
     }
 
-    fn of(questions: &str, answers: Value) -> Self {
-        let root = tempfile::tempdir().unwrap();
+    /// The same in `root`, which can already hold project and template files.
+    fn in_root(root: TempDir, questions: &str, answers: Value) -> Self {
         let template = root.path().join("template-source");
         std::fs::create_dir_all(template.join("template")).unwrap();
         std::fs::write(
@@ -55,9 +64,10 @@ impl Project {
         .unwrap();
         write_questions(&template, questions);
         let target = root.path().join("project");
-        std::fs::create_dir(&target).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
         git(&target, &["init", "--quiet"]);
         git(&target, &["config", "core.autocrlf", "false"]);
+        git(&target, &["add", "."]);
         git(
             &target,
             &["commit", "--quiet", "--allow-empty", "-m", "seed"],
@@ -113,10 +123,16 @@ impl Project {
 
     /// The probe and the write both report this document and change nothing.
     fn refused(&self, answers: Value) -> (i32, Value) {
+        self.refused_with(&[], answers)
+    }
+
+    fn refused_with(&self, options: &[&str], answers: Value) -> (i32, Value) {
+        let write = [&["--update", "--unanswered-only"], options].concat();
+        let probe = [&write[..], &["--dry-run"]].concat();
         let before = self.state();
-        let probed = self.probe(answers.clone());
+        let probed = self.run(&probe, answers.clone());
         assert_eq!(self.state(), before);
-        let written = self.write(answers);
+        let written = self.run(&write, answers);
         assert_eq!(self.state(), before);
         assert_eq!(probed, written);
         written
@@ -140,9 +156,13 @@ impl Project {
 }
 
 fn write_questions(template: &Path, questions: &str) {
+    let schemas = match template.join("schemas").exists() {
+        true => "schemas: schemas\n",
+        false => "",
+    };
     std::fs::write(
         template.join("template.yml"),
-        format!("name: sample\ndescription: Sample\ninterview:{questions}"),
+        format!("name: sample\ndescription: Sample\n{schemas}interview:{questions}"),
     )
     .unwrap();
 }
@@ -496,4 +516,275 @@ fn the_flag_needs_a_scripted_update() {
         assert_eq!(output.status.code(), Some(2), "{options:?}: {output:?}");
         assert!(output.stdout.is_empty());
     }
+}
+
+const URI: &str = "https://schemas.example.test/catalog/1";
+
+/// A project recorded with the document question `catalog`, whose default file
+/// is valid, and the path of another valid file. `when` ends the question.
+fn with_document(when: &str) -> (Project, String) {
+    let root = tempfile::tempdir().unwrap();
+    let schemas = root.path().join("template-source/schemas");
+    std::fs::create_dir_all(&schemas).unwrap();
+    let schema = json!({
+        "$id": URI, "type": "object", "required": ["title"],
+        "properties": { "title": { "type": "string" } },
+    });
+    std::fs::write(schemas.join("catalog.json"), schema.to_string()).unwrap();
+    let document = |title: &str| json!({ "$schema": URI, "title": title }).to_string();
+    let routed = root.path().join("routed.json");
+    std::fs::write(&routed, document("routed")).unwrap();
+    std::fs::create_dir(root.path().join("project")).unwrap();
+    std::fs::write(
+        root.path().join("project/catalog.json"),
+        document("default"),
+    )
+    .unwrap();
+    let questions = format!(
+        "{RECORDED}  - id: catalog\n    type: document\n    prompt: Catalog\n    schema: {URI}\n    input: catalog.json\n{when}"
+    );
+    let answers = json!({ "name": "one", "mode": "brief" });
+    let project = Project::in_root(root, &questions, answers);
+    (project, routed.to_str().unwrap().to_owned())
+}
+
+#[test]
+fn an_invalid_document_answer_is_asked_again_whatever_else_supplies_it() {
+    let (project, routed) = with_document("");
+    for value in [json!(7), json!(null), json!({ "$schema": URI, "title": 7 })] {
+        for options in [&[][..], &["--input", &routed]] {
+            let answers = json!({ "catalog": value });
+            let (code, document) = project.refused_with(options, answers);
+            assert_eq!((code, &document["status"]), (4, &json!("questions")));
+            assert_eq!(property_ids(&document), ["catalog"]);
+            assert_eq!(document["schema"]["additionalProperties"], json!(false));
+            // The valid files are not blamed for the answer.
+            let errors = document["errors"]["catalog"].to_string();
+            assert!(errors.len() > 4 && !errors.contains(".json"), "{errors}");
+        }
+    }
+    // A malformed file keeps its own error.
+    let broken = project.root.path().join("broken.json");
+    std::fs::write(&broken, json!({ "$schema": URI }).to_string()).unwrap();
+    let options = ["--input", broken.to_str().unwrap()];
+    let (code, document) = project.refused_with(&options, json!({}));
+    assert_eq!((code, &document["kind"]), (1, &json!("input")));
+}
+
+#[test]
+fn a_valid_document_answer_keeps_the_ordinary_precedence() {
+    for (route, title) in [(false, "supplied"), (true, "routed")] {
+        let (project, routed) = with_document("");
+        let mut options = vec!["--update", "--unanswered-only"];
+        if route {
+            options.extend(["--input", &routed]);
+        }
+        let answers = json!({ "catalog": { "$schema": URI, "title": "supplied" } });
+        let (code, document) = project.run(&options, answers);
+        assert_eq!((code, &document["status"]), (0, &json!("applied")));
+        let record: Value = serde_json::from_str(&project.record()).unwrap();
+        let recorded = &record["applications"][0]["answers"]["catalog"]["title"];
+        assert_eq!(recorded, title);
+    }
+}
+
+#[test]
+fn a_skipped_document_answer_is_refused() {
+    let (project, routed) = with_document("    when: \"mode == 'full'\"\n");
+    for value in [json!(7), json!({ "$schema": URI, "title": "x" })] {
+        for options in [&[][..], &["--input", &routed]] {
+            let answers = json!({ "catalog": value });
+            let (code, document) = project.refused_with(options, answers);
+            assert_eq!((code, &document["kind"]), (1, &json!("input")));
+            let message = document["message"].as_str().unwrap();
+            assert!(message.contains("skips: \"catalog\""), "{message}");
+        }
+    }
+}
+
+#[test]
+fn a_flow_end_takes_precedence_over_a_skipped_answer() {
+    let project = Project::new(json!({ "name": "one", "mode": "brief" }));
+    project.revise(&format!("{RECORDED}  - flow: stop\n    label: closed\n"));
+    let (code, document) = project.refused(json!({ "detail": "x" }));
+    assert_eq!((code, &document["kind"]), (1, &json!("replay")));
+    assert!(document["message"].as_str().unwrap().contains("closed"));
+}
+
+struct NoEnvironment;
+impl FixedEnvironmentSource for NoEnvironment {
+    fn capture(&mut self) -> FixedEnvironment {
+        FixedEnvironment::new(None, None, None, None, None)
+    }
+}
+
+impl Project {
+    /// Run `operation` with library inputs that match the command's.
+    fn library<T>(
+        &self,
+        operation: impl FnOnce(&Paths, &mut updates::Environment<'_, NoEnvironment>) -> T,
+    ) -> T {
+        let base = self.root.path();
+        let paths = Paths {
+            system_config: base.join("system/config.yml"),
+            user_config: base.join("config/toha/config.yml"),
+            local_config_override: Some(base.join("config/local.yml")),
+            system_data: base.join("system/toha"),
+            user_data: base.join("data/toha"),
+            cache: base.join("cache/toha"),
+            state: base.join("toha/staged"),
+            home: base.join("home"),
+        };
+        let (config, registry, _) = toha::resolve::load_context(&paths, base).unwrap();
+        let mut environment = updates::Environment {
+            config: &config,
+            registry: &registry,
+            cwd: base,
+            now: "2026-01-02T03:04:05+00:00[UTC]".parse().unwrap(),
+            host: HostFacts::capture(),
+            is_admin: false,
+            source: &mut NoEnvironment,
+        };
+        operation(&paths, &mut environment)
+    }
+
+    fn session(&self, overrides: Value) -> UpdateSession {
+        let template = support::refresh_template(&self.formal);
+        let target = canonical_target(&self.target()).unwrap();
+        let prepared = self
+            .library(|paths, environment| {
+                updates::prepare(
+                    &UpdateBase::Update,
+                    &template,
+                    &target,
+                    paths,
+                    false,
+                    PrepareMode::Stage,
+                    false,
+                    environment,
+                )
+            })
+            .unwrap();
+        UpdateSession::start_unanswered_only(
+            prepared,
+            target,
+            UpdateBase::Update,
+            Default::default(),
+            &[],
+            &raw(overrides),
+        )
+        .unwrap()
+    }
+
+    /// The session that another request rebuilds from the serialized record.
+    fn resumed(&self, session: UpdateSession) -> UpdateSession {
+        let record = serde_json::to_value(&session.record).unwrap();
+        let record: StagedRecord = serde_json::from_value(record).unwrap();
+        let target = canonical_target(&self.target()).unwrap();
+        self.library(|paths, environment| {
+            UpdateSession::resume(record, target, paths, false, environment)
+        })
+        .unwrap()
+    }
+}
+
+fn raw(answers: Value) -> RawAnswers {
+    answers
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(id, value)| (Id::parse(id).unwrap(), RawAnswer(value.clone())))
+        .collect()
+}
+
+#[track_caller]
+fn asked(state: SessionState) -> Value {
+    match state {
+        SessionState::Asking { document, .. } => document,
+        other => panic!("expected questions: {other:?}"),
+    }
+}
+
+#[track_caller]
+fn completed(state: SessionState) -> toha::Completed {
+    match state {
+        SessionState::Completed(completed) => completed,
+        other => panic!("expected completion: {other:?}"),
+    }
+}
+
+#[track_caller]
+fn refusal(result: Result<SessionState, SessionError>) -> String {
+    match result {
+        Err(SessionError::Operation(OperationError::Input(message))) => message,
+        other => panic!("expected an input error: {other:?}"),
+    }
+}
+
+#[test]
+fn a_session_refuses_an_answer_that_a_later_submission_skips() {
+    let project = Project::new(json!({ "name": "one", "mode": "brief" }));
+    project.revise(&added(
+        r#"
+  - id: signing
+    type: select
+    prompt: Signing
+    options: [none, cloud]
+    required: true
+  - id: account
+    type: text
+    prompt: Account
+    when: "signing == 'cloud'"
+"#,
+    ));
+    for resume in [false, true] {
+        let mut session = project.session(json!({ "account": "unexpected" }));
+        if resume {
+            session = project.resumed(session);
+        }
+        let document = asked(session.state().unwrap());
+        assert_eq!(property_ids(&document), ["signing"]);
+        assert_eq!(document["schema"]["additionalProperties"], json!(false));
+
+        let message = refusal(session.answer(raw(json!({ "signing": "none" }))));
+        assert!(message.contains("skips: \"account\""), "{message}");
+        assert!(!message.contains("unexpected"), "{message}");
+        // The refused submission leaves the question open for another answer.
+        assert_eq!(property_ids(&asked(session.state().unwrap())), ["signing"]);
+        let done = completed(session.answer(raw(json!({ "signing": "cloud" }))).unwrap());
+        let account = &done.accepted_raw()[&Id::parse("account").unwrap()];
+        assert_eq!(account.0, "unexpected");
+    }
+
+    // An answer submitted ahead of its question counts like an override.
+    let mut session = project.session(json!({}));
+    let early = json!({ "signing": "none", "account": "unexpected" });
+    refusal(session.answer(raw(early)));
+    completed(session.answer(raw(json!({ "signing": "none" }))).unwrap());
+}
+
+#[test]
+fn a_session_keeps_a_rejected_answer_open_until_it_is_replaced() {
+    let project = Project::new(json!({ "name": "one", "mode": "brief" }));
+    project.revise(&added(
+        r#"
+  - id: owner
+    type: text
+    prompt: Owner
+    required: true
+  - id: team
+    type: text
+    prompt: Team
+    validate:
+      regex: '^[a-z]+$'
+"#,
+    ));
+    let mut session = project.session(json!({ "team": "co re" }));
+    for owner in [json!("ann"), json!(7)] {
+        let document = asked(session.answer(raw(json!({ "owner": owner }))).unwrap());
+        assert!(document["errors"]["team"].is_array(), "{document}");
+        assert_eq!(property_ids(&document), ["owner", "team"]);
+    }
+    let answers = json!({ "owner": "ann", "team": null });
+    completed(session.answer(raw(answers)).unwrap());
 }
