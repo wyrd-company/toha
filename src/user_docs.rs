@@ -352,7 +352,19 @@ fn render_spec_command(out: &mut String, prefix: &str, cmd: &Value, heading_leve
                 if list.len() == 1 {
                     constraints.push(format!("Requires {}", list[0]));
                 } else if list.len() > 1 {
-                    constraints.push(format!("Requires one of {}", list.join(", ")));
+                    // Options that exclude each other are alternatives; others are
+                    // all needed.
+                    let alternatives = opts.iter().any(|other| {
+                        reqs.contains(&other["name"])
+                            && other["conflicts-with"]
+                                .as_array()
+                                .is_some_and(|names| names.iter().any(|name| reqs.contains(name)))
+                    });
+                    constraints.push(if alternatives {
+                        format!("Requires one of {}", list.join(", "))
+                    } else {
+                        format!("Requires {}", list.join(" and "))
+                    });
                 }
             }
             if let Some(conflicts) = opt["conflicts-with"].as_array() {
