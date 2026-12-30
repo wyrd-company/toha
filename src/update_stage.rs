@@ -75,7 +75,7 @@ pub fn stage(
         trust,
         PrepareMode::Stage,
         interactive,
-        false,
+        update::Reporting::Text,
         downgrade,
     ) {
         Ok(v) => v,
@@ -396,7 +396,14 @@ pub fn apply_staged(
                 dry_run: options.dry_run,
                 trust,
             });
-            update::finish_merge(session, done, options, false, Some(&store), &drift_guidance)
+            update::finish_merge(
+                session,
+                done,
+                options,
+                update::Reporting::Text,
+                Some(&store),
+                &drift_guidance,
+            )
         }
         Ok(SessionState::Asking { .. }) => {
             let document = match questions(&session) {

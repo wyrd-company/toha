@@ -25,10 +25,57 @@ use toha::applied::{Action, Change, ConflictKind, Merged, RepoPath, UpdateDrive,
 use toha::protocol::{self, AppliedHook, ApplyReport, Context};
 
 use crate::{Dirs, Outcome, read_answers_text, requirement_error, setup};
+use toha::protocol::ErrorKind;
 
 pub use toha::updates::UpdateBase;
 
-/// `apply --update PATH [--answers FILE] [--reanswer]` and `apply --baseline
+/// How a route reports a failure.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reporting {
+    /// Text on standard error.
+    Text,
+    /// A document for the failures the scripted update route has one for, text
+    /// for the rest.
+    Scripted,
+    /// `--unanswered-only`: one JSON result document for every failure.
+    Documents,
+}
+impl Reporting {
+    fn scripted(self) -> bool {
+        self != Self::Text
+    }
+    /// `outcome`, with a text failure turned into an `error` document of `kind`
+    /// when every failure is a document.
+    fn fail(self, kind: ErrorKind, outcome: Outcome, context: Option<&Context>) -> Outcome {
+        if self != Self::Documents {
+            return outcome;
+        }
+        let (kind, message, commands, code) = match outcome {
+            Outcome::Error(message) => (kind, message, vec![], 1),
+            Outcome::Usage(message) => (ErrorKind::Input, message, vec![], 2),
+            Outcome::Ambiguous { name, retry, .. } => (
+                ErrorKind::Ambiguous,
+                format!("ambiguous template name: {name}"),
+                retry,
+                5,
+            ),
+            other => return other,
+        };
+        Outcome::Document(
+            protocol::error_document(
+                &protocol::ResultError {
+                    kind,
+                    message,
+                    commands,
+                },
+                context,
+            ),
+            code,
+        )
+    }
+}
+
+/// `apply --update PATH [--answers FILE] [--reanswer | --unanswered-only]` and `apply --baseline
 /// TEMPLATE PATH --answers FILE`.
 #[allow(clippy::too_many_arguments)]
 pub fn run_update(
@@ -37,6 +84,7 @@ pub fn run_update(
     path: &Path,
     answers: Option<String>,
     reanswer: bool,
+    unanswered_only: bool,
     force: bool,
     dry_run: bool,
     trust: bool,
@@ -45,6 +93,11 @@ pub fn run_update(
     parts: toha::parts::Selection,
     dirs: &Dirs,
 ) -> Outcome {
+    let reporting = match (unanswered_only, answers.is_some()) {
+        (true, _) => Reporting::Documents,
+        (false, true) => Reporting::Scripted,
+        (false, false) => Reporting::Text,
+    };
     let invocation = crate::guidance::Invocation::Apply {
         template: template_arg.as_deref().map(crate::guidance::Arg::Given),
         path,
@@ -62,8 +115,11 @@ pub fn run_update(
         input,
         &parts,
     );
-    let retry =
-        crate::guidance::update_downgrade(&invocation, baseline, reanswer, false, input, &parts);
+    let retry = if unanswered_only {
+        crate::guidance::update_unanswered_only(&invocation, true, input, &parts)
+    } else {
+        crate::guidance::update_downgrade(&invocation, baseline, reanswer, false, input, &parts)
+    };
     // The downgrade choice precedes the interview, planning and trust, so a
     // dry run and an untrusted preview ask for it too.
     let downgrade = if allow_downgrade {
@@ -77,7 +133,7 @@ pub fn run_update(
     };
     let (target, _store) = match setup(path, dirs) {
         Ok(value) => value,
-        Err(error) => return Outcome::Error(error),
+        Err(error) => return reporting.fail(ErrorKind::Input, Outcome::Error(error), None),
     };
     let prep = match prepare(
         &base,
@@ -87,12 +143,29 @@ pub fn run_update(
         trust,
         PrepareMode::Apply,
         false,
-        answers.is_some(),
+        reporting,
         downgrade,
     ) {
         Ok(value) => value,
+        Err(outcome) if unanswered_only => {
+            let outcome = outcome.retry(|formal| {
+                let formal = crate::guidance::formal_for("apply", formal);
+                let invocation = crate::guidance::Invocation::Apply {
+                    template: Some(crate::guidance::Arg::Given(formal)),
+                    path,
+                    answers: answers.as_deref().map(crate::guidance::Arg::Given),
+                    force,
+                    dry_run,
+                    trust,
+                };
+                crate::guidance::update_unanswered_only(&invocation, allow_downgrade, input, &parts)
+            });
+            return reporting.fail(ErrorKind::Source, outcome, None);
+        }
         Err(outcome) => return outcome,
     };
+    let document_context =
+        Context::for_template(&target, &prep.resolved.formal_name, &prep.resolved.commit);
 
     // The override answers from `--answers`, identity-checked against the
     // resolved template.
@@ -100,10 +173,23 @@ pub fn run_update(
         Some(file) => {
             let text = match read_answers_text(file) {
                 Ok(value) => value,
-                Err(error) => return Outcome::Error(error),
+                Err(error) => {
+                    return reporting.fail(
+                        ErrorKind::Input,
+                        Outcome::Error(error),
+                        Some(&document_context),
+                    );
+                }
             };
             match toha::protocol::document_answers(&prep.resolved.formal_name, &text) {
                 Ok(value) => value,
+                Err(error) if unanswered_only => {
+                    let error = crate::document_error(error.into(), &prep.resolved.formal_name);
+                    return Outcome::Document(
+                        protocol::error_document(&error, Some(&document_context)),
+                        1,
+                    );
+                }
                 Err(error) => return Outcome::Error(error.to_string()),
             }
         }
@@ -112,25 +198,50 @@ pub fn run_update(
 
     // One-shot part flags are usage errors before lazy document-file admission.
     if let Err(error) = parts.admit(&prep.template, &overrides) {
-        return Outcome::Usage(error);
+        return reporting.fail(
+            ErrorKind::Input,
+            Outcome::Usage(error),
+            Some(&document_context),
+        );
     }
 
-    let document_context =
-        Context::for_template(&target, &prep.resolved.formal_name, &prep.resolved.commit);
-    let mut session = match toha::updates::UpdateSession::start(
-        prep,
-        target.clone(),
-        base,
-        reanswer,
-        parts,
-        input,
-        &overrides,
-    ) {
+    let started = if unanswered_only {
+        toha::updates::UpdateSession::start_unanswered_only(
+            prep,
+            target.clone(),
+            base,
+            parts,
+            input,
+            &overrides,
+        )
+    } else {
+        toha::updates::UpdateSession::start(
+            prep,
+            target.clone(),
+            base,
+            reanswer,
+            parts,
+            input,
+            &overrides,
+        )
+    };
+    let mut session = match started {
         Ok(v) => v,
         Err(toha::updates::SessionError::Operation(e)) => {
-            return crate::operation_error(e, answers.as_ref().map(|_| &document_context));
+            let kind = match &e {
+                toha::operations::OperationError::Input(_) => ErrorKind::Input,
+                _ => ErrorKind::Render,
+            };
+            let outcome = crate::operation_error(e, answers.as_ref().map(|_| &document_context));
+            return reporting.fail(kind, outcome, Some(&document_context));
         }
-        Err(e) => return Outcome::Error(e.to_string()),
+        Err(e) => {
+            return reporting.fail(
+                ErrorKind::Render,
+                Outcome::Error(e.to_string()),
+                Some(&document_context),
+            );
+        }
     };
     if answers.is_none() && std::io::stdin().is_terminal() {
         loop {
@@ -150,24 +261,61 @@ pub fn run_update(
             }
         }
     }
-    match session.state() {
-        Ok(toha::operations::SessionState::Completed(done)) => finish_merge(session, done, toha::updates::UpdateOptions { force, dry_run }, answers.is_some(), None, &drift_guidance),
-        Ok(toha::operations::SessionState::Asking { .. }) if answers.is_none() => Outcome::Error("the update has questions the recorded answers do not settle; stage it with `stage --update` to answer them".into()),
-        Ok(toha::operations::SessionState::Asking { .. }) => match session.replay() {
+    let state = match session.state() {
+        Ok(state) => state,
+        Err(e) => {
+            return reporting.fail(
+                ErrorKind::Render,
+                Outcome::Error(e.to_string()),
+                Some(&document_context),
+            );
+        }
+    };
+    match state {
+        toha::operations::SessionState::Completed(done) => finish_merge(
+            session,
+            done,
+            toha::updates::UpdateOptions { force, dry_run },
+            reporting,
+            None,
+            &drift_guidance,
+        ),
+        // The session leaves out the questions that recorded answers settle.
+        toha::operations::SessionState::Asking { document, .. } if unanswered_only => {
+            Outcome::Document(document, 4)
+        }
+        toha::operations::SessionState::Asking { .. } if answers.is_none() => Outcome::Error("the update has questions the recorded answers do not settle; stage it with `stage --update` to answer them".into()),
+        toha::operations::SessionState::Asking { .. } => match session.replay() {
             Ok(UpdateDrive::Ask { pending, rejections, .. }) => Outcome::Document(toha::protocol::batch_document(pending.batch(), &crate::context(&target, &session.record), Some(&rejections)), 4),
             Err(e) => Outcome::Error(e.to_string()), _ => unreachable!("asking update"),
         },
-        Ok(toha::operations::SessionState::Ended(ended)) => { eprintln!("{}", crate::guidance::flow_ended(&ended)); Outcome::Error(format!("the template ended the interview: {:?}", ended.kind())) },
-        Err(e) => Outcome::Error(e.to_string()), _ => unreachable!("known session state"),
+        toha::operations::SessionState::Ended(ended) if unanswered_only => reporting.fail(
+            ErrorKind::Replay,
+            Outcome::Error(crate::guidance::flow_ended(&ended)),
+            Some(&document_context),
+        ),
+        toha::operations::SessionState::Ended(ended) => { eprintln!("{}", crate::guidance::flow_ended(&ended)); Outcome::Error(format!("the template ended the interview: {:?}", ended.kind())) },
+        _ => unreachable!("known session state"),
     }
 }
 
 pub use toha::updates::{PrepareMode, Prepared};
-fn update_error(error: toha::updates::UpdateError, scripted: bool) -> Outcome {
+/// The `error` document kind of a failure to prepare an update.
+fn update_error_kind(error: &toha::updates::UpdateError) -> ErrorKind {
+    use toha::updates::UpdateError as E;
     match error {
+        E::NotGit | E::Project(_) | E::VersionMismatch { .. } => ErrorKind::Record,
+        E::DirtyTarget => ErrorKind::Conflict,
+        E::Base { .. } => ErrorKind::Replay,
+        _ => ErrorKind::Source,
+    }
+}
+fn update_error(error: toha::updates::UpdateError, reporting: Reporting) -> Outcome {
+    let kind = update_error_kind(&error);
+    let outcome = match error {
         toha::updates::UpdateError::WithWarnings { warnings, source } => {
             crate::report_config_warnings(&warnings);
-            update_error(*source, scripted)
+            update_error(*source, reporting)
         }
         toha::updates::UpdateError::StaleApplication => Outcome::Error(
             "the applied record entry changed; run stage TEMPLATE PATH --update".into(),
@@ -189,13 +337,18 @@ fn update_error(error: toha::updates::UpdateError, scripted: bool) -> Outcome {
         toha::updates::UpdateError::Error(e) => Outcome::Error(e),
         toha::updates::UpdateError::Resolve(e) => crate::resolve_error(e),
         toha::updates::UpdateError::Requirements(e) => {
-            if scripted {
+            if reporting.scripted() {
                 requirement_error(&e)
             } else {
                 Outcome::Error(e.to_string())
             }
         }
         other => Outcome::Error(other.to_string()),
+    };
+    // An ambiguous name keeps its matches until the route names its commands.
+    match outcome {
+        Outcome::Ambiguous { .. } => outcome,
+        outcome => reporting.fail(kind, outcome, None),
     }
 }
 /// How a route settles a downgrade after the installed entry is selected and
@@ -220,17 +373,16 @@ pub(crate) fn prepare(
     trust: bool,
     mode: PrepareMode,
     interactive: bool,
-    scripted: bool,
+    reporting: Reporting,
     downgrade: Downgrade,
 ) -> Result<Prepared, Outcome> {
-    toha::updates::open_project(target).map_err(|e| update_error(e, false))?;
+    toha::updates::open_project(target).map_err(|e| update_error(e, reporting))?;
     let cwd = std::env::current_dir().map_err(|e| Outcome::Error(e.to_string()))?;
     let (config, registry) = cli_context(dirs, &cwd)?;
     let template_arg = template_arg.ok_or_else(|| {
-        Outcome::Error(
-            "apply --update and --baseline need a template operand: apply TEMPLATE PATH --update"
-                .into(),
-        )
+        let message =
+            "apply --update and --baseline need a template operand: apply TEMPLATE PATH --update";
+        reporting.fail(ErrorKind::Input, Outcome::Error(message.into()), None)
     })?;
     let preparation = toha::updates::Preparation::new(
         base,
@@ -241,7 +393,7 @@ pub(crate) fn prepare(
         &registry,
         &cwd,
     )
-    .map_err(|e| update_error(e, scripted))?;
+    .map_err(|e| update_error(e, reporting))?;
     let change = preparation.version_change();
     if change.is_downgrade() {
         match downgrade {
@@ -284,7 +436,7 @@ pub(crate) fn prepare(
     };
     let result = preparation
         .finish(trust, mode, interactive, &mut environment)
-        .map_err(|e| update_error(e, scripted))?;
+        .map_err(|e| update_error(e, reporting))?;
     crate::report_config_warnings(&result.warnings);
     Ok(result)
 }
@@ -295,8 +447,8 @@ pub(crate) fn resume_prepared(
     dirs: &Dirs,
     trust: bool,
 ) -> Result<Prepared, Outcome> {
-    let admission =
-        toha::updates::admit_resume(saved, base, target).map_err(|e| update_error(e, false))?;
+    let admission = toha::updates::admit_resume(saved, base, target)
+        .map_err(|e| update_error(e, Reporting::Text))?;
     let cwd = std::env::current_dir().map_err(|e| Outcome::Error(e.to_string()))?;
     let (config, registry) = cli_context(dirs, &cwd)?;
     let now = crate::runtime_now().map_err(Outcome::Error)?;
@@ -312,7 +464,7 @@ pub(crate) fn resume_prepared(
     };
     let result =
         toha::updates::resume_admitted(admission, saved, target, dirs, trust, &mut environment)
-            .map_err(|e| update_error(e, false))?;
+            .map_err(|e| update_error(e, Reporting::Text))?;
     crate::report_config_warnings(&result.warnings);
     Ok(result)
 }
@@ -323,10 +475,11 @@ pub(crate) fn finish_merge(
     session: toha::updates::UpdateSession,
     mut completed: toha::Completed,
     options: toha::updates::UpdateOptions,
-    scripted: bool,
+    reporting: Reporting,
     store: Option<&toha::staging::Store>,
     drift_guidance: &str,
 ) -> Outcome {
+    let scripted = reporting.scripted();
     let prep = &session.prepared;
     let target = &session.target;
     let dry_run = toha::updates::effective_dry_run(options.dry_run, &completed);
@@ -347,7 +500,13 @@ pub(crate) fn finish_merge(
         &prep.resolved.commit,
     ) {
         Ok(revision) => revision,
-        Err(error) => return Outcome::Error(error.to_string()),
+        Err(error) => {
+            return reporting.fail(
+                ErrorKind::Source,
+                Outcome::Error(error.to_string()),
+                Some(&ctx),
+            );
+        }
     };
     let metadata = crate::parts_output::metadata(
         prep.base_application.as_ref().map(|a| a.revision()),
@@ -407,7 +566,17 @@ pub(crate) fn finish_merge(
                 crate::guidance::update_outside_conflict()
             ))
         }
-        Err(error) => Outcome::Error(error.to_string()),
+        Err(error) => {
+            use toha::applied::MergeError as M;
+            let kind = match &error {
+                toha::updates::SessionError::Merge(M::Occupied(_) | M::Changed) => {
+                    ErrorKind::Conflict
+                }
+                toha::updates::SessionError::Merge(M::Git(_)) => ErrorKind::Git,
+                _ => ErrorKind::Render,
+            };
+            reporting.fail(kind, Outcome::Error(error.to_string()), Some(&ctx))
+        }
     }
 }
 

@@ -297,16 +297,12 @@ impl Preparation {
         let source = crate::applied::source_identity(&resolved.formal_name);
         let (base_application, installed) = match base {
             UpdateBase::Update => {
-                let application = project
-                    .application(&source)
-                    .map_err(|e| UpdateError::Error(e.to_string()))?;
+                let application = project.application(&source).map_err(UpdateError::Project)?;
                 (Some(application.clone()), Some(application))
             }
             UpdateBase::Baseline => (
                 None,
-                project
-                    .installed(&source)
-                    .map_err(|e| UpdateError::Error(e.to_string()))?,
+                project.installed(&source).map_err(UpdateError::Project)?,
             ),
         };
         let (merge_base, base_application, prior_part_question) = restore_merge_base(
@@ -1007,6 +1003,7 @@ pub fn record(
 /// Serialize `record` and rebuild through `resume` for each subsequent request.
 pub struct UpdateSession {
     ended: Option<crate::Ended>,
+    unanswered_only: bool,
     /// Prepared update state and template.
     pub prepared: Prepared,
     /// Staged update record persisted across requests.
@@ -1045,7 +1042,7 @@ impl UpdateSession {
     /// acquiring more input or applying; an ended interview must not be applied.
     #[allow(clippy::result_large_err)]
     pub fn start(
-        mut prepared: Prepared,
+        prepared: Prepared,
         target: crate::staging::CanonicalTarget,
         base: UpdateBase,
         reanswer: bool,
@@ -1053,11 +1050,55 @@ impl UpdateSession {
         inputs: &[std::path::PathBuf],
         overrides: &RawAnswers,
     ) -> Result<Self, SessionError> {
+        Self::start_with(
+            prepared, target, base, reanswer, parts, inputs, overrides, false,
+        )
+    }
+
+    /// Start like [`Self::start`] for a caller that submits only the answers an
+    /// update still needs, and accounts for each one. An override that names no
+    /// question of the template, or a question the interview skipped, is refused as
+    /// [`crate::operations::OperationError::Input`]. A recorded answer or override
+    /// that a reached question rejects is asked again with its rejection, also
+    /// when the question is optional. The question schemas are closed with
+    /// `additionalProperties: false`. The persisted record does not keep this
+    /// mode: [`Self::resume`] and [`Self::from_prepared`] continue as after
+    /// [`Self::start`].
+    #[allow(clippy::result_large_err)]
+    pub fn start_unanswered_only(
+        prepared: Prepared,
+        target: crate::staging::CanonicalTarget,
+        base: UpdateBase,
+        parts: crate::parts::Selection,
+        inputs: &[std::path::PathBuf],
+        overrides: &RawAnswers,
+    ) -> Result<Self, SessionError> {
+        Self::start_with(
+            prepared, target, base, false, parts, inputs, overrides, true,
+        )
+    }
+
+    #[allow(clippy::result_large_err, clippy::too_many_arguments)]
+    fn start_with(
+        mut prepared: Prepared,
+        target: crate::staging::CanonicalTarget,
+        base: UpdateBase,
+        reanswer: bool,
+        parts: crate::parts::Selection,
+        inputs: &[std::path::PathBuf],
+        overrides: &RawAnswers,
+        unanswered_only: bool,
+    ) -> Result<Self, SessionError> {
         if prepared.context.target() != &target {
             return Err(crate::operations::OperationError::Input(
                 "prepared update does not match the target".into(),
             )
             .into());
+        }
+        if unanswered_only {
+            refuse_unused(overrides, "this template does not define", |id| {
+                !prepared.template.has_question_id(id)
+            })?;
         }
         crate::document::prepare(&mut prepared.template, target.as_path(), inputs, overrides)
             .map_err(crate::operations::OperationError::from)?;
@@ -1069,7 +1110,7 @@ impl UpdateSession {
             .iter()
             .map(|(id, raw)| (id.to_string(), raw.0.clone()))
             .collect();
-        let driven = crate::applied::drive_update(
+        let driven = crate::applied::drive_update_resume_with_overrides(
             &prepared.template,
             Seed {
                 now: prepared.now.clone(),
@@ -1077,9 +1118,23 @@ impl UpdateSession {
                 context: prepared.context.clone(),
             },
             &prepared.recorded,
-            overrides.clone(),
+            &[],
+            overrides,
             reanswer,
+            unanswered_only,
         )?;
+        if unanswered_only {
+            let skipped = "this update skips";
+            match &driven {
+                crate::applied::UpdateDrive::Completed { completed, .. } => {
+                    refuse_unused(overrides, skipped, |id| completed.was_skipped(id))?;
+                }
+                crate::applied::UpdateDrive::Ask { pending, .. } => {
+                    refuse_unused(overrides, skipped, |id| pending.was_skipped(id))?;
+                }
+                crate::applied::UpdateDrive::Ended(_) => {}
+            }
+        }
         let mut ended = None;
         match driven {
             crate::applied::UpdateDrive::Completed { submissions, .. } => {
@@ -1098,6 +1153,7 @@ impl UpdateSession {
             record,
             target,
             ended,
+            unanswered_only,
         })
     }
 
@@ -1141,6 +1197,7 @@ impl UpdateSession {
             record,
             target,
             ended: None,
+            unanswered_only: false,
         })
     }
     /// Admit document inputs for unanswered questions in the active update session.
@@ -1206,6 +1263,7 @@ impl UpdateSession {
             &staged,
             &self.overrides()?,
             self.record.reanswer,
+            self.unanswered_only,
         )?)
     }
 
@@ -1251,6 +1309,9 @@ impl UpdateSession {
                 .as_array_mut()
                 .expect("batch required")
                 .retain(|value| value.as_str() != Some(id.as_str()));
+        }
+        if self.unanswered_only {
+            document["schema"]["additionalProperties"] = json!(false);
         }
         Ok(crate::operations::SessionState::Asking {
             document,
@@ -1355,6 +1416,28 @@ impl UpdateSession {
         }
         Ok(result)
     }
+}
+
+/// Refuse the overrides that `unused` selects, naming each question but no value.
+#[allow(clippy::result_large_err)]
+fn refuse_unused(
+    overrides: &RawAnswers,
+    reason: &str,
+    unused: impl Fn(&Id) -> bool,
+) -> Result<(), SessionError> {
+    let ids: Vec<String> = overrides
+        .keys()
+        .filter(|id| unused(id))
+        .map(|id| format!("\"{id}\""))
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    Err(crate::operations::OperationError::Input(format!(
+        "the answers document answers questions {reason}: {}; remove them and retry",
+        ids.join(", ")
+    ))
+    .into())
 }
 
 /// Check repository/record cleanliness before resolving other run inputs.

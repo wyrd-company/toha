@@ -98,7 +98,11 @@ proposed-design:
     the route with recorded defaults. Resume reconstructs queues from the copied
     entry, replays accepted staged submissions and removes consumed values
     exactly once. Update preserves the recorded frozen instant and records
-    values actually submitted.
+    values actually submitted. With --unanswered-only, overrides answer through
+    the queue but stay out of the default bank, so a supplied value cannot settle
+    a skipped question or reach render_inputs; any rejected value stops the batch;
+    and a recorded value of the wrong type leaves a reached question open. The
+    session then refuses overrides that name an unknown or skipped question.
   candidate-and-preview: >-
     Real updates check out HEAD into a temporary directory, apply ownership
     retractions and the new plan through a destination adapter, run trusted
@@ -196,6 +200,8 @@ proposed-design:
     boundaries; the loaded Git-bound operation is constructed and consumed inside
     one blocking worker. Its question form omits valid covered answers, using the
     same replay queue and validator to submit them with the new answers. Command
-    drivers retain their whole-batch defaults and presentation. Both routes use
+    drivers retain their whole-batch defaults and presentation, except that
+    apply --unanswered-only reports the session's question form through
+    UpdateSession.start_unanswered_only. Both routes use
     the same base reconstruction, interview and merge implementation, and every
     apply receives the caller-selected HookRunner.

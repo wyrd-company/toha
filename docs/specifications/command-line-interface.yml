@@ -359,6 +359,10 @@ description: >-
   Person and completed staged-agent updates print template, target, changes,
   conflicts, messages and the record path. Previews say no changes were written.
 
+  Open questions only. apply TEMPLATE PATH --update --unanswered-only --answers FILE is for a caller that submits only the answers an update still needs; --dry-run is the probe and the same command without it writes. The flag requires --update and --answers and conflicts with --baseline and --reanswer; any other use is a usage error. FILE overlays the recorded answers as in every scripted update. The questions document (exit 4) holds, of the next batch, only the questions that no recorded, supplied or configured answer settles, optional ones included, in a schema with additionalProperties false. An update whose open questions are all optional takes their defaults and does not ask, except for a first-added part question. A recorded, supplied or configured value that a reached question rejects leaves that question open with its reason in errors, also when the question is optional; a recorded or supplied value of the wrong type is rejected the same way.
+
+  An answer in FILE must be used. One that names no question of the template is refused before the interview, and one whose question the interview skipped, by its own when, a group's or a flow node, is refused as soon as the walk skips it, also when questions remain open. The refusal is an error document of kind input, exit 1, that names the questions and not the values; nothing is written. An answer to a question the walk has not reached is kept out of the result and is no error. A recorded answer that the update skips follows the ordinary rules, including the exit 1 for one that no longer fits its skipped question. Every other failure, a flow stop or abort among them, is also one error document, with the exit code it has without the flag. Evidence is tests/update_unanswered_only.rs.
+
   A scripted update preview includes the interview messages and the rendered `before-apply` message when present.
 
   An `applied` update includes the rendered `after-apply` message in `messages` when the template supplies it.

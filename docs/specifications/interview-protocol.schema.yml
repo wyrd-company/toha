@@ -228,6 +228,9 @@ $defs:
           type:
             description: JSON Schema root type (`object`).
             const: object
+          additionalProperties:
+            description: Present as `false` when the update ran with `--unanswered-only`; the schema then allows only the listed questions.
+            const: false
       messages:
         description: Messages reached before this question batch.
         $ref: "#/$defs/messages"
