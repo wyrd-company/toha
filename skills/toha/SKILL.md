@@ -32,6 +32,10 @@ an application's source and target from `.toha.json`. Recorded ordinary answers
 replay; document questions use current inputs. `--baseline` re-adopts against
 an empty merge base when a recorded revision is unavailable or a folder template
 has no reproducible revision. An unchanged update reports `already-current`.
+To script updates, probe with `--update --unanswered-only --dry-run --answers FILE`:
+exit 4 lists only the open questions, and an answer in FILE to an unknown or
+skipped question is an `input` error. Accumulate answers in FILE across probes,
+then run the same command without `--dry-run`.
 An operator edit inside a managed region refuses updates and previews with no
 project writes, including when a revision retracts the region or takes whole-file
 ownership. Retry with `--force` only when replacing or retracting that block is

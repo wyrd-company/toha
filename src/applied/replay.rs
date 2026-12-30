@@ -89,7 +89,7 @@ pub(crate) fn replay<'a>(
     overrides: RawAnswers,
     reanswer: bool,
 ) -> Result<Replay<'a>, EvalError> {
-    replay_resume_with_overrides(template, seed, recorded, &[], &overrides, reanswer)
+    replay_resume_with_overrides(template, seed, recorded, &[], &overrides, reanswer, false)
 }
 
 /// Recorded values with explicit overrides first and configured presets last.
@@ -129,9 +129,13 @@ pub(crate) fn replay_resume<'a>(
         staged,
         &RawAnswers::new(),
         reanswer,
+        false,
     )
 }
 
+/// `unanswered_only` asks for every value that fails its question, and keeps
+/// `overrides` out of the default bank: a supplied value then only ever answers
+/// a question that is reached and accepts it, so it cannot settle a skipped one.
 fn replay_resume_with_overrides<'a>(
     template: &'a Template,
     mut seed: Seed,
@@ -139,26 +143,30 @@ fn replay_resume_with_overrides<'a>(
     staged: &[RawAnswers],
     overrides: &RawAnswers,
     reanswer: bool,
+    unanswered_only: bool,
 ) -> Result<Replay<'a>, EvalError> {
     let mut queue = update_queue(recorded, overrides, &seed.defaults);
     // Keep the same precedence in prompt defaults as in the replay queue, and
     // remember which values came from the record or the caller so a value
     // that does not fit its question names its source.
     let mut sources = IndexMap::new();
+    let recorded_source = if unanswered_only {
+        BankSource::RecordedOrAsk
+    } else {
+        BankSource::Recorded
+    };
     for submission in recorded {
         seed.defaults.extend(submission.clone());
+        sources.extend(submission.keys().map(|id| (id.clone(), recorded_source)));
+    }
+    if !unanswered_only {
+        seed.defaults.extend(overrides.clone());
         sources.extend(
-            submission
+            overrides
                 .keys()
-                .map(|id| (id.clone(), BankSource::Recorded)),
+                .map(|id| (id.clone(), BankSource::Supplied)),
         );
     }
-    seed.defaults.extend(overrides.clone());
-    sources.extend(
-        overrides
-            .keys()
-            .map(|id| (id.clone(), BankSource::Supplied)),
-    );
 
     let mut interview = Interview::start_update(template, seed, sources)?;
     let mut submissions = Vec::new();
@@ -207,19 +215,22 @@ fn replay_resume_with_overrides<'a>(
         queue,
         template.part_question().map(|q| &q.id),
         reanswer,
+        unanswered_only,
         submissions,
     )
 }
 
 /// Drive `interview` from the value `queue`, auto-submitting each batch when every
 /// required question has a queued value and handing the first batch it cannot
-/// complete (or, under `reanswer`, every batch) to the route. `submissions`
-/// accumulates the batches submitted, in order.
+/// complete (or, under `reanswer`, every batch) to the route. Under
+/// `unanswered_only` a batch with a rejected value is not complete either, even
+/// when its question is optional. `submissions` accumulates the batches submitted, in order.
 fn drive_from_queue<'a>(
     mut interview: Interview<'a>,
     mut queue: HashMap<Id, VecDeque<RawAnswer>>,
     part_question: Option<&Id>,
     reanswer: bool,
+    unanswered_only: bool,
     mut submissions: Vec<IndexMap<Id, RawAnswer>>,
 ) -> Result<Replay<'a>, EvalError> {
     loop {
@@ -273,7 +284,7 @@ fn drive_from_queue<'a>(
                         if let Some(values) = queue.get_mut(id) {
                             values.pop_front();
                         }
-                        if *required {
+                        if *required || unanswered_only {
                             complete = false;
                         }
                     }
@@ -408,9 +419,16 @@ pub(crate) fn drive_update_resume_with_overrides<'a>(
     staged: &[RawAnswers],
     overrides: &RawAnswers,
     reanswer: bool,
+    unanswered_only: bool,
 ) -> Result<UpdateDrive<'a>, EvalError> {
     into_update_drive(replay_resume_with_overrides(
-        template, seed, recorded, staged, overrides, reanswer,
+        template,
+        seed,
+        recorded,
+        staged,
+        overrides,
+        reanswer,
+        unanswered_only,
     ))
 }
 

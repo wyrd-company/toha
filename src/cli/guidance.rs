@@ -854,14 +854,7 @@ pub fn update_drift(
     if allow_downgrade {
         options.push("--allow-downgrade".into());
     }
-    for path in input {
-        options.push(option_value("--input", Arg::Given(&path.to_string_lossy())));
-    }
-    for (flag, values) in [("--with", &parts.with), ("--without", &parts.without)] {
-        for value in values {
-            options.push(format!("{flag} {}", word(value)));
-        }
-    }
+    push_inputs(&mut options, input, parts);
     let mut forced = *invocation;
     if let Invocation::Apply { force, .. } = &mut forced {
         *force = true;
@@ -889,6 +882,33 @@ pub fn update_downgrade(
     if trust_stage {
         options.push("--trust".into());
     }
+    push_inputs(&mut options, input, parts);
+    options.push("--allow-downgrade".into());
+    invocation.command_with_options(&options)
+}
+
+/// The same `--unanswered-only` update request, for a caller to retry it with
+/// another template name or with `--allow-downgrade`.
+pub fn update_unanswered_only(
+    invocation: &Invocation,
+    allow_downgrade: bool,
+    input: &[std::path::PathBuf],
+    parts: &toha::parts::Selection,
+) -> String {
+    let mut options = vec!["--update".into(), "--unanswered-only".into()];
+    push_inputs(&mut options, input, parts);
+    if allow_downgrade {
+        options.push("--allow-downgrade".into());
+    }
+    invocation.command_with_options(&options)
+}
+
+/// The `--input`, `--with` and `--without` options of an update request.
+fn push_inputs(
+    options: &mut Vec<String>,
+    input: &[std::path::PathBuf],
+    parts: &toha::parts::Selection,
+) {
     for path in input {
         options.push(option_value("--input", Arg::Given(&path.to_string_lossy())));
     }
@@ -897,8 +917,6 @@ pub fn update_downgrade(
             options.push(format!("{flag} {}", word(value)));
         }
     }
-    options.push("--allow-downgrade".into());
-    invocation.command_with_options(&options)
 }
 
 /// A downgrade refused without consent: both versions and the command that

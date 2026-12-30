@@ -68,6 +68,10 @@ description: >-
   and `minItems` and `maxItems` from `validate`. Required questions are listed
   in `required`. Each property carries `x-toha-type` with the question type and
   `x-toha-multiline: true` for `multiline`.
+  `pattern` writes each `\x{HHHH}` escape of `validate.regex` as the equal ECMA-262
+  escape `\u{HHHH}`, so a JavaScript expression with the `u` flag accepts it; any
+  other construct is copied. Toha always checks an answer against the template's
+  own expression.
   A question that is not required also accepts explicit `null`: its `type`
   lists `null` beside its JSON type, and a `select` that is not required puts
   its options in `anyOf: [{enum: [...]}, {type: null}]` instead of `enum`, so
@@ -230,7 +234,9 @@ description: >-
 
   Staged updates. A staged update carries two more members: `base`, the id of
   the application entry the update merges from, serialized as JSON, or
-  @baseline for an empty merge base. reanswer controls replay. Apply refuses a
+  @baseline for an empty merge base. reanswer controls replay. unanswered_only,
+  set by UpdateSession.start_unanswered_only, keeps accounting for every supplied
+  answer after a resume. Apply refuses a
   changed entry and names stage TEMPLATE PATH --update. A staged baseline
   carries baseline_entry, {"entry": <application or null>}, pinning the entry it
   replaces or its absence; continue and apply check it against the live record
@@ -255,6 +261,8 @@ description: >-
   Person and completed staged-agent updates report equivalent completion prose.
 
   Both dry-run and untrusted update previews report interview and rendered `before-apply` messages in `messages`.
+
+  With `--unanswered-only`, a scripted update leaves settled questions out of the `questions` schema, sets its `additionalProperties` to `false`, and reports every failure as an `error` document. The command-line specification defines the mode.
 
   An already-current update omits the `after-apply` instructions.
 

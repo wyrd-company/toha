@@ -114,7 +114,21 @@ pub fn prepare(
     inputs: &[PathBuf],
     answers: &RawAnswers,
 ) -> Result<(), PrepareError> {
-    prepare_session(template, target, inputs, answers, &RawAnswers::new(), false)
+    let none = RawAnswers::new();
+    prepare_session(template, target, inputs, answers, &none, false, &none)
+}
+
+/// Like [`prepare`], but leaves a question whose explicit answer is invalid
+/// without a document, so that its prompt rejects the answer. No input or
+/// default file hides the invalid answer.
+pub(crate) fn prepare_asking_invalid(
+    template: &mut Template,
+    target: &Path,
+    inputs: &[PathBuf],
+    answers: &RawAnswers,
+) -> Result<(), PrepareError> {
+    let none = RawAnswers::new();
+    prepare_session(template, target, inputs, answers, &none, false, answers)
 }
 
 /// Admit only unanswered session questions; recorded answers remain fixed.
@@ -125,7 +139,23 @@ pub fn prepare_staged(
     recorded: &RawAnswers,
     incoming: &RawAnswers,
 ) -> Result<(), PrepareError> {
-    prepare_session(template, target, inputs, incoming, recorded, true)
+    let none = RawAnswers::new();
+    prepare_session(template, target, inputs, incoming, recorded, true, &none)
+}
+
+/// Like [`prepare_staged`] for a session that also holds the `supplied` answers
+/// of earlier submissions: an invalid one keeps its question open.
+pub(crate) fn prepare_staged_asking_invalid(
+    template: &mut Template,
+    target: &Path,
+    inputs: &[PathBuf],
+    recorded: &RawAnswers,
+    supplied: &RawAnswers,
+    incoming: &RawAnswers,
+) -> Result<(), PrepareError> {
+    let mut answers = supplied.clone();
+    answers.extend(incoming.clone());
+    prepare_session(template, target, inputs, &answers, recorded, true, supplied)
 }
 
 fn prepare_session(
@@ -135,6 +165,7 @@ fn prepare_session(
     answers: &RawAnswers,
     recorded: &RawAnswers,
     defer_answers: bool,
+    ask_invalid: &RawAnswers,
 ) -> Result<(), PrepareError> {
     if template.document_question_ids().is_empty() && inputs.is_empty() {
         return Ok(());
@@ -217,6 +248,7 @@ fn prepare_session(
             answers,
             recorded,
             defer_answers,
+            ask_invalid,
         },
     )
     .map_err(Into::into)
@@ -226,6 +258,8 @@ struct DocumentSources<'a> {
     answers: &'a RawAnswers,
     recorded: &'a RawAnswers,
     defer_answers: bool,
+    /// The answers whose question stays without a document when they are invalid.
+    ask_invalid: &'a RawAnswers,
 }
 fn prepare_nodes(
     nodes: &mut [Node],
@@ -238,7 +272,11 @@ fn prepare_nodes(
             Node::Question(q) => {
                 if let QuestionKind::Document { contract } = &mut q.kind {
                     let path = target.join(&contract.input);
-                    let value = if let Some(raw) = sources
+                    let value = if let Some(raw) = sources.ask_invalid.get(&q.id)
+                        && contract.validate(&raw.0).is_err()
+                    {
+                        None
+                    } else if let Some(raw) = sources
                         .recorded
                         .get(&q.id)
                         .or_else(|| sources.routed.get(&q.id))

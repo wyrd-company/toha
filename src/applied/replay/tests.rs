@@ -309,6 +309,96 @@ fn an_answers_override_replaces_the_recorded_value() {
     }
 }
 
+const SKIPPING: &str = r#"
+name: t
+description: d
+interview:
+  - id: name
+    type: text
+    prompt: Name
+    required: true
+  - id: color
+    type: text
+    prompt: Colour
+    default: red
+    validate:
+      regex: '^[a-z]+$'
+  - id: shade
+    type: text
+    prompt: Shade
+    when: "name == 'shaded'"
+"#;
+
+fn unanswered_only<'a>(
+    template: &'a Template,
+    recorded: &[RawAnswers],
+    overrides: &RawAnswers,
+) -> Replay<'a> {
+    replay_resume_with_overrides(template, seed(), recorded, &[], overrides, false, true).unwrap()
+}
+
+#[test]
+fn unanswered_only_asks_again_for_every_rejected_value() {
+    let (_f, template) = inline(SKIPPING);
+    // An optional question, rejected from the record and from the caller, by a
+    // constraint and by its JSON type.
+    for value in [json!("Dark Blue"), json!(7)] {
+        let name = ("name", json!("plain"));
+        for (recorded, overrides) in [
+            (
+                vec![sub(&[name.clone(), ("color", value.clone())])],
+                sub(&[]),
+            ),
+            (
+                vec![sub(std::slice::from_ref(&name))],
+                sub(&[("color", value.clone())]),
+            ),
+        ] {
+            let Replay::Ask {
+                pending,
+                rejections,
+                submissions,
+            } = unanswered_only(&template, &recorded, &overrides)
+            else {
+                panic!("expected a question for {value}")
+            };
+            assert_eq!(rejections.len(), 1);
+            assert_eq!(rejections[0].id, id("color"));
+            assert!(submissions.is_empty());
+            let covered =
+                covered_answers(&pending, &recorded, &[], &overrides, &sub(&[]), false).unwrap();
+            assert_eq!(covered.keys().collect::<Vec<_>>(), [&id("name")]);
+        }
+    }
+}
+
+#[test]
+fn unanswered_only_keeps_an_override_out_of_a_skipped_question() {
+    let (_f, template) = inline(SKIPPING);
+    let recorded = vec![sub(&[
+        ("name", json!("plain")),
+        ("shade", json!("recorded")),
+    ])];
+    let Replay::Completed { completed, .. } =
+        unanswered_only(&template, &recorded, &sub(&[("shade", json!("supplied"))]))
+    else {
+        panic!("expected completion")
+    };
+    assert!(completed.was_skipped(&id("shade")));
+    // The recorded answer still settles the skip, as in every update.
+    let banked: Vec<_> = completed.banked_skips().collect();
+    assert_eq!(banked, [(&id("shade"), &json!("recorded"))]);
+
+    let Replay::Completed { completed, .. } = unanswered_only(
+        &template,
+        &[sub(&[("name", json!("plain"))])],
+        &sub(&[("shade", json!(7))]),
+    ) else {
+        panic!("expected completion")
+    };
+    assert_eq!(completed.banked_skips().count(), 0);
+}
+
 #[test]
 fn reanswer_offers_every_batch_to_the_route() {
     let (_f, template) = inline(TWO_QUESTIONS);

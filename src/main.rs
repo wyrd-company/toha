@@ -293,6 +293,14 @@ enum Command {
         /// Re-ask every recorded answer instead of replaying it.
         #[arg(long, requires = "update")]
         reanswer: bool,
+        /// Report only the questions that no recorded or supplied answer settles,
+        /// and refuse a supplied answer the update does not use.
+        ///
+        /// Every outcome is one JSON result document. The `questions` schema
+        /// allows no other property. An answer in FILE for an unknown or a skipped
+        /// question is an error, and nothing is written.
+        #[arg(long, requires_all = ["update", "answers"], conflicts_with_all = ["baseline", "reanswer"])]
+        unanswered_only: bool,
         /// Confirm replacing the installed entry with a lower template version.
         /// Requires --update or --baseline.
         #[arg(long, requires = "replacement")]
@@ -2276,6 +2284,7 @@ fn main() -> ExitCode {
     if let Command::Skills { command } = command {
         return skills::run(command).finish();
     }
+    let reporting = update::Reporting::at_startup(&command);
     let record_target = match &command {
         Command::Stage { path, .. } | Command::Continue { path, .. } => Some(path.clone()),
         Command::Apply { paths, .. } => paths.last().map(PathBuf::from),
@@ -2292,12 +2301,18 @@ fn main() -> ExitCode {
                 }
             });
         if let Err(error) = checked {
-            return Outcome::Usage(error).finish();
+            return reporting
+                .fail(ErrorKind::Input, Outcome::Usage(error), None)
+                .finish();
         }
     }
     let dirs = match Dirs::resolve() {
         Ok(v) => v,
-        Err(e) => return Outcome::Error(e).finish(),
+        Err(e) => {
+            return reporting
+                .fail(ErrorKind::Input, Outcome::Error(e), None)
+                .finish();
+        }
     };
     match command {
         Command::Skills { .. } => unreachable!("the home-free skills command returned above"),
@@ -2402,6 +2417,7 @@ fn main() -> ExitCode {
             update,
             baseline,
             reanswer,
+            unanswered_only,
             allow_downgrade,
             like,
         } => {
@@ -2427,6 +2443,7 @@ fn main() -> ExitCode {
                     &path,
                     answers,
                     reanswer,
+                    unanswered_only,
                     force,
                     dry_run,
                     trust,

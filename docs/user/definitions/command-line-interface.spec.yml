@@ -620,7 +620,7 @@ commands:
       - name: baseline
         flags: [ --baseline ]
         kind: flag
-        conflicts-with: [ update, like ]
+        conflicts-with: [ update, like, unanswered-only ]
         description: >-
           Update from an empty base: merge the whole render into the target,
           three-way against nothing, adopting an existing project and recording
@@ -629,7 +629,18 @@ commands:
         flags: [ --reanswer ]
         kind: flag
         requires: [ update ]
+        conflicts-with: [ unanswered-only ]
         description: Re-ask every recorded answer instead of replaying it.
+      - name: unanswered-only
+        flags: [ --unanswered-only ]
+        kind: flag
+        requires: [ update, answers ]
+        conflicts-with: [ baseline, reanswer ]
+        description: >-
+          Report only the questions that no recorded or supplied answer settles,
+          in a closed schema, and refuse a supplied answer to an unknown or a
+          skipped question. A rejected answer is asked again with its error. Every
+          outcome, with or without --dry-run, is one JSON result document.
       - name: allow-downgrade
         flags: [ --allow-downgrade ]
         kind: flag
@@ -727,6 +738,7 @@ commands:
             or `--like` combined with `--update` or `--baseline`; or an `--input`
             has no string `$schema`, an unaccepted URI, or a duplicate route.
             Scripted input usage errors retain kind `input` in the error document.
+            Under `--unanswered-only` a refused part flag is such a document too.
         - code: 3
           meaning: >-
             A plain application (without --update or --baseline) has hooks and is

@@ -104,6 +104,7 @@ Question batch document emitted when the interview requires more answers.
 | `messages` | Yes | `messages` |  | Messages reached before this question batch. |
 | `protocol` | Yes | const `1` |  | Protocol version number (`1`). |
 | `schema` | Yes | `object` |  | JSON Schema 2020-12 object schema of the pending questions. |
+| `schema.additionalProperties` | No | const `false` |  | Present as `false` when the update ran with `--unanswered-only`; the schema then allows only the listed questions. |
 | `schema.type` | Yes | const `object` |  | JSON Schema root type (`object`). |
 | `seed` | No | `seed` |  | Seed application reference when `--like` seeded defaults. |
 | `status` | Yes | const `questions` |  | Document status discriminant (`questions`). |

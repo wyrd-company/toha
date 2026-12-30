@@ -297,16 +297,12 @@ impl Preparation {
         let source = crate::applied::source_identity(&resolved.formal_name);
         let (base_application, installed) = match base {
             UpdateBase::Update => {
-                let application = project
-                    .application(&source)
-                    .map_err(|e| UpdateError::Error(e.to_string()))?;
+                let application = project.application(&source).map_err(UpdateError::Project)?;
                 (Some(application.clone()), Some(application))
             }
             UpdateBase::Baseline => (
                 None,
-                project
-                    .installed(&source)
-                    .map_err(|e| UpdateError::Error(e.to_string()))?,
+                project.installed(&source).map_err(UpdateError::Project)?,
             ),
         };
         let (merge_base, base_application, prior_part_question) = restore_merge_base(
@@ -1045,7 +1041,7 @@ impl UpdateSession {
     /// acquiring more input or applying; an ended interview must not be applied.
     #[allow(clippy::result_large_err)]
     pub fn start(
-        mut prepared: Prepared,
+        prepared: Prepared,
         target: crate::staging::CanonicalTarget,
         base: UpdateBase,
         reanswer: bool,
@@ -1053,23 +1049,77 @@ impl UpdateSession {
         inputs: &[std::path::PathBuf],
         overrides: &RawAnswers,
     ) -> Result<Self, SessionError> {
+        Self::start_with(
+            prepared, target, base, reanswer, parts, inputs, overrides, false,
+        )
+    }
+
+    /// Start like [`Self::start`] for a caller that submits only the answers an
+    /// update still needs, and accounts for each one. An answer to a question that
+    /// the template does not define or that the interview skips is refused as
+    /// [`crate::operations::OperationError::Input`]. An answer that its question
+    /// rejects is asked again with the rejection, also when the question is
+    /// optional or a file answers it, and so is a rejected recorded answer. When a
+    /// flow node ends the interview, that end is reported instead.
+    ///
+    /// [`Self::answer`] adds to the overrides and replays them all, so it holds
+    /// every submission to the same rules: a valid answer is kept, a rejected one
+    /// stays open until another replaces it, and a refusal changes nothing. An
+    /// accepted answer and an admitted document are fixed: an equal answer is
+    /// ignored, and a different one rejects its whole submission. The
+    /// question schemas are closed with `additionalProperties: false`. The record
+    /// keeps this mode for [`Self::resume`] and [`Self::from_prepared`].
+    #[allow(clippy::result_large_err)]
+    pub fn start_unanswered_only(
+        prepared: Prepared,
+        target: crate::staging::CanonicalTarget,
+        base: UpdateBase,
+        parts: crate::parts::Selection,
+        inputs: &[std::path::PathBuf],
+        overrides: &RawAnswers,
+    ) -> Result<Self, SessionError> {
+        Self::start_with(
+            prepared, target, base, false, parts, inputs, overrides, true,
+        )
+    }
+
+    #[allow(clippy::result_large_err, clippy::too_many_arguments)]
+    fn start_with(
+        mut prepared: Prepared,
+        target: crate::staging::CanonicalTarget,
+        base: UpdateBase,
+        reanswer: bool,
+        parts: crate::parts::Selection,
+        inputs: &[std::path::PathBuf],
+        overrides: &RawAnswers,
+        unanswered_only: bool,
+    ) -> Result<Self, SessionError> {
         if prepared.context.target() != &target {
             return Err(crate::operations::OperationError::Input(
                 "prepared update does not match the target".into(),
             )
             .into());
         }
-        crate::document::prepare(&mut prepared.template, target.as_path(), inputs, overrides)
+        if unanswered_only {
+            refuse_unknown(overrides, &prepared.template)?;
+        }
+        let admit = if unanswered_only {
+            crate::document::prepare_asking_invalid
+        } else {
+            crate::document::prepare
+        };
+        admit(&mut prepared.template, target.as_path(), inputs, overrides)
             .map_err(crate::operations::OperationError::from)?;
         crate::operations::admit_parts(&mut prepared.template, parts, None, overrides)
             .map_err(crate::operations::OperationError::Parts)?;
         let base = stored_base(&base, prepared.base_application.as_ref());
         let mut record = record(&prepared, &base, reanswer, vec![]);
+        record.unanswered_only = unanswered_only;
         record.update_overrides = overrides
             .iter()
             .map(|(id, raw)| (id.to_string(), raw.0.clone()))
             .collect();
-        let driven = crate::applied::drive_update(
+        let driven = crate::applied::drive_update_resume_with_overrides(
             &prepared.template,
             Seed {
                 now: prepared.now.clone(),
@@ -1077,9 +1127,14 @@ impl UpdateSession {
                 context: prepared.context.clone(),
             },
             &prepared.recorded,
-            overrides.clone(),
+            &[],
+            overrides,
             reanswer,
+            unanswered_only,
         )?;
+        if unanswered_only {
+            refuse_skipped(overrides, &driven)?;
+        }
         let mut ended = None;
         match driven {
             crate::applied::UpdateDrive::Completed { submissions, .. } => {
@@ -1149,6 +1204,20 @@ impl UpdateSession {
         inputs: &[std::path::PathBuf],
         incoming: &RawAnswers,
     ) -> Result<(), SessionError> {
+        if self.record.unanswered_only {
+            let supplied = self.overrides()?;
+            crate::document::prepare_staged_asking_invalid(
+                &mut self.prepared.template,
+                self.target.as_path(),
+                inputs,
+                &crate::operations::recorded_answers(&self.record),
+                &supplied,
+                incoming,
+            )
+            .map_err(crate::operations::OperationError::from)?;
+            crate::operations::save_document_answers(&self.prepared.template, &mut self.record);
+            return Ok(());
+        }
         crate::operations::prepare_staged_documents(
             &mut self.prepared.template,
             self.target.as_path(),
@@ -1161,20 +1230,10 @@ impl UpdateSession {
     }
     /// Save replay-normalized accepted progress. Refusal/preview retain the record; an end consumes it.
     pub fn persist(&mut self, store: &crate::staging::Store) -> Result<(), SessionError> {
-        let submissions = match self.replay()? {
-            crate::applied::UpdateDrive::Completed { submissions, .. }
-            | crate::applied::UpdateDrive::Ask { submissions, .. } => Some(submissions),
-            crate::applied::UpdateDrive::Ended(_) => None,
-        };
-        match submissions {
-            Some(submissions) => {
-                self.record.submissions = to_stored(submissions);
-                crate::operations::save_document_answers(&self.prepared.template, &mut self.record);
-                store.save(&self.target, &self.record)?;
-            }
-            _ => {
-                store.remove(&self.target)?;
-            }
+        if self.record_progress()? {
+            store.save(&self.target, &self.record)?;
+        } else {
+            store.remove(&self.target)?;
         }
         Ok(())
     }
@@ -1194,8 +1253,15 @@ impl UpdateSession {
         if let Some(ended) = &self.ended {
             return Ok(crate::applied::UpdateDrive::Ended(ended.clone()));
         }
-        let staged = to_raw_staged(&self.record.submissions).map_err(UpdateError::Error)?;
-        Ok(crate::applied::drive_update_resume_with_overrides(
+        // With this mode the overrides hold every answer the caller submitted, so
+        // the recorded batches follow from them.
+        let staged = if self.record.unanswered_only {
+            vec![]
+        } else {
+            to_raw_staged(&self.record.submissions).map_err(UpdateError::Error)?
+        };
+        let overrides = self.overrides()?;
+        let driven = crate::applied::drive_update_resume_with_overrides(
             &self.prepared.template,
             Seed {
                 now: self.prepared.now.clone(),
@@ -1204,9 +1270,14 @@ impl UpdateSession {
             },
             &self.prepared.recorded,
             &staged,
-            &self.overrides()?,
+            &overrides,
             self.record.reanswer,
-        )?)
+            self.record.unanswered_only,
+        )?;
+        if self.record.unanswered_only {
+            refuse_skipped(&overrides, &driven)?;
+        }
+        Ok(driven)
     }
 
     /// Compute the current protocol session state for this update.
@@ -1252,6 +1323,9 @@ impl UpdateSession {
                 .expect("batch required")
                 .retain(|value| value.as_str() != Some(id.as_str()));
         }
+        if self.record.unanswered_only {
+            document["schema"]["additionalProperties"] = json!(false);
+        }
         Ok(crate::operations::SessionState::Asking {
             document,
             rejections,
@@ -1264,14 +1338,16 @@ impl UpdateSession {
         &mut self,
         answers: RawAnswers,
     ) -> Result<crate::operations::SessionState, SessionError> {
-        let submitted;
-        let rejected = match self.replay()? {
+        if self.record.unanswered_only {
+            return self.answer_unanswered_only(answers);
+        }
+        let accepted = match self.replay()? {
             crate::applied::UpdateDrive::Ask {
                 pending,
-                submissions,
+                mut submissions,
                 ..
             } => {
-                let mut covered = crate::applied::covered_answers(
+                let mut submitted = crate::applied::covered_answers(
                     &pending,
                     &self.prepared.recorded,
                     &submissions,
@@ -1279,38 +1355,122 @@ impl UpdateSession {
                     &self.prepared.configured_defaults,
                     self.record.reanswer,
                 )?;
-                covered.extend(answers);
-                submitted = covered;
+                submitted.extend(answers);
                 match pending.answer(submitted.clone()) {
                     Ok(crate::Interview::Ended(ended)) if ended.kind() == crate::EndKind::Abort => {
-                        Some(crate::operations::SessionState::Ended(ended))
+                        return Ok(self.end(ended));
                     }
-                    Ok(_) => None,
+                    // The replay can have accepted batches after the last
+                    // recorded one; they come before this submission.
+                    Ok(_) => {
+                        submissions.push(submitted);
+                        submissions
+                    }
                     Err(crate::AnswerError::Rejected {
                         pending,
                         rejections,
-                    }) => Some(self.response(&pending, rejections, &submissions)?),
+                    }) => return self.response(&pending, rejections, &submissions),
                     Err(crate::AnswerError::Eval(e)) => return Err(e.into()),
                 }
             }
-            _ => {
-                return Err(
-                    UpdateError::Error("submission after completed interview".into()).into(),
-                );
-            }
+            _ => return Err(submission_after_end()),
         };
-        if let Some(state) = rejected {
-            if let crate::operations::SessionState::Ended(ended) = &state {
-                self.ended = Some(ended.clone());
+        self.record.submissions = to_stored(accepted);
+        match self.state()? {
+            crate::operations::SessionState::Ended(ended) => Ok(self.end(ended)),
+            state => Ok(state),
+        }
+    }
+
+    /// Add `answers` to the overrides and replay them all, as a new run of the
+    /// command does with an accumulated answers document. An answer that a replay
+    /// accepted and an admitted document are fixed: an equal answer changes
+    /// nothing and a different one rejects the submission. A rejected answer stays
+    /// with its question until another replaces it, and a refusal changes nothing.
+    #[allow(clippy::result_large_err)]
+    fn answer_unanswered_only(
+        &mut self,
+        mut answers: RawAnswers,
+    ) -> Result<crate::operations::SessionState, SessionError> {
+        use crate::interview::{Repeated, already_answered};
+        let template = &self.prepared.template;
+        refuse_unknown(&answers, template)?;
+        // The record is persisted, so it never takes a password.
+        if let Some(id) = template.git_question()
+            && let Some(url) = answers.get(id).and_then(|raw| raw.0.as_str())
+            && crate::source::has_password(url)
+        {
+            return Err(crate::operations::OperationError::Input(format!(
+                "question \"{id}\": {}",
+                crate::source::PASSWORD_REFUSED
+            ))
+            .into());
+        }
+        let crate::applied::UpdateDrive::Ask {
+            pending,
+            submissions,
+            mut rejections,
+        } = self.replay()?
+        else {
+            return Err(submission_after_end());
+        };
+        let admitted = crate::document::admitted(template);
+        let mut conflicts = vec![];
+        let mut equal = vec![];
+        for (id, raw) in &answers {
+            // The replay refuses an answer to a skipped question.
+            if pending.was_skipped(id) {
+                continue;
             }
-            return Ok(state);
+            if let Some(document) = admitted.get(id) {
+                // An equal one stays an override, in case its question is skipped.
+                if document.0 != raw.0 {
+                    conflicts.push(already_answered(id, &document.0));
+                }
+                continue;
+            }
+            let question = template.question(id).expect("a known question");
+            match pending.repeated(question, &raw.0)? {
+                Repeated::Not => {}
+                Repeated::Same => equal.push(id.clone()),
+                Repeated::Different(rejection) => conflicts.push(rejection),
+            }
         }
-        self.record.submissions.extend(to_stored(vec![submitted]));
-        let state = self.state()?;
-        if let crate::operations::SessionState::Ended(ended) = &state {
-            self.ended = Some(ended.clone());
+        if !conflicts.is_empty() {
+            rejections.extend(conflicts);
+            return self.response(&pending, rejections, &submissions);
         }
-        Ok(state)
+        answers.retain(|id, _| !equal.contains(id));
+        let earlier = self.record.clone();
+        self.record
+            .update_overrides
+            .extend(to_stored(vec![answers]).into_iter().flatten());
+        match self.record_progress().and_then(|_| self.state()) {
+            Ok(crate::operations::SessionState::Ended(ended)) => Ok(self.end(ended)),
+            Ok(state) => Ok(state),
+            Err(error) => {
+                self.record = earlier;
+                Err(error)
+            }
+        }
+    }
+
+    fn end(&mut self, ended: crate::Ended) -> crate::operations::SessionState {
+        self.ended = Some(ended.clone());
+        crate::operations::SessionState::Ended(ended)
+    }
+
+    /// Record the batches a replay accepts; `false` when a flow ended it.
+    #[allow(clippy::result_large_err)]
+    fn record_progress(&mut self) -> Result<bool, SessionError> {
+        let submissions = match self.replay()? {
+            crate::applied::UpdateDrive::Completed { submissions, .. }
+            | crate::applied::UpdateDrive::Ask { submissions, .. } => to_stored(submissions),
+            crate::applied::UpdateDrive::Ended(_) => return Ok(false),
+        };
+        self.record.submissions = submissions;
+        crate::operations::save_document_answers(&self.prepared.template, &mut self.record);
+        Ok(true)
     }
 
     /// Consume the loaded request while leaving its persisted record intact on preview/refusal/failure.
@@ -1355,6 +1515,55 @@ impl UpdateSession {
         }
         Ok(result)
     }
+}
+
+fn submission_after_end() -> SessionError {
+    UpdateError::Error("submission after completed interview".into()).into()
+}
+
+/// Refuse the answers to questions that `template` does not define.
+#[allow(clippy::result_large_err)]
+fn refuse_unknown(answers: &RawAnswers, template: &Template) -> Result<(), SessionError> {
+    refuse_unused(answers, "this template does not define", |id| {
+        !template.has_question_id(id)
+    })
+}
+
+/// Refuse the overrides of questions that `driven` skipped. A flow end stands
+/// instead: nothing is planned, and the template gives its own reason.
+#[allow(clippy::result_large_err)]
+fn refuse_skipped(
+    overrides: &RawAnswers,
+    driven: &crate::applied::UpdateDrive<'_>,
+) -> Result<(), SessionError> {
+    use crate::applied::UpdateDrive;
+    refuse_unused(overrides, "this update skips", |id| match driven {
+        UpdateDrive::Completed { completed, .. } => completed.was_skipped(id),
+        UpdateDrive::Ask { pending, .. } => pending.was_skipped(id),
+        UpdateDrive::Ended(_) => false,
+    })
+}
+
+/// Refuse the overrides that `unused` selects, naming each question but no value.
+#[allow(clippy::result_large_err)]
+fn refuse_unused(
+    overrides: &RawAnswers,
+    reason: &str,
+    unused: impl Fn(&Id) -> bool,
+) -> Result<(), SessionError> {
+    let ids: Vec<String> = overrides
+        .keys()
+        .filter(|id| unused(id))
+        .map(|id| format!("\"{id}\""))
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    Err(crate::operations::OperationError::Input(format!(
+        "the answers document answers questions {reason}: {}; remove them and retry",
+        ids.join(", ")
+    ))
+    .into())
 }
 
 /// Check repository/record cleanliness before resolving other run inputs.
