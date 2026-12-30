@@ -2284,6 +2284,7 @@ fn main() -> ExitCode {
     if let Command::Skills { command } = command {
         return skills::run(command).finish();
     }
+    let reporting = update::Reporting::at_startup(&command);
     let record_target = match &command {
         Command::Stage { path, .. } | Command::Continue { path, .. } => Some(path.clone()),
         Command::Apply { paths, .. } => paths.last().map(PathBuf::from),
@@ -2300,12 +2301,18 @@ fn main() -> ExitCode {
                 }
             });
         if let Err(error) = checked {
-            return Outcome::Usage(error).finish();
+            return reporting
+                .fail(ErrorKind::Input, Outcome::Usage(error), None)
+                .finish();
         }
     }
     let dirs = match Dirs::resolve() {
         Ok(v) => v,
-        Err(e) => return Outcome::Error(e).finish(),
+        Err(e) => {
+            return reporting
+                .fail(ErrorKind::Input, Outcome::Error(e), None)
+                .finish();
+        }
     };
     match command {
         Command::Skills { .. } => unreachable!("the home-free skills command returned above"),

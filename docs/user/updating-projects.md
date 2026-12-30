@@ -116,11 +116,12 @@ Start with an answers document that has an empty `answers` object. The exit stat
 | Exit status | `status` | Next step |
 | --- | --- | --- |
 | 0 | `already-current` | Nothing. |
-| 0 | `planned` | Run the same command without `--dry-run`. |
+| 0 | `planned` with `trusted: true` | Run the same command without `--dry-run`, and check that it reports `applied` or `already-current`. |
+| 0 | `planned` with `trusted: false` | Stop. The template has hooks you have not trusted, so the command without `--dry-run` reports the same and changes nothing. [Review the hooks](template-hooks.md), then trust the template or add `--trust`. |
 | 4 | `questions` | Add an answer for each question in `schema` to the document and probe again. Keep the earlier answers. |
 | 1, 2 or 5 | `error` | Read `message`. Nothing was written. |
 
-`schema` lists only open questions and sets `additionalProperties` to `false`. A question appears again with a sentence in `errors` when the template rejects its answer, whether you supplied it or an earlier update recorded it. That includes an invalid document answer, even when `--input` or the default file also provides the document. Answering one question can open another, so repeat until you get `planned`. When every open question is optional, the update takes the defaults and does not ask.
+`schema` lists only open questions and sets `additionalProperties` to `false`. A question appears again with a sentence in `errors` when the template rejects its answer, whether you supplied it or an earlier update recorded it. That includes an invalid document answer, even when `--input` or the default file also provides the document. Answering one question can open another, so repeat until you get `planned`. When every open question is optional, the update takes the defaults and does not ask, with two exceptions: an optional answer the template rejects needs a correction, or `null` to leave it empty, and a question that a new template version adds for its parts needs a selection, which can be an empty list.
 
 Toha refuses an answers document that answers an unknown question, or one the update skips, with an `error` of kind `input` that names the questions. Remove those answers and retry. Recorded answers to skipped questions need no change.
 

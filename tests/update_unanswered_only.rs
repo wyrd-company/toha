@@ -20,7 +20,7 @@ use toha::{
     context::{FixedEnvironment, FixedEnvironmentSource, HostFacts},
     operations::{OperationError, SessionState},
     resolve::Paths,
-    staging::{StagedRecord, canonical_target},
+    staging::{CanonicalTarget, StagedRecord, canonical_target},
     updates::{self, PrepareMode, SessionError, UpdateBase, UpdateSession},
 };
 
@@ -90,19 +90,23 @@ impl Project {
         write_questions(&self.root.path().join("template-source"), questions);
     }
 
-    fn run(&self, options: &[&str], answers: Value) -> (i32, Value) {
+    fn command(&self, options: &[&str], answers: Value) -> Command {
         let file = self.root.path().join("answers.json");
         let envelope = json!({ "template": self.formal, "answers": answers });
         std::fs::write(&file, envelope.to_string()).unwrap();
-        let output = support::isolated_command(self.root.path())
+        let mut command = support::isolated_command(self.root.path());
+        command
             .arg("apply")
             .arg(support::refresh_template(&self.formal))
             .arg(self.target())
             .args(options)
             .arg("--answers")
-            .arg(&file)
-            .output()
-            .unwrap();
+            .arg(&file);
+        command
+    }
+
+    fn run(&self, options: &[&str], answers: Value) -> (i32, Value) {
+        let output = self.command(options, answers).output().unwrap();
         // Exactly one conforming document, whatever the outcome.
         let document: Value = serde_json::from_slice(&output.stdout)
             .unwrap_or_else(|error| panic!("one JSON document: {error}: {output:?}"));
@@ -649,6 +653,33 @@ impl Project {
     }
 
     fn session(&self, overrides: Value) -> UpdateSession {
+        let (prepared, target) = self.prepared();
+        UpdateSession::start_unanswered_only(
+            prepared,
+            target,
+            UpdateBase::Update,
+            Default::default(),
+            &[],
+            &raw(overrides),
+        )
+        .unwrap()
+    }
+
+    fn ordinary_session(&self, overrides: Value) -> UpdateSession {
+        let (prepared, target) = self.prepared();
+        UpdateSession::start(
+            prepared,
+            target,
+            UpdateBase::Update,
+            false,
+            Default::default(),
+            &[],
+            &raw(overrides),
+        )
+        .unwrap()
+    }
+
+    fn prepared(&self) -> (updates::Prepared, CanonicalTarget) {
         let template = support::refresh_template(&self.formal);
         let target = canonical_target(&self.target()).unwrap();
         let prepared = self
@@ -665,15 +696,7 @@ impl Project {
                 )
             })
             .unwrap();
-        UpdateSession::start_unanswered_only(
-            prepared,
-            target,
-            UpdateBase::Update,
-            Default::default(),
-            &[],
-            &raw(overrides),
-        )
-        .unwrap()
+        (prepared, target)
     }
 
     /// The session that another request rebuilds from the serialized record.
@@ -780,11 +803,181 @@ fn a_session_keeps_a_rejected_answer_open_until_it_is_replaced() {
 "#,
     ));
     let mut session = project.session(json!({ "team": "co re" }));
-    for owner in [json!("ann"), json!(7)] {
+    // The valid answer is kept, as in an accumulated answers document.
+    for (owner, open) in [
+        (json!(7), vec!["owner", "team"]),
+        (json!("ann"), vec!["team"]),
+    ] {
         let document = asked(session.answer(raw(json!({ "owner": owner }))).unwrap());
         assert!(document["errors"]["team"].is_array(), "{document}");
-        assert_eq!(property_ids(&document), ["owner", "team"]);
+        assert_eq!(property_ids(&document), open);
     }
-    let answers = json!({ "owner": "ann", "team": null });
-    completed(session.answer(raw(answers)).unwrap());
+    completed(session.answer(raw(json!({ "team": null }))).unwrap());
+
+    // The same for a value that a submission supplies first, also after a resume.
+    for resume in [false, true] {
+        let mut session = project.session(json!({}));
+        asked(
+            session
+                .answer(raw(json!({ "owner": 7, "team": 7 })))
+                .unwrap(),
+        );
+        if resume {
+            session = project.resumed(session);
+        }
+        for state in [
+            session.state().unwrap(),
+            session.answer(raw(json!({ "owner": "ann" }))).unwrap(),
+            session.answer(raw(json!({}))).unwrap(),
+        ] {
+            assert!(asked(state)["errors"]["team"].is_array());
+        }
+        let done = completed(session.answer(raw(json!({ "team": "core" }))).unwrap());
+        assert_eq!(done.accepted_raw()[&Id::parse("team").unwrap()].0, "core");
+    }
+}
+
+#[test]
+fn a_session_keeps_the_batches_a_replay_accepts_between_submissions() {
+    let project = Project::new(json!({ "name": "one", "mode": "brief" }));
+    project.revise(&format!(
+        "{RECORDED}{}",
+        r#"
+  - id: first
+    type: text
+    prompt: First
+    required: true
+  - id: second
+    type: text
+    prompt: Second
+    required: true
+    when: "first == 'yes'"
+  - id: third
+    type: text
+    prompt: Third
+    required: true
+    when: "second == 'new'"
+"#
+        .trim_start_matches('\n')
+    ));
+    let overrides = json!({ "second": "new" });
+    for mut session in [
+        project.session(overrides.clone()),
+        project.ordinary_session(overrides),
+    ] {
+        let document = asked(session.answer(raw(json!({ "first": "yes" }))).unwrap());
+        assert_eq!(property_ids(&document), ["third"]);
+        // Without a save in between.
+        let done = completed(session.answer(raw(json!({ "third": "last" }))).unwrap());
+        for (id, value) in [("first", "yes"), ("second", "new"), ("third", "last")] {
+            assert_eq!(done.accepted_raw()[&Id::parse(id).unwrap()].0, value);
+        }
+        completed(project.resumed(session).state().unwrap());
+    }
+}
+
+#[test]
+fn a_session_keeps_a_rejected_document_open_when_files_are_read_again() {
+    let (project, routed) = with_document("");
+    let routed = PathBuf::from(routed);
+    let title = |title: &str| json!({ "$schema": URI, "title": title });
+    for files in [vec![], vec![routed]] {
+        for resume in [false, true] {
+            let mut session = project.session(json!({ "catalog": 7 }));
+            if resume {
+                session = project.resumed(session);
+            }
+            session.admit_documents(&files, &raw(json!({}))).unwrap();
+            let document = asked(session.state().unwrap());
+            assert!(document["errors"]["catalog"].is_array(), "{document}");
+
+            // The caller's correction decides, not the files.
+            let fixed = raw(json!({ "catalog": title("fixed") }));
+            session.admit_documents(&[], &fixed).unwrap();
+            let done = completed(session.answer(fixed).unwrap());
+            let catalog = &done.accepted_raw()[&Id::parse("catalog").unwrap()];
+            assert_eq!(catalog.0, title("fixed"));
+            let resumed = completed(project.resumed(session).state().unwrap());
+            let catalog = &resumed.accepted_raw()[&Id::parse("catalog").unwrap()];
+            assert_eq!(catalog.0, title("fixed"));
+        }
+    }
+}
+
+#[test]
+fn a_session_refusal_changes_nothing() {
+    let (project, _) = with_document("");
+    project.revise(&added(&format!(
+        r#"
+  - id: origin
+    type: git
+    prompt: Origin
+  - id: catalog
+    type: document
+    prompt: Catalog
+    schema: {URI}
+    input: catalog.json
+  - id: publish
+    type: confirm
+    prompt: Publish
+    required: true
+  - id: registry
+    type: text
+    prompt: Registry
+    when: publish
+"#
+    )));
+    let mut session = project.session(json!({}));
+    let before = serde_json::to_value(&session.record).unwrap();
+    let catalog = json!({ "$schema": URI, "title": "replaced" });
+    for answers in [
+        json!({ "unknown": "x", "catalog": catalog }),
+        json!({ "publish": false, "registry": "x", "catalog": catalog }),
+        json!({ "origin": "https://user:secret@example.test/a.git", "catalog": catalog }),
+    ] {
+        let message = refusal(session.answer(raw(answers)));
+        assert!(!message.contains("secret"), "{message}");
+        assert_eq!(serde_json::to_value(&session.record).unwrap(), before);
+    }
+    let done = completed(session.answer(raw(json!({ "publish": false }))).unwrap());
+    let catalog = &done.accepted_raw()[&Id::parse("catalog").unwrap()];
+    assert_eq!(catalog.0["title"], "default");
+}
+
+#[test]
+fn a_failure_before_the_update_starts_is_one_error_document() {
+    let project = Project::new(json!({ "name": "one", "mode": "brief" }));
+    let schema = jsonschema::validator_for(toha::protocol::protocol_schema()).unwrap();
+    for mode in [
+        &["--update", "--unanswered-only", "--dry-run"][..],
+        &["--update", "--unanswered-only"],
+    ] {
+        let mut record = project.command(mode, json!({}));
+        record.env("TOHA_RECORD", "../bad");
+        let mut home = project.command(mode, json!({}));
+        for name in ["HOME", "USERPROFILE"] {
+            home.env_remove(name);
+        }
+        for (mut command, code) in [(record, 2), (home, 1)] {
+            let output = command.output().unwrap();
+            assert_eq!(output.status.code(), Some(code), "{output:?}");
+            let document: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert!(schema.is_valid(&document), "{document}");
+            assert_eq!(document["kind"], "input");
+        }
+    }
+    // Ordinary commands keep their text.
+    let mut ordinary = project.command(&["--update"], json!({}));
+    let output = ordinary.env("TOHA_RECORD", "../bad").output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty() && !output.stderr.is_empty());
+}
+
+#[test]
+fn an_untrusted_update_is_planned_and_says_so() {
+    let project = Project::new(json!({ "name": "one", "mode": "brief" }));
+    project.revise(&format!("{RECORDED}hooks:\n  - run: [git, --version]\n"));
+    let (code, document) = project.refused(json!({}));
+    assert_eq!((code, &document["status"]), (0, &json!("planned")));
+    assert_eq!(document["trusted"], json!(false));
 }

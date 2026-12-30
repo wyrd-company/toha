@@ -41,12 +41,27 @@ pub(crate) enum Reporting {
     Documents,
 }
 impl Reporting {
+    /// How `command` reports a failure before its route starts.
+    pub(crate) fn at_startup(command: &crate::Command) -> Self {
+        match command {
+            crate::Command::Apply {
+                unanswered_only: true,
+                ..
+            } => Self::Documents,
+            _ => Self::Text,
+        }
+    }
     fn scripted(self) -> bool {
         self != Self::Text
     }
     /// `outcome`, with a text failure turned into an `error` document of `kind`
     /// when every failure is a document.
-    fn fail(self, kind: ErrorKind, outcome: Outcome, context: Option<&Context>) -> Outcome {
+    pub(crate) fn fail(
+        self,
+        kind: ErrorKind,
+        outcome: Outcome,
+        context: Option<&Context>,
+    ) -> Outcome {
         if self != Self::Documents {
             return outcome;
         }

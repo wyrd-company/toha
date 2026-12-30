@@ -114,33 +114,21 @@ pub fn prepare(
     inputs: &[PathBuf],
     answers: &RawAnswers,
 ) -> Result<(), PrepareError> {
-    prepare_session(
-        template,
-        target,
-        inputs,
-        answers,
-        &RawAnswers::new(),
-        Answers::Admit,
-    )
+    let none = RawAnswers::new();
+    prepare_session(template, target, inputs, answers, &none, false, &none)
 }
 
 /// Like [`prepare`], but leaves a question whose explicit answer is invalid
-/// without a document, so that its prompt rejects the answer. An input for the
-/// question does not hide the invalid answer.
+/// without a document, so that its prompt rejects the answer. No input or
+/// default file hides the invalid answer.
 pub(crate) fn prepare_asking_invalid(
     template: &mut Template,
     target: &Path,
     inputs: &[PathBuf],
     answers: &RawAnswers,
 ) -> Result<(), PrepareError> {
-    prepare_session(
-        template,
-        target,
-        inputs,
-        answers,
-        &RawAnswers::new(),
-        Answers::AskInvalid,
-    )
+    let none = RawAnswers::new();
+    prepare_session(template, target, inputs, answers, &none, false, answers)
 }
 
 /// Admit only unanswered session questions; recorded answers remain fixed.
@@ -151,18 +139,43 @@ pub fn prepare_staged(
     recorded: &RawAnswers,
     incoming: &RawAnswers,
 ) -> Result<(), PrepareError> {
-    prepare_session(template, target, inputs, incoming, recorded, Answers::Defer)
+    let none = RawAnswers::new();
+    prepare_session(template, target, inputs, incoming, recorded, true, &none)
 }
 
-/// What admission does with the explicit answer to a document question.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Answers {
-    /// Admit it, and fail on an invalid one.
-    Admit,
-    /// Admit a valid one and leave an invalid one to the prompt.
-    AskInvalid,
-    /// Leave every one to the submission that carries it.
-    Defer,
+/// Like [`prepare_staged`] for a session that also holds the `supplied` answers
+/// of earlier submissions: an invalid one keeps its question open.
+pub(crate) fn prepare_staged_asking_invalid(
+    template: &mut Template,
+    target: &Path,
+    inputs: &[PathBuf],
+    recorded: &RawAnswers,
+    supplied: &RawAnswers,
+    incoming: &RawAnswers,
+) -> Result<(), PrepareError> {
+    let mut answers = supplied.clone();
+    answers.extend(incoming.clone());
+    prepare_session(template, target, inputs, &answers, recorded, true, supplied)
+}
+
+/// Replace the admitted document of the question `id` and return the earlier one.
+pub(crate) fn replace_admitted(
+    template: &mut Template,
+    id: &Id,
+    value: Option<Value>,
+) -> Option<Value> {
+    fn find<'a>(nodes: &'a mut [Node], id: &Id) -> Option<&'a mut DocumentQuestion> {
+        nodes.iter_mut().find_map(|node| match node {
+            Node::Question(q) if &q.id == id => match &mut q.kind {
+                QuestionKind::Document { contract } => Some(contract),
+                _ => None,
+            },
+            Node::Group(g) => find(&mut g.nodes, id),
+            _ => None,
+        })
+    }
+    let contract = find(&mut template.interview, id)?;
+    std::mem::replace(&mut contract.value, value)
 }
 
 fn prepare_session(
@@ -171,7 +184,8 @@ fn prepare_session(
     inputs: &[PathBuf],
     answers: &RawAnswers,
     recorded: &RawAnswers,
-    handling: Answers,
+    defer_answers: bool,
+    ask_invalid: &RawAnswers,
 ) -> Result<(), PrepareError> {
     if template.document_question_ids().is_empty() && inputs.is_empty() {
         return Ok(());
@@ -253,7 +267,8 @@ fn prepare_session(
             routed: &routed,
             answers,
             recorded,
-            handling,
+            defer_answers,
+            ask_invalid,
         },
     )
     .map_err(Into::into)
@@ -262,7 +277,9 @@ struct DocumentSources<'a> {
     routed: &'a RawAnswers,
     answers: &'a RawAnswers,
     recorded: &'a RawAnswers,
-    handling: Answers,
+    defer_answers: bool,
+    /// The answers whose question stays without a document when they are invalid.
+    ask_invalid: &'a RawAnswers,
 }
 fn prepare_nodes(
     nodes: &mut [Node],
@@ -275,8 +292,7 @@ fn prepare_nodes(
             Node::Question(q) => {
                 if let QuestionKind::Document { contract } = &mut q.kind {
                     let path = target.join(&contract.input);
-                    let value = if sources.handling == Answers::AskInvalid
-                        && let Some(raw) = sources.answers.get(&q.id)
+                    let value = if let Some(raw) = sources.ask_invalid.get(&q.id)
                         && contract.validate(&raw.0).is_err()
                     {
                         None
@@ -286,9 +302,7 @@ fn prepare_nodes(
                         .or_else(|| sources.routed.get(&q.id))
                     {
                         Some(raw.0.clone())
-                    } else if sources.handling == Answers::Defer
-                        && sources.answers.contains_key(&q.id)
-                    {
+                    } else if sources.defer_answers && sources.answers.contains_key(&q.id) {
                         // The regular submission path validates and accepts this answer.
                         // Its presence prevents a default file from taking the question.
                         None
