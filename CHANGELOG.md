@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.4
+
+### Fixes
+
+- Document that schema compilation checks an `if` subschema even when it has neither `then` nor `else`. Remove an unused `if` or fix invalid patterns and unresolved references within it.
+
 ## 0.6.3
 
 ### Features

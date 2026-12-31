@@ -54,8 +54,8 @@ assets:
 products:
   toha:
     name: toha
-    version: 0.6.3
-    docs-version: 0.1.7
+    version: 0.6.4
+    docs-version: 0.1.8
     tagline: Generate projects and files from templates.
     blurb: >-
       Toha uses one interview for terminal users, scripts, agents, and Rust
